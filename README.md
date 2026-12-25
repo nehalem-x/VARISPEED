@@ -30,10 +30,13 @@ O `yt-dlp` só obtém a mídia e não participa da mudança de velocidade.
 
 - Importação de arquivo local, por seletor ou arrastando para a janela, e importação por link com prévia de título, autor/canal, duração, thumbnail e origem antes do download.
 - Waveform e timeline em Canvas, com zoom, scrub e playhead alinhado ao pixel físico.
-- Velocidade em porcentagem aplicada por `playbackRate`, com passos, presets e limites configuráveis.
+- Velocidade em porcentagem aplicada por `playbackRate`, com passos, presets e limites configuráveis. No slider, 100% fica no meio.
+- Trecho A-B para repetir e exportar só uma parte da música.
+- Reverb ajustável, ouvido na hora e incluído no WAV.
+- Botão para segurar e ouvir o original, no mesmo ponto da música.
 - Osciloscópio e vectorscope de partículas no cabeçalho, no modo foco e numa janela separada.
-- Exportação WAV feita offline no navegador.
-- Biblioteca persistente organizada como grafo de categorias.
+- Exportação WAV feita offline no navegador, na taxa de amostragem do arquivo.
+- Biblioteca persistente organizada como grafo de categorias, com reprodução direto da lista.
 - Tema claro/escuro, configurações persistentes e presets em JSON.
 - Layout para desktop, notebook, tablet e celular, inclusive telas baixas, toque, zoom do navegador e DPR fracionário.
 - Launcher para Windows sem terminal visível, com tela de inicialização e logs.
@@ -41,7 +44,7 @@ O `yt-dlp` só obtém a mídia e não participa da mudança de velocidade.
 
 ## Interface
 
-O editor vazio mostra uma ação de importação no centro. Com áudio carregado, mostra a duração original ao lado da duração de saída e o resumo da exportação. Biblioteca, editor e modo foco usam o mesmo controle de reprodução.
+O editor vazio mostra uma ação de importação no centro. Com áudio carregado, mostra a duração original ao lado da duração de saída, a mudança de tom e o resumo da exportação. Biblioteca, editor e modo foco usam o mesmo controle de reprodução.
 
 Os botões compartilham os estados de hover, foco, pressão, seleção, indisponível e carregando. Campos de velocidade, presets, links e categorias mostram o erro junto ao controle. Os ícones são uma seleção local do Lucide.
 
@@ -140,6 +143,8 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 │   ├── youtube_pot.py      # PO Token WPC + runtime EJS local
 │   ├── ytdlp_update.py     # versão, preferências e pip do yt-dlp (só stdlib)
 │   ├── relaunch.py         # reinicia o servidor depois de atualizar o yt-dlp
+│   ├── port_choice.py      # escolhe e guarda a porta (só stdlib)
+│   ├── serve.py            # sobe o Uvicorn na porta escolhida
 │   ├── requirements.txt
 │   └── requirements-dev.txt # lint e auditoria usados na CI
 ├── tests/                  # testes node:test e unittest
@@ -190,7 +195,9 @@ O `launcher.py` usa só a biblioteca padrão do Python e sobe um `ThreadingHTTPS
 
 A tela de inicialização mostra o gato e `VARISPEED 1.0` no mesmo eixo, uma única linha de estado e uma barra indeterminada logo abaixo, sem checklist nem porcentagem. A linha troca de texto com `Motion.status()` e a barra usa a mesma varredura da importação por link. Não há linhas de moldura acima do logo nem abaixo da barra; não reintroduzir `border-top`/`border-bottom` em `.boot__panel`. Em caso de erro, o bloco cresce para mostrar `TENTAR NOVAMENTE` e `VER DETALHES`, sem mudar a geometria do estado normal. A ausência do FFmpeg aparece como aviso.
 
-Se o VARISPEED já estiver rodando em `127.0.0.1:8765`, um segundo clique abre a instância existente. Se outro bootstrap estiver em andamento, o clique reaproveita a tela em `127.0.0.1:8764`.
+Se o VARISPEED já estiver rodando, um segundo clique abre a instância existente. Se outro bootstrap estiver em andamento, o clique reaproveita a tela em `127.0.0.1:8764`.
+
+Se outro programa já usa a porta 8765, o VARISPEED abre na próxima livre, até 8774, e guarda o número em `%LOCALAPPDATA%/VARISPEED/port.json`. A porta não muda mais sozinha depois disso, porque o navegador guarda a Biblioteca por endereço. Se um dia outro programa ocupar essa porta, a tela avisa e oferece abrir em outro endereço, com uma Biblioteca separada. Esse passa a ser o endereço de sempre; para voltar ao antigo, feche o VARISPEED e apague `port.json`. Para escolher a porta, use `VARISPEED_PORT`.
 
 Os logs ficam em `logs/startup.log` (bootstrap, ambiente, pip e diagnóstico) e `logs/server.log` (saída do Uvicorn/FastAPI).
 
@@ -211,14 +218,14 @@ py -3.13 --version
 
 Abre o mesmo launcher gráfico do Windows, com a tela de inicialização, e o navegador em seguida. Precisa de `python3` 3.11 ou mais novo (no download pronto, usa o Python de `runtime/`). Para o menu de aplicativos, `./criar-atalho.sh` cria o `.desktop` com o caminho real da pasta.
 
-`./start-tempo.sh` é o modo diagnóstico, com terminal: cria a `.venv`, instala as dependências e sobe o Uvicorn; depois abra `http://127.0.0.1:8765/`.
+`./start-tempo.sh` é o modo diagnóstico, com terminal: cria a `.venv`, instala as dependências, sobe o Uvicorn e mostra o endereço para abrir. Ele também respeita o acesso pela rede ligado nas Configurações.
 
 ### Execução manual
 
 ```bash
 python -m venv .venv
 .venv/bin/python -m pip install -r server/requirements.txt
-.venv/bin/python -m uvicorn server.main:app --host 127.0.0.1 --port 8765
+.venv/bin/python -m server.serve
 ```
 
 No Windows, troque `.venv/bin/python` por `.venv\Scripts\python` e use `server\requirements.txt`.
@@ -315,7 +322,7 @@ O YouTube muda com frequência, e um `yt-dlp` velho é a causa mais comum de lin
 
 ### Rede local e segurança
 
-Por padrão o backend escuta só em `127.0.0.1:8765` (a porta muda com `VARISPEED_PORT`): só o próprio computador abre o app. Para usar no celular ou em outro aparelho do mesmo Wi-Fi, ligue "Permitir acesso de outros aparelhos da rede" em Configurações → Sistema; o servidor reinicia em `0.0.0.0:8765`. No computador host, use sempre `http://127.0.0.1:8765/`. Configurações → Sistema mostra o IPv4 da rede, como `http://192.168.1.20:8765/`, priorizando o da rota ativa. Com adaptadores virtuais pode haver outras URLs; a principal é a primeira devolvida pelo backend.
+Por padrão o backend escuta só em `127.0.0.1:8765` (outra porta se essa estiver em uso ou se `VARISPEED_PORT` pedir): só o próprio computador abre o app. Para usar no celular ou em outro aparelho do mesmo Wi-Fi, ligue "Permitir acesso de outros aparelhos da rede" em Configurações → Sistema; o servidor reinicia em `0.0.0.0:8765`. No computador host, use sempre `http://127.0.0.1:8765/`. Configurações → Sistema mostra o IPv4 da rede, como `http://192.168.1.20:8765/`, priorizando o da rota ativa. Com adaptadores virtuais pode haver outras URLs; a principal é a primeira devolvida pelo backend.
 
 No Windows, o Firewall pode pedir permissão para o Python. Libere só em redes privadas. Não encaminhe a porta 8765 no roteador nem exponha o serviço à internet sem autenticação, rate limiting e isolamento.
 
@@ -414,8 +421,9 @@ Interação:
 - O painel de detalhes usa a thumbnail guardada das músicas remotas e mostra o autor/canal como subtítulo, logo abaixo do título. Os dados ficam numa lista única: velocidade salva, duração original, duração na velocidade salva e canais. Favoritar alterna o texto entre "Favoritar" e "Favorita". O painel `Fonte` usa a mesma thumbnail como capa e remove o espaço quando não há imagem ou ela falha.
 - A música que está no editor tem uma barra à esquerda na lista. A capa escurece e mostra barras de equalizador animadas quando ela toca e um ícone de pausa quando está pausada, com a etiqueta `TOCANDO` ou `PAUSADO`; a estrela de favorita continua visível. Com animações reduzidas, as barras ficam paradas. No mapa, a categoria dela tem um anel parado e pulsa só enquanto a música toca.
 - `Abrir no editor`/`Voltar à música` usa o mesmo estado ocupado, pulso e varredura de `Exportar WAV`.
+- `Ouvir aqui`, no painel de detalhes, e o clique na capa de uma linha tocam a música sem sair da Biblioteca. Na música que está tocando, os dois pausam.
 - Nomes longos rolam (marquee) só quando passam da largura disponível, no cabeçalho, no detalhe e em `Fonte → Arquivo`. O marquee espera, mostra o final e volta; hover pausa e o movimento reduzido é respeitado.
-- Depois de clicar num botão com mouse ou toque, `Espaço` continua sendo Play/Pause. Controles alcançados por `Tab`, campos, sliders, menus e Configurações mantêm o comportamento nativo, e os atalhos globais não capturam teclas desses controles.
+- Depois de clicar num botão com mouse ou toque, `Espaço` continua sendo Play/Pause. Controles alcançados por `Tab`, campos, menus e Configurações mantêm o comportamento nativo, e os atalhos globais não capturam teclas desses controles. Nos sliders do editor, as setas, `Page Up`, `Page Down`, `Home` e `End` movem o valor, e as outras teclas seguem como atalhos. Com a Biblioteca aberta, `E`, `A`, `B`, `X` e `1` a `8` não fazem nada.
 - Ícones com o mesmo significado, como Fechar, usam o mesmo símbolo SVG, e um símbolo não é reaproveitado para outra função só por parecer.
 
 Na primeira entrada, `#libraryTutorial` apresenta a Biblioteca em quatro partes: memória local, categorias como pontos do mapa, organização e navegação até o editor. Cada parte reenquadra a mesma rede ilustrativa (um SVG que não toca nos dados reais), mostra rótulos nos nós e uma frase curta; a trilha segmentada mostra o avanço sem passar sozinha. `Explorar biblioteca` termina com uma transição curta que revela o grafo; pular, `Escape`, sair da Biblioteca ou movimento reduzido fecham na hora. Concluir, pular ou `Escape` grava `varispeed.library.tutorial.v1`; sair por outro caminho não grava. A opção `library.alwaysShowGuide` (Configurações → Biblioteca) mostra o guia em toda entrada. O tutorial tem voltar/avançar, setas, foco modal e uma versão sem transições.
@@ -426,7 +434,7 @@ Na primeira entrada, `#libraryTutorial` apresenta a Biblioteca em quatro partes:
 
 - Categorias ficam a distância `380` com força `0,52` em volta de `Biblioteca`. As cargas são `420` para Biblioteca e `250` para categorias, e a atração central é ponderada por papel para o mapa não colapsar.
 - Cada categoria nasce na distância de repouso da sua ligação e cada música num anel em volta da sua categoria. Uma categoria nova num grafo já formado nasce no maior setor angular livre, desempatando pela folga até músicas e hubs; categorias existentes viram âncoras das músicas novas.
-- O enquadramento automático mantém uma escala mínima legível (`minFitZoom: 0.68`); o zoom manual ainda alcança a visão geral.
+- O enquadramento automático mostra o mapa inteiro sempre que ele cabe na escala mínima (`minFitZoom: 0.42`). Com o mapa reduzido, os nomes ficam no tamanho normal de leitura.
 - `setData()` reaproveita o SVG quando nada mudou. Nós e links novos entram no DOM em fragmentos. Largura de títulos longos fica em cache e o marquee é medido dois frames depois de montar. Raio, carga, atração, fase, distância e força dos links ficam em cache depois da indexação.
 - A colisão usa uma grade espacial do tamanho do maior alcance entre dois nós; só células vizinhas geram candidatos, a rejeição por eixo vem antes de `Math.hypot()` e os candidatos voltam à ordem `i/j` original. A fórmula, o espaçamento de `44 px` e o impulso não mudam.
 - Roda, câmera, física e pintura usam o mesmo `requestAnimationFrame`, e cada quadro faz no máximo uma transformação visual. O zoom ancorado no ponteiro não mede os insets, e a origem do host vem do `resize()`. O zoom usa uma mola criticamente amortecida de `150 ms`, que chega ao alvo sem passar dele.
@@ -474,7 +482,26 @@ Comportamentos conferidos na auditoria de agosto de 2026 (todas as chaves do sch
 
 Saíram do schema `motion.bloom`, `motion.bloomGain`, `motion.bloomFreq` e `motion.exportName`; presets antigos com essas chaves continuam importáveis. A importação de preset diferencia JSON inválido, preset sem mudanças compatíveis e preset aplicado, com a contagem de ajustes. Presets de velocidade repetidos ou fora dos limites são descartados, até 8 itens.
 
-Atalhos: `Espaço` reproduz/pausa, `←`/`→` andam na posição, `⇧ ←` anda 1 s, `[`/`]` mudam a velocidade um passo, `⇧ ]` cinco passos, `0` volta a 100%, `Ctrl + roda` dá zoom na timeline, `,` abre e `Esc` fecha as Configurações.
+Atalhos:
+
+| Tecla | Ação |
+| --- | --- |
+| `Espaço` | reproduzir ou pausar |
+| `←` `→` | andar na posição; com `⇧`, 1 s |
+| `[` `]` | mudar a velocidade um passo; com `⇧`, cinco |
+| `1` a `8` | escolher um preset, na ordem da tela |
+| `0` | voltar a 100% |
+| `O` | ouvir o original enquanto a tecla está pressionada |
+| `A` `B` | marcar o início e o fim do trecho |
+| `⇧` e arrastar na onda | selecionar o trecho |
+| `X` | remover o trecho |
+| `L` | ligar ou desligar a repetição |
+| `M` | silenciar |
+| `E` | exportar |
+| `Ctrl` e roda | zoom na timeline |
+| `,` | abrir as Configurações |
+| `?` | ver esta lista no app |
+| `Esc` | fechar o que está aberto |
 
 ### Créditos
 
@@ -504,11 +531,11 @@ O desktop largo é a referência visual. Abaixo dele, os componentes primeiro re
 <= 420 px      phone estreito
 ```
 
-- Painel do editor: em `<=900px` sai da lateral e vira uma faixa com Velocidade e Arquivo original lado a lado e Resultado embaixo; em `<=640px` empilha. A timeline continua primeiro.
+- Painel do editor: em `<=900px` sai da lateral e vira uma faixa com Velocidade e Arquivo original lado a lado; em `<=640px` empilha, e Exportar fica preso logo acima da barra de status. A timeline continua primeiro.
 - Barra de link: mantém as colunas no desktop; no tablet o botão de importar ganha linha própria; no celular URL e `Analisar` se reorganizam sem apertar thumbnail e metadados.
 - Cabeçalho: em `<=720px` arquivo e osciloscópio vão para uma segunda linha, mantendo o botão da janela separada à esquerda do visualizador.
 - Waveform: metadados secundários somem antes de a waveform encolher; o volume some no breakpoint existente.
-- Presets de velocidade: grade `3 × 2` no celular.
+- Presets de velocidade: grade `4 × 2` no celular.
 - Configurações: tela cheia em `<=520px`.
 - Créditos: foto à esquerda e texto à direita, menores no celular.
 - Altura baixa: em `<=720px` de altura, cabeçalho, régua e transporte ficam mais compactos; em paisagem muito baixa a página rola em vez de esmagar a waveform.
@@ -585,7 +612,7 @@ npx --yes html-validate@10.4.0 index.html startup.html scope.html
 Python:
 
 ```bash
-python -m py_compile launcher.py server/main.py server/browser_auth.py server/dedicated_auth.py server/youtube_pot.py server/ytdlp_update.py server/relaunch.py
+python -m py_compile launcher.py server/main.py server/browser_auth.py server/dedicated_auth.py server/youtube_pot.py server/ytdlp_update.py server/relaunch.py server/port_choice.py server/serve.py
 python -m unittest discover -s tests -p "test_*.py"
 python -m pip check
 python -m ruff check launcher.py server tests

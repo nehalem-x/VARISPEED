@@ -1,5 +1,42 @@
 # Registro de mudanças
 
+## Dezembro de 2026: trecho, reverb e revisão geral
+
+Novidades no editor:
+
+- Trecho A-B: marque com `A` e `B`, ou com `⇧` e arrastar na onda. A repetição e a exportação usam só o trecho, e `X` remove.
+- Reverb ajustável, salvo com a música e incluído no WAV, com a cauda completa no fim.
+- Botão para segurar e ouvir o original, no mesmo ponto da música. A tecla `O` faz o mesmo.
+- Ao pausar, o som desacelera como uma fita parando. Dá para desligar em Configurações → Velocidade.
+- O slider de velocidade tem 100% no meio e mais espaço perto dele, onde estão os ajustes mais usados. Antes, o caminho de 25% a 100% ocupava um quinto do slider.
+- Novos presets padrão: 75, 80, 85, 90, 100, 115, 125 e 150. As teclas `1` a `8` escolhem um deles. Quem já tinha mudado a lista continua com a sua.
+- Novos atalhos: `L` repete, `M` silencia, `E` exporta e `?` mostra a lista completa.
+- As durações e a mudança de tom ficam junto da velocidade.
+- O título da música aparece na aba do navegador, no modo foco e nos controles de mídia do sistema.
+- No modo foco, o desenho cresce quando a música é baixa ou quase mono.
+- No celular, Exportar fica sempre visível.
+
+Novidades na Biblioteca:
+
+- `Ouvir aqui` e o clique na capa tocam a música sem sair da Biblioteca.
+- O mapa abre inteiro em telas menores, com os nomes no tamanho normal.
+- A Biblioteca vazia oferece um botão para importar.
+
+Correções:
+
+- O WAV sai na taxa de amostragem do arquivo original. Antes, um arquivo de 96 kHz podia sair em 48 kHz.
+- Acelerar uma música não cria mais ruído agudo no WAV exportado.
+- `Espaço` pausa a música logo depois de sair do modo foco. Antes, reabria o modo.
+- Uma mudança nas Configurações numa aba não é mais desfeita por outra aba aberta.
+- Com a porta 8765 ocupada por outro programa, o VARISPEED não responde mais no lugar dele: abre na próxima porta livre e guarda o número.
+- Cancelar uma importação interrompe o download no servidor. Antes, algumas importações canceladas travavam as seguintes.
+- Links de rádio não enchem mais o disco: o download para no limite de tamanho ou em 10 minutos.
+- Outros aparelhos da rede não usam mais o seu arquivo de cookies.
+- Um site aberto no navegador não consegue mais falar com o VARISPEED fingindo ser o endereço dele.
+- Clicar duas vezes no atalho não abre mais duas instalações ao mesmo tempo.
+- O VARISPEED abre em computadores com proxy configurado.
+- A tela de inicialização tem um botão para copiar o erro e avisa quando o inicializador fecha.
+
 ## Novembro de 2026: sem atualizações automáticas do Dependabot
 
 - Atualizações automáticas do Dependabot desligadas; dependências atualizadas à mão e alertas de segurança do GitHub mantidos.

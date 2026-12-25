@@ -6,7 +6,7 @@ A interface acompanha a decisão do usuário: adquirir o áudio, ouvir e ajustar
 
 | Contexto | Leitura principal | Apoio | Informação sob demanda |
 | --- | --- | --- | --- |
-| Editor vazio | Importar áudio no centro | Arrastar arquivo; formatos aceitos | Resultado e saída aparecem após carregar |
+| Editor vazio | Importar áudio no centro | Arrastar arquivo; formatos aceitos | Durações e saída aparecem após carregar |
 | Editor carregado | Transporte e velocidade | Duração original versus saída; efeito no tom | Dados do arquivo original em bloco sempre visível |
 | Exportação | Nome e formato junto ao botão | Normalização; etapa em andamento | Opções completas em Configurações |
 | Biblioteca | Encontrar e abrir música | Categoria, organização e transporte da sessão | Metadados no detalhe da seleção |
@@ -82,7 +82,7 @@ Cada botão cai em um destes quatro tipos. O tipo sai do papel do botão, não d
 
 Nenhum botão tem aparência própria. Um botão usa só a classe do seu tipo; ajustes locais podem mudar largura e respiro, nunca a cor do texto, a borda ou o fundo. Botões vizinhos na mesma barra são do mesmo tipo (no cabeçalho, todos secundários), com o mesmo respiro.
 
-Ao fechar uma sobreposição (modo foco, modal, Configurações, barra de link, Biblioteca), o foco volta para o botão que a abriu sem o destaque de foco, mesmo saindo pelo Esc. O destaque volta no próximo Tab. Grupos de opções (presets, unidades) e os passos − e + seguem as regras próprias de grupo.
+Ao fechar uma sobreposição (modo foco, modal, Configurações, barra de link, Biblioteca), o foco volta para o botão que a abriu sem o destaque de foco, mesmo saindo pelo Esc. O destaque volta no próximo Tab. O modo foco aberto com o mouse é a exceção: ao sair, nenhum botão recebe o foco, para Espaço continuar pausando a música. Grupos de opções (presets, unidades) e os passos − e + seguem as regras próprias de grupo.
 
 ## Estados dos controles
 
@@ -207,9 +207,9 @@ A ajuda Sobre cada item é um painel contextual, com título e explicação. O p
 
 ## Painel do editor
 
-A ordem do painel é Velocidade, Arquivo original, Resultado e o rodapé de exportação. Velocidade é a leitura principal; Resultado destaca a duração de saída e a compara à original. Usar tipografia e superfície para definir os grupos, sem numeração ou bordas completas em cada informação.
+A ordem do painel é Velocidade, Arquivo original e o rodapé de exportação. Velocidade é a leitura principal e reúne slider, presets, duração original, duração de saída, tom, reverb e o botão de ouvir o original. A duração de saída tem o maior contraste entre os quatro valores. Usar tipografia e superfície para definir os grupos, sem numeração ou bordas completas em cada informação.
 
-Arquivo original é um bloco sempre visível ao carregar áudio, com nome completo e metadados em duas colunas. A thumbnail conserva a proporção e ocupa a largura disponível, sem moldura ou recuo interno. O blur fica atrás de todo o bloco, com máscara vertical que o dissolve antes dos dados inferiores, seguindo a linguagem do detalhe da Biblioteca. A exportação permanece agrupada com o resumo do arquivo e acompanha o estado confirmado da operação. Os blocos do painel têm o mesmo fundo e são separados por uma divisória; acima de 900 px, o rodapé de exportação fica preso à base do painel para que Exportar esteja sempre visível.
+Arquivo original é um bloco sempre visível ao carregar áudio, com nome completo e metadados em duas colunas. A thumbnail conserva a proporção e ocupa a largura disponível, sem moldura ou recuo interno. O blur fica atrás de todo o bloco, com máscara vertical que o dissolve antes dos dados inferiores, seguindo a linguagem do detalhe da Biblioteca. A exportação permanece agrupada com o resumo do arquivo e acompanha o estado confirmado da operação. Os blocos do painel têm o mesmo fundo e são separados por uma divisória; acima de 900 px, o rodapé de exportação fica preso à base do painel, e até 640 px o botão Exportar fica preso acima da barra de status, para que esteja sempre visível.
 
 
 ## Busca da Biblioteca

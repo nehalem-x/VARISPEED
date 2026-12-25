@@ -73,11 +73,13 @@ Bootstrap do Windows, sem dependências externas. Prepara o runtime e o backend,
 Lógica pura, sem DOM, sem `window` e sem estado. Reúne o que antes ficava solto em `app.js`:
 
 - formatação: `fmtTime`, `fmtClock`, `fmtBytes`, `niceStep`;
-- velocidade: `rateText`, `rateSuffix`, `rateUnitLabel`, `parseRate`, `presetLabel`, `parsePresets`, `rateMarks`, `markOffset`;
+- velocidade: `rateText`, `rateSuffix`, `rateUnitLabel`, `parseRate`, `presetLabel`, `parsePresets`, `rateMarks`, `rateToTrack`, `trackToRate`;
 - nome de arquivo: `stripExt`, `scrub`, `sanitizeStem`, `outNameTokens`, `outName`, `outSampleRate`;
 - geometria: `dprClamp`, `sizeChanged`, `dprChanged`, `backingSize`, `canvasScale`, `snapToDevice`, `pointerToLogical`;
 - janela visível: `viewDuration`, `srcToX`, `xToSrc`, `clampView`;
-- vectorscope: `stereoVectorPoint`, `stereoVectorStride`.
+- vectorscope: `stereoVectorPoint`, `stereoVectorStride`;
+- trecho e reverb: `region`, `reverbMix`, `reverbImpulse`;
+- exportação: `fileSampleRate`, `exportPlan`, `resampleGen`.
 
 Regras:
 
@@ -96,6 +98,14 @@ A única mudança deliberada em relação ao código antigo: `fmtClock` filtra `
 ### 2.3 `app.js`
 
 Núcleo do frontend: estado de áudio, `load()`, `ingest()`, `decodeAudioData()`, reprodução, velocidade, waveform, zoom, transporte, exportação WAV, estados visuais, modal de importação (`importMenuOpen()`) e a orquestração da importação por link. A parte de link controla só a interface e o fluxo e chama `window.RemoteImport`. É o arquivo de maior risco (seção 17).
+
+O slider `#rateSlider` guarda uma posição de 0 a 100, e `rateToTrack`/`trackToRate` convertem para velocidade. Os 100% ficam no meio, cada lado é logarítmico e o entorno de 100% ocupa mais espaço. O `aria-valuetext` diz a velocidade.
+
+O trecho A-B vive em `state.region`, em segundos do arquivo original, e vale para a repetição e para a exportação. O reverb é somado depois da velocidade, na reprodução e na exportação, e o WAV termina quando a cauda acaba. Segurar `#btnCompare` ou `O` toca a 100% e sem reverb, sem mudar o que está salvo; se a música estava pausada, ela volta a pausar ao soltar.
+
+A exportação usa a taxa de amostragem lida do cabeçalho do arquivo, mesmo quando o contexto de áudio roda em outra. A mudança de velocidade é feita por `Core.resampleGen`, com filtro contra aliasing ao acelerar.
+
+O título mostrado (`state.meta.title`) vem da Biblioteca ou do link; em arquivo local, é o nome sem a extensão. Ele aparece no cabeçalho, no modo foco, na aba do navegador, nos controles de mídia do sistema e no nome da exportação.
 
 ### 2.4 `remote-import.js`
 
@@ -157,16 +167,22 @@ VARISPEED.lnk
   -> pronto: a tela redireciona para :8765
 ```
 
-`launcher.py` escuta em `network_prefs.bind_host()` (127.0.0.1 por padrão, 0.0.0.0 com o acesso pela rede ligado), usa `APP_HOST = 127.0.0.1` (health check e redirecionamento) e `APP_PORT = 8765`, que muda com `VARISPEED_PORT`.
+`launcher.py` escuta em `network_prefs.bind_host()` (127.0.0.1 por padrão, 0.0.0.0 com o acesso pela rede ligado), usa `APP_HOST = 127.0.0.1` (health check e redirecionamento) e a porta que `server/port_choice.py` escolhe: `VARISPEED_PORT`, a última guardada em `port.json` ou 8765. O servidor recebe o número em `VARISPEED_PORT`.
 
 Regras:
 
 - `launcher.py` não depende de FastAPI, Uvicorn, `yt-dlp` nem de bibliotecas externas, porque precisa funcionar antes de `.venv` existir. Não adicionar FastAPI ou Flask a ele.
-- Se `/api/health` já responde, não sobe outro backend. Se `:8764/status` já existe, o segundo clique reaproveita o bootstrap em andamento.
+- No Windows, abrir em `127.0.0.1:8765` ao lado de um programa que escuta em `0.0.0.0:8765` não dá erro, e o VARISPEED passa a responder no lugar dele. Por isso `port_choice` confere 127.0.0.1, 0.0.0.0 e `[::]`, sem `SO_REUSEADDR`, antes de usar a porta.
+- A porta da primeira abertura que deu certo fica em `port.json`, inclusive a 8765, porque o navegador guarda a Biblioteca por endereço. Numa instalação nova, vale a próxima livre até 8774. Se há preferências de uma versão que não guardava a porta, a 8765 conta como guardada. Com a porta guardada em uso por outro programa, a tela explica e oferece `ABRIR EM OUTRO ENDEREÇO`.
+- Conexão recusada conta como porta de outro programa. Só o tempo esgotado (3 s) é tratado como VARISPEED travado: a tela mostra o erro e a porta não muda.
+- O reinício (`server/relaunch.py`) usa `can_bind`, que confere só o endereço pedido, porque a porta já era do VARISPEED.
+- As consultas do launcher a este computador ignoram o proxy do sistema (`LOCAL_HTTP`).
+- O launcher só reaproveita ou encerra um servidor cujo `/api/health` traz `ok` e `yt_dlp`.
+- Se `/api/health` já responde, não sobe outro backend. Um segundo clique espera até 2,5 s pela tela do primeiro em `:8764` e a reaproveita. `bootstrap.lock` deixa uma preparação por vez, e a trava some se o processo morrer.
 - FFmpeg ausente é aviso, não erro.
 - Os logs ficam em `logs/startup.log` e `logs/server.log`.
-- Em erro, a tela continua aberta com `TENTAR NOVAMENTE` e `VER DETALHES`.
-- Depois de pronto, a tela fica alguns segundos para concluir o redirecionamento e então encerra.
+- Em erro, a tela continua aberta com `TENTAR NOVAMENTE`, `VER DETALHES` e `COPIAR DETALHES`.
+- Depois de pronto, a tela fecha 12 s depois de a página ler que o app abriu, com limite de 10 min. Só conta a leitura em `/status?screen=1`, porque outro launcher também consulta `/status`.
 - Se uma tentativa criou o backend mas falhou antes de terminar, o launcher encerra só o processo daquela tentativa antes do retry. Nunca mata uma instância que já existia.
 - O backend sobrevive ao fim do launcher; no Windows ele nasce sem console e num novo process group.
 - O launcher e os scripts conferem `yt-dlp-ejs` e `yt-dlp-getpot-wpc`, então uma `.venv` antiga recebe as dependências novas no próximo início.
@@ -182,13 +198,13 @@ A máquina de estados acompanha Python, `.venv`, dependências, `yt-dlp`, FFmpeg
 INICIALIZANDO... -> VERIFICANDO PYTHON... -> PREPARANDO AMBIENTE... -> ... -> PRONTO
 ```
 
-`startup.js` consulta `/status` a cada 260 ms e, quando `stage` muda, chama `Motion.status()`. Abaixo vem uma barra indeterminada com a mesma varredura de `linkbar__track[data-mode="indet"]`. A tela não mostra porcentagem, progresso inventado nem checklist, e não usa animação estrutural.
+`startup.js` consulta `/status?screen=1` a cada 260 ms e, quando `stage` muda, chama `Motion.status()`. Abaixo vem uma barra indeterminada com a mesma varredura de `linkbar__track[data-mode="indet"]`. A tela não mostra porcentagem, progresso inventado nem checklist, e não usa animação estrutural.
 
 O layout aprovado é um bloco compacto e centralizado, com o gato e `VARISPEED 1.0`, a linha de estado e a barra. Não há linha decorativa acima do logo nem abaixo da barra, e `.boot__panel` não tem `border-top`/`border-bottom`. Os logs técnicos só aparecem quando o usuário pede detalhes.
 
 ### 3.3 `start-tempo.bat` (modo diagnóstico)
 
-Fica por compatibilidade e para depuração; não é o launcher do dia a dia. O terminal fica visível e ligado ao Uvicorn. O script detecta Python 3.11+, prefere `py -3`, cria ou reaproveita `.venv`, instala as dependências, avisa sobre o FFmpeg e sobe o Uvicorn em `127.0.0.1:8765`.
+Fica por compatibilidade e para depuração; não é o launcher do dia a dia. O terminal fica visível e ligado ao Uvicorn. O script detecta Python 3.11+, prefere `py -3`, cria ou reaproveita `.venv`, instala as dependências, avisa sobre o FFmpeg e roda `python -m server.serve`, que escolhe a porta e sobe o Uvicorn.
 
 Ele chama direto `py -3 -m venv .venv`, usa `python -m venv .venv` só como alternativa validada, recria uma `.venv` sem `.venv\Scripts\python.exe` e para na hora se a criação falhar. O fluxo usa rótulos e `goto` por causa de um erro já visto: com Python 3.13.15, o script antigo fazia `set "PY_CMD=py -3"` dentro de um bloco `IF (...)` e usava `%PY_CMD% -m venv .venv` no mesmo bloco. O `cmd.exe` expande `%VAR%` ao ler o bloco, antes das atribuições, então só `-m venv .venv` era executado e aparecia `'-m' is not recognized as an internal or external command`. Não definir uma variável dentro de `IF (...)` e usá-la com `%VAR%` no mesmo bloco sem `EnableDelayedExpansion`. O launcher gráfico não justifica piorar o `.bat`.
 
@@ -265,16 +281,22 @@ O frontend separa URL inválida, backend parado, erro do `yt-dlp`, cancelamento 
 
 ```text
 400 -> URL inválida ou bloqueada
+403 -> pedido vindo de outro site
 413 -> limite configurado excedido
+421 -> endereço (Host) desconhecido
 422 -> o yt-dlp não conseguiu processar ou a mídia não é suportada
+429 -> já há 4 importações em andamento
+499 -> importação cancelada pelo navegador
 500 -> falha interna inesperada
 ```
 
 ### 4.6 Cancelamento e concorrência
 
-O frontend usa `AbortController`; Escape ou fechar a barra aborta a requisição. Isso não garante parar na hora um `yt-dlp` que já roda numa thread do servidor, porque o backend é síncrono por job (`asyncio.to_thread`). Não afirmar que o cancelamento mata o processo. Se cancelamento no servidor virar requisito, o download precisa virar um job com ID e endpoint de cancelamento.
+O frontend usa `AbortController`; Escape ou fechar a barra aborta a requisição. O servidor percebe a desconexão, interrompe o download no próximo bloco recebido e apaga a pasta temporária. Downloads feitos pelo FFmpeg rodam em outro processo e não param na hora. Não usar `request.is_disconnected()`: ele sempre responde falso atrás do middleware HTTP deste app.
 
-Cada download usa o próprio diretório temporário. O modelo serve para uso local leve, não para escala pública.
+Os downloads têm quatro vagas próprias (`DOWNLOAD_SLOTS`), separadas das threads que analisam links e fazem login. A vaga só abre quando a thread termina.
+
+Cada download usa o próprio diretório temporário. Na subida, uma thread apaga `tempo-ytdlp-*` com mais de 24 h e perfis `login-*` sem navegador aberto. O modelo serve para uso local leve, não para escala pública.
 
 ### 4.7 FFmpeg
 
@@ -291,12 +313,14 @@ A versão antiga bloqueava YouTube, Spotify e outros no navegador por causa do C
 Por padrão o backend escuta só em `127.0.0.1:8765`. Em Configurações → Sistema, "Permitir acesso de outros aparelhos da rede" grava `{"lan": true}` em `%LOCALAPPDATA%/VARISPEED/network.json` (`server/network_prefs.py`) por `POST /api/system/network`, que só aceita o próprio computador; o servidor reinicia em `0.0.0.0:8765` e o Sistema mostra o IPv4 da rede. O host sempre acessa por `127.0.0.1:8765`.
 
 - `GET /api/system/info` devolve `local_url`, `lan_urls`, `port` e `can_shutdown`.
-- `POST /api/system/shutdown` encerra o processo depois de responder. Só aceita cliente loopback e, quando há header `Origin`, exige `127.0.0.1:8765` ou `localhost:8765`. Clientes em `192.168.x.x:8765` usam o editor, mas não desligam o host.
+- `POST /api/system/shutdown` encerra o processo depois de responder. Só aceita cliente loopback e, quando há header `Origin`, exige `127.0.0.1` ou `localhost` na porta do app. Clientes em `192.168.x.x:8765` usam o editor, mas não desligam o host.
 - Se o Firewall do Windows bloquear, liberar o Python/Uvicorn só em redes privadas. Não orientar redirecionamento da porta 8765 para a internet.
 
 ### 5.2 Validação de URL
 
-`_validate_url()` aceita só HTTP e HTTPS, bloqueia localhost e `.local`, confere IP literal, resolve o DNS e recusa qualquer IP não global. Isso impede que a importação vire proxy para a rede local (SSRF). Enquanto o `yt-dlp` extrai ou baixa (`_network_guard`), toda resolução de nome na thread recusa IPs que não são públicos nem loopback, o que cobre redirecionamentos e DNS rebinding. Lives, mídias acima de `VARISPEED_MAX_DURATION_SECONDS` e arquivos acima de `VARISPEED_MAX_FILESIZE_MB` (1024 por padrão) são recusados antes do download (`match_filter`). Também valem `noplaylist`, diretório temporário por download, limpeza depois da resposta e whitelist de arquivos públicos.
+`_validate_url()` aceita só HTTP e HTTPS, bloqueia localhost e `.local`, confere IP literal, resolve o DNS e recusa qualquer IP não global. Isso impede que a importação vire proxy para a rede local (SSRF). Enquanto o `yt-dlp` extrai ou baixa (`_network_guard`), toda resolução de nome na thread recusa IPs que não são públicos, o que cobre redirecionamentos e DNS rebinding. Loopback só passa quando a chamada usa uma conta, por causa do PO Token, e o proxy do sistema passa com host e porta exatos. Lives, mídias acima de `VARISPEED_MAX_DURATION_SECONDS` e arquivos acima de `VARISPEED_MAX_FILESIZE_MB` (1024 por padrão) são recusados antes do download (`match_filter`). Durante o download, `_DownloadWatch` para no limite de tamanho e, se o site não informa tamanho nem duração, em 10 min. Também valem `noplaylist`, diretório temporário por download, limpeza depois da resposta e whitelist de arquivos públicos.
+
+O cabeçalho Host precisa ser `localhost`, um IP ou o nome do computador; outro valor recebe 421. O nome também vale com terminação de rede doméstica, como `recepcao.lan`. Sem isso, um site poderia apontar o próprio domínio para 127.0.0.1 e falar com o app. No próprio computador, `/api/media/*` também exige a origem da interface.
 
 ### 5.3 Cabeçalhos HTTP
 
@@ -360,7 +384,7 @@ Publicar o backend deixa de ser uma mudança simples. Antes, seriam necessários
 
 ### 6.4 Arquivo de cookies manual
 
-Em Opções avançadas → Arquivo de cookies, o usuário escolhe um `cookies.txt`. O navegador lê o texto e envia para `POST /api/auth/cookies-file` (loopback + origem local, até 1 MB); `save_manual_cookies()` confere o formato com `YoutubeDLCookieJar` e guarda `manual.cookies.txt` com permissão só do dono, ao lado da sessão dedicada. `POST /api/auth/cookies-file/remove` apaga. O arquivo vale para todo site, como a variável de ambiente, e o `yt-dlp` recebe uma cópia em memória.
+Em Opções avançadas → Arquivo de cookies, o usuário escolhe um `cookies.txt`. O navegador lê o texto e envia para `POST /api/auth/cookies-file` (loopback + origem local, até 1 MB); `save_manual_cookies()` confere o formato com `YoutubeDLCookieJar` e guarda `manual.cookies.txt` com permissão só do dono, ao lado da sessão dedicada. `POST /api/auth/cookies-file/remove` apaga. O arquivo vale para todo site, como a variável de ambiente, mas só para quem usa o app neste computador, e o `yt-dlp` recebe uma cópia em memória.
 
 O backend também aceita `VARISPEED_COOKIES_FILE` (por exemplo `C:\segredo\cookies.txt`), que tem precedência sobre o arquivo escolhido na interface. A extensão opcional `tools/youtube-cookie-exporter/` gera esse arquivo: é Manifest V3, com `permissions: [cookies]`, acesso opcional só a `https://*.youtube.com/*` e `incognito: split`. Não tem background, content script, rede, telemetria nem storage; o usuário a carrega manualmente e clica para autorizar e exportar. O backend continua recebendo só o caminho da variável.
 
@@ -545,7 +569,7 @@ Para acomodar algo novo: reduzir densidade e gutters, permitir truncar texto sec
 2. Barra de link: o desktop mantém `thumbnail | metadados | duração | botão`. Em `<=720px` o botão ganha linha própria. Em `<=520px` a consulta vira URL + fechar com Analisar embaixo e a prévia fica em duas colunas. O estado `Importado` continua no JavaScript.
 3. Cabeçalho: o mascote estreita aos poucos. Em `<=720px`, mascote e ações ficam na primeira linha, e arquivo, botão da janela separada e osciloscópio na segunda, com o botão sempre à esquerda do visualizador. Sem atalho de tema.
 4. Timeline e transporte: `DUR` e `RATE` somem antes de a waveform encolher, o volume segue oculto em telas estreitas, e no celular os espaçamentos diminuem antes de o transporte empilhar.
-5. Velocidade: em `<=640px` os presets usam grade `3 × 2`.
+5. Velocidade: em `<=640px` os presets usam grade `4 × 2`.
 6. Configurações: `.cfg` ocupa a largura toda em `<=520px` e linhas inline podem empilhar em `<=420px`. Os créditos mantêm as duas imagens sobrepostas no mesmo box; media queries mudam o tamanho do box, nunca a geometria por tema.
 7. Telas baixas: o desktop baixo comprime `--hdr-h`, `--transport-h`, `--ruler-h`, `--sbar-h` e os espaçamentos do painel e da barra; o celular em paisagem rola em vez de reduzir a waveform a uma faixa inútil.
 
@@ -681,10 +705,12 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 - A engine pausa fora da Biblioteca e volta ao entrar. O `ResizeObserver` nunca troca `W/H` válidos por zero com o host oculto; na reabertura, `library.js` chama `resize()` antes de retomar e reconstruir.
 - Posições antigas só são reaproveitadas com `x/y` finitos; nós sem viewport esperam uma medição visível, e a câmera tem uma última barreira contra `NaN`.
 - `Motion.marquee()` cuida de títulos longos no cabeçalho, no detalhe e em `#sName` (Fonte), por overflow real; `GraphEngine` usa `nodeLabelMaxWidth` com clip SVG no texto dos nós. O marquee não entra na física, o título continua clicável, nomes curtos não animam e `reduceMotion` desliga o movimento.
-- O atalho global de teclado de `app.js` ignora controles interativos: Espaço continua digitável em `#librarySearch` e não toca o áudio ao acionar um nó ou botão. Depois de um clique com ponteiro, Play/Pause prevalece e o clique nativo por Espaço é cancelado; com navegação por `Tab`, o botão focado mantém a ativação normal. A exceção não vale para inputs, selects, sliders, menus abertos nem Configurações.
+- O atalho global de teclado de `app.js` ignora controles interativos: Espaço continua digitável em `#librarySearch` e não toca o áudio ao acionar um nó ou botão. Depois de um clique com ponteiro, Play/Pause prevalece e o clique nativo por Espaço é cancelado; com navegação por `Tab`, o botão focado mantém a ativação normal. A exceção não vale para inputs, selects, menus abertos nem Configurações. Nos sliders do editor, só as teclas que movem o valor ficam com eles. `E`, `A`, `B`, `X` e `1` a `8` são ignorados com a Biblioteca aberta.
 - Estado da música no editor: a linha recebe `.is-active` e, tocando, `.is-playing`. `.library__track-indicator` fica sobre a capa com barras (`.library__track-eq`) ou pausa (`.library__track-paused`), e a etiqueta diz `TOCANDO` ou `PAUSADO`, com a estrela de favorita ao lado. No mapa, `isNodeLoaded` marca a categoria com a classe `loaded` (anel parado) e `isNodePlaying` com `playing` (anel pulsando); `loaded` só vale quando não está tocando.
 - `#libraryTransport` é só uma segunda interface para o áudio carregado: é a barra de baixo da Biblioteca, na mesma posição e com a mesma aparência da barra do editor, e aparece só com áudio carregado; compartilha play/pause, stop, loop, posição e duração com o editor e nunca cria nem reinicia uma fonte. Play, Stop, Loop e o scrub são clonados dos controles oficiais para os respectivos `.ui-slot`; não manter cópias manuais de marcação ou SVG.
 - `bindScrub()` é o binder único dos scrubs do editor, da Biblioteca e do modo foco, e `syncScrubPosition()` atualiza o progresso de todos. Os passos de velocidade do modo foco são clones de `#rateDown` e `#rateUp` e usam `bindRateStep()`.
+- `Ouvir aqui` (`#libraryListen`) e o clique na capa da linha chamam `openSelected({ stay: true })`: a música vai para o editor e toca, com a Biblioteca aberta. O botão vira `Pausar` só enquanto a música selecionada toca.
+- Sem músicas nem categorias criadas, o mapa some e a tela mostra `Importar áudio`.
 - O detalhe usa `item.thumbnail` direto, sem novo cache, e `byline` como subtítulo abaixo do título, sem mensagem de disponibilidade. A duração na velocidade salva é `duration / (rate / 100)`. Em `<=520px` ou altura `<=680px`, a capa some para priorizar os controles.
 - `Fonte` usa o mesmo `.library__detail-artwork` e a thumbnail de `state.meta`, sem download ou cache paralelo; sem URL ou com erro, `#sourceArtwork` fica oculto e não ocupa espaço.
 - Ícones com o mesmo significado apontam para um único `<symbol>` da sprite (por exemplo `#ui-icon-close`), e um símbolo não é usado para outra ação.
@@ -718,7 +744,7 @@ Câmera e zoom:
 - Quando o host muda de tamanho, `resize()` desloca câmera, alvo e âncora pela diferença do centro útil no mesmo quadro. Ao abrir a lista, o mapa encolhe sem o conteúdo sumir atrás dela; o foco só anima o zoom.
 - `fitGraph()` usa `_contentBounds()`, então nomes e contagens entram no enquadramento; `fitPadding` caiu de `84` para `48` por isso.
 - `zoomBy()` só chama `getVisibleViewport()` sem âncora explícita. `hostOrigin` é atualizado no `resize()` visível; `getBoundingClientRect()` na roda só vale antes da primeira medição.
-- A Biblioteca usa `minFitZoom: 0.68`, e o `minZoom` manual continua menor para a visão geral.
+- A Biblioteca usa `minFitZoom: 0.42` e `minZoom: 0.4`. Com escala abaixo de 1, `_labelScale()` aumenta nomes e contagens na proporção inversa (`--label-scale` no CSS), então eles não encolhem com o mapa. `_contentBounds()` recebe a escala porque o espaço dos nomes depende dela.
 - Ao selecionar um nó, a câmera espera dois quadros para o painel ocupar espaço, usa o viewport útil, aplica zoom mínimo de `1.35` e passa `followDuration: Infinity` enquanto houver seleção. Selecionar de novo o mesmo nó não faz nada enquanto o acompanhamento está ativo, e o `pointerdown` só cancela a câmera depois de passar do limite de arraste. `closeDetails()` remove o painel antes de enfileirar `fitGraph()`, que encerra o acompanhamento sem salto; roda, pan e saída da Biblioteca também cancelam.
 - `cameraSpringMs: 150` é uma mola criticamente amortecida analítica, que chega ao alvo sem passar dele e substitui o salto em dois quadros e a espera fixa de `72 ms`.
 
@@ -768,9 +794,9 @@ Outros comandos:
 
 ```bash
 node --check app.js            # e os demais scripts listados no CI
-python -m py_compile launcher.py server/main.py server/browser_auth.py server/dedicated_auth.py server/youtube_pot.py server/ytdlp_update.py server/relaunch.py
+python -m py_compile launcher.py server/main.py server/browser_auth.py server/dedicated_auth.py server/youtube_pot.py server/ytdlp_update.py server/relaunch.py server/port_choice.py server/serve.py
 python -m ruff check launcher.py server tests
-python -m uvicorn server.main:app --host 127.0.0.1 --port 8765
+python -m server.serve
 ```
 
 No Windows, antes de validar o backend, confirme que `py --version` ou `python --version` encontra um Python válido.
