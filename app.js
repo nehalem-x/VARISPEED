@@ -126,6 +126,8 @@
     peaks: null,
     url: null,
     rate: 100,
+    reverb: 0,          // 0 a 100
+    region: null,       // trecho A-B em segundos de fonte: { start, end }
     zoom: 1,
     view: 0,            // início da janela visível, em segundos de fonte
     loaded: false,
@@ -544,6 +546,14 @@
     views.inline.resize();
     if (state.focus) views.focus.resize();
     repaintScope();
+  }
+
+  function roomNode(ac) {
+    const room = ac.createConvolver();
+    const buffer = ac.createBuffer(2, Math.round(ac.sampleRate * Core.REVERB_SECONDS), ac.sampleRate);
+    for (let c = 0; c < 2; c++) buffer.copyToChannel(Core.reverbImpulse(ac.sampleRate, c), c);
+    room.buffer = buffer;
+    return room;
   }
 
   function ensureGraph() {
@@ -1221,6 +1231,7 @@
   };
   [el.btnLoop, el.libraryLoop].forEach((button) => button.addEventListener('click', toggleLoop));
   state.audio.addEventListener('ended', () => { if (!state.audio.loop) pause(); });
+  const outTimeText = (t) => fmtTime(t / rulerRate());
 
   /* ── scrub ──────────────────────────────────────────── */
   const seek = (t) => {
@@ -1457,6 +1468,25 @@
     el.sourceArtwork.hidden = true;
   });
 
+  /* Decodifica na taxa do arquivo. Sem ela, o navegador converteria tudo para a
+     taxa da placa de som e “Igual à fonte” exportaria outra coisa. */
+  async function decodeAudio(bytes) {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const rate = Core.fileSampleRate(bytes);
+    let ac = null;
+    if (rate && OAC) {
+      try { ac = new OAC(1, 1, rate); } catch (_) { /* taxa que o navegador não aceita */ }
+    }
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      // decodeAudioData consome o buffer; bytes não é usado depois, então não
+      // há por que copiar o arquivo inteiro (a cópia dobrava a memória).
+      return await ac.decodeAudioData(bytes);
+    } finally {
+      ac.close?.();
+    }
+  }
+
   async function load(file, libraryEntry = null) {
     if (!/^audio\//.test(file.type) && !/\.(wav|mp3|flac|ogg|m4a|aac|opus|webm)$/i.test(file.name)) {
       status('Formato não suportado'); return false;
@@ -1502,7 +1532,6 @@
     if (!uiOpts.silentBusy) status(`Decodificando ${file.name}`);
     if (!hadLoaded) el.empty.hidden = true;
 
-    let ac = null;
     let failure = 'Não foi possível decodificar o áudio';
     try {
       // Um arquivo enorme vira PCM várias vezes maior na memória e derruba a aba.
@@ -1511,12 +1540,7 @@
         throw new RangeError(failure);
       }
       const bytes = await blob.arrayBuffer();
-      const AC = window.AudioContext || window.webkitAudioContext;
-      ac = new AC();
-      // decodeAudioData consome o buffer; bytes não é usado depois, então não
-      // há por que copiar o arquivo inteiro (a cópia dobrava a memória).
-      const buf = await ac.decodeAudioData(bytes);
-      ac.close(); ac = null;
+      const buf = await decodeAudio(bytes);
 
       /* Uma ação mais nova começou enquanto esta decodificava: descartar o
          resultado silenciosamente em vez de substituir a escolha mais recente. */
@@ -1543,6 +1567,8 @@
         sampleRate: buf.sampleRate, channels: buf.numberOfChannels,
         duration: buf.duration,
         thumbnail: String(uiOpts.thumbnail || '').trim(),
+        // Nome escolhido na Biblioteca; sem ele, vale o nome do arquivo.
+        title: String(uiOpts.title || '').trim() || Core.sourceTitle(file.name),
       };
       state.loaded = true;
       el.root.dataset.media = 'loaded';
@@ -1587,7 +1613,6 @@
       if (cfg('load.autoplay')) play();
       return true;
     } catch (err) {
-      if (ac) { try { ac.close(); } catch (_) {} }
       if (intent !== mediaIntent) return null;
 
       /* Falha é não destrutiva: se já havia uma faixa, ela continua sendo a
@@ -1628,7 +1653,7 @@
     const YIELD = 0xFFFFF;   // ~1 M amostras entre pausas
 
     let gain = 1;
-    if (opts && opts.normalize) {
+    if (opts && (opts.normalize || (opts.protect && !float))) {
       let peak = 0;
       for (let c = 0; c < ch; c++) {
         const a = chans[c];
@@ -1638,16 +1663,18 @@
           if ((i & YIELD) === 0) yield;
         }
       }
-      const ceiling = Math.pow(10, (opts.ceiling || 0) / 20);
-      gain = peak > 1e-6 ? ceiling / peak : 1;
+      const ceiling = opts.normalize ? Math.pow(10, (opts.ceiling || 0) / 20) : 1;
+      // Sem normalizar, só baixa o que passaria do máximo; nunca aumenta.
+      gain = peak > (opts.normalize ? 1e-6 : 1) ? ceiling / peak : 1;
     }
 
     const blockAlign = ch * bytes;
     const dataLen = len * blockAlign;
-    const out = new ArrayBuffer(44 + dataLen);
+    const pad = dataLen & 1; // blocos RIFF têm tamanho par
+    const out = new ArrayBuffer(44 + dataLen + pad);
     const v = new DataView(out);
     const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-    str(0, 'RIFF'); v.setUint32(4, 36 + dataLen, true); str(8, 'WAVE');
+    str(0, 'RIFF'); v.setUint32(4, 36 + dataLen + pad, true); str(8, 'WAVE');
     str(12, 'fmt '); v.setUint32(16, 16, true);
     v.setUint16(20, float ? 3 : 1, true);
     v.setUint16(22, ch, true); v.setUint32(24, sampleRate, true);
@@ -1658,17 +1685,16 @@
     let o = 44;
     for (let i = 0; i < len; i++) {
       for (let c = 0; c < ch; c++) {
-        let s = chans[c][i] * gain;
-        s = s < -1 ? -1 : s > 1 ? 1 : s;
+        const s = chans[c][i] * gain;
         if (float) {
-          v.setFloat32(o, s, true);
+          v.setFloat32(o, s, true); // float guarda picos acima de 0 dBFS
         } else if (bytes === 3) {
-          const n = Math.round(s < 0 ? s * 0x800000 : s * 0x7FFFFF);
+          const n = Math.max(-0x800000, Math.min(0x7FFFFF, Math.round(s * 0x800000)));
           v.setUint8(o, n & 0xFF);
           v.setUint8(o + 1, (n >> 8) & 0xFF);
           v.setUint8(o + 2, (n >> 16) & 0xFF);
         } else {
-          v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          v.setInt16(o, Math.max(-0x8000, Math.min(0x7FFF, Math.round(s * 0x8000))), true);
         }
         o += bytes;
       }
@@ -1677,50 +1703,95 @@
     return out;
   }
 
-  const WAV_WORKER_SRC = `
+  /* O Worker roda o texto destas duas funções, uma tarefa por vez. */
+  const EXPORT_WORKER_SRC = `
     ${wavGen.toString()}
+    ${Core.resampleGen.toString()}
     self.onmessage = (e) => {
-      const g = wavGen(e.data.chans, e.data.sampleRate, e.data.depth, e.data.opts);
+      const { task, args } = e.data;
+      const g = (task === 'wav' ? wavGen : resampleGen)(...args);
       let r = g.next();
       while (!r.done) r = g.next();
-      self.postMessage(r.value, [r.value]);
+      self.postMessage(r.value, [r.value.buffer || r.value]);
     };
   `;
-  let wavWorkerURL = null;
+  let exportWorkerURL = null;
   const workerURL = () => {
-    if (!wavWorkerURL) {
-      wavWorkerURL = URL.createObjectURL(new Blob([WAV_WORKER_SRC], { type: 'text/javascript' }));
+    if (!exportWorkerURL) {
+      exportWorkerURL = URL.createObjectURL(new Blob([EXPORT_WORKER_SRC], { type: 'text/javascript' }));
     }
-    return wavWorkerURL;
+    return exportWorkerURL;
   };
 
-  const takeChannels = (buf) => {
-    const chans = [];
-    for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c).slice());
-    return chans;
-  };
+  const inWorker = (task, args, transfer) => new Promise((resolve, reject) => {
+    const w = new Worker(workerURL());
+    const end = (settle) => (e) => { w.terminate(); settle(e); };
+    w.onmessage = end((e) => resolve(e.data));
+    w.onerror = end(reject);
+    w.postMessage({ task, args }, transfer);
+  });
 
-  function encodeOffThread(buf, depth, opts) {
-    return new Promise((resolve, reject) => {
-      let w;
-      try { w = new Worker(workerURL()); } catch (err) { reject(err); return; }
-      const chans = takeChannels(buf);
-      w.onmessage = (e) => { w.terminate(); resolve(new Blob([e.data], { type: 'audio/wav' })); };
-      w.onerror = (err) => { w.terminate(); reject(err); };
-      w.postMessage({ chans, sampleRate: buf.sampleRate, depth, opts }, chans.map((a) => a.buffer));
-    });
-  }
-
-  /* fallback (Worker indisponível): mesmo gerador, cedendo a thread
-     entre blocos para não travar a interface. */
-  async function encodeOnThread(buf, depth, opts) {
-    const g = wavGen(takeChannels(buf), buf.sampleRate, depth, opts);
+  /* Tenta no Worker. Se ele não existir ou falhar, repete na thread principal,
+     cedendo a vez entre blocos. makeArgs é chamado de novo porque o Worker fica
+     com a cópia enviada. */
+  async function runTask(task, makeArgs) {
+    try {
+      const { args, transfer } = makeArgs();
+      return await inWorker(task, args, transfer);
+    } catch (e) {
+      // Sem memória no worker, repetir aqui dobraria o uso e travaria a aba.
+      if (isMemoryError(e)) throw e;
+    }
+    const g = (task === 'wav' ? wavGen : Core.resampleGen)(...makeArgs().args);
     let r = g.next();
     while (!r.done) {
       await new Promise((res) => setTimeout(res, 0));
       r = g.next();
     }
-    return new Blob([r.value], { type: 'audio/wav' });
+    return r.value;
+  }
+
+  async function encodeWav(chans, sampleRate, depth, opts) {
+    const wav = await runTask('wav', () => {
+      const copy = chans.map((a) => a.slice());
+      return { args: [copy, sampleRate, depth, opts], transfer: copy.map((a) => a.buffer) };
+    });
+    return new Blob([wav], { type: 'audio/wav' });
+  }
+
+  /* Áudio de saída, um Float32Array por canal. Duração e tom mudam juntos na
+     troca de taxa; o reverb entra depois, já na velocidade final. */
+  async function renderOutput(src, plan, sr, reverb) {
+    const margin = Math.ceil(64 * Math.max(1, plan.step));
+    const lo = Math.max(0, plan.from - margin);
+    const hi = Math.min(src.length, Math.ceil(plan.from + plan.body * plan.step) + margin);
+    const chans = await Promise.all(Array.from({ length: src.numberOfChannels }, (_, c) => {
+      const data = src.getChannelData(c);
+      if (plan.step === 1) {
+        const out = new Float32Array(plan.body);
+        out.set(data.subarray(plan.from, plan.from + plan.body));
+        return out;
+      }
+      return runTask('resample', () => {
+        const input = data.slice(lo, hi);
+        return { args: [input, plan.from - lo, plan.step, plan.body], transfer: [input.buffer] };
+      });
+    }));
+    if (!(reverb > 0)) return chans;
+
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const oac = new OAC(plan.channels, plan.frames, sr);
+    const node = oac.createBufferSource();
+    node.buffer = oac.createBuffer(chans.length, plan.body, sr);
+    chans.forEach((data, c) => node.buffer.copyToChannel(data, c));
+    const mix = Core.reverbMix(reverb);
+    const dry = oac.createGain(), wet = oac.createGain(), room = roomNode(oac);
+    dry.gain.value = mix.dry; wet.gain.value = mix.wet;
+    node.connect(dry).connect(oac.destination);
+    node.connect(room).connect(wet).connect(oac.destination);
+    node.start();
+    const out = await oac.startRendering();
+    return Array.from({ length: out.numberOfChannels }, (_, c) => out.getChannelData(c));
   }
 
   /* ── nome do arquivo por template ───────────────────── */
@@ -1739,9 +1810,14 @@
      dispositivo reservados do Windows vivem em core.js e têm
      cobertura em tests/core.test.js. */
   const outName = (sr) => Core.outName(cfg('export.name'), {
-    name: state.meta.name,
+    name: `${state.meta.title}${state.region ? ' trecho' : ''}.wav`,
     rate: state.rate,
     sampleRate: sr,
+  });
+  const exportText = () => (state.region ? 'Exportar trecho' : 'Exportar WAV');
+  const exportPlan = (sr) => Core.exportPlan({
+    duration: state.meta.duration, sourceRate: state.meta.sampleRate, channels: state.meta.channels,
+    rate: state.rate, sampleRate: sr, reverb: state.reverb, region: state.region,
   });
   function renderExportSummary() {
     // A operação mantém o resumo que foi confirmado, mesmo com ajustes posteriores.
@@ -1757,12 +1833,16 @@
     const sr = outSampleRate();
     const depth = cfg('export.bits');
     const name = outName(sr);
+    const { channels } = exportPlan(sr);
+    if (!el.btnExport.classList.contains('is-done')) el.exportLabel.textContent = exportText();
     el.exportName.textContent = name;
     el.exportName.title = name;
-    el.exportFormat.textContent = `WAV, ${depth === '32f' ? '32 bits float' : `${depth} bits PCM`}, ${sr / 1000} kHz, ${state.meta.channels} ${state.meta.channels === 1 ? 'canal' : 'canais'}`;
-    el.exportProcessing.textContent = cfg('export.normalize')
-      ? `Pico normalizado a ${Number(cfg('export.ceiling')).toFixed(1)} dBFS`
-      : '';
+    el.exportFormat.textContent = `WAV, ${depth === '32f' ? '32 bits float' : `${depth} bits PCM`}, ${sr / 1000} kHz, ${channels} ${channels === 1 ? 'canal' : 'canais'}`;
+    el.exportProcessing.textContent = [
+      state.region && `Trecho de ${outTimeText(state.region.start)} a ${outTimeText(state.region.end)}`,
+      state.reverb > 0 && `Reverb a ${state.reverb}%`,
+      cfg('export.normalize') && `Pico normalizado a ${Number(cfg('export.ceiling')).toFixed(1)} dBFS`,
+    ].filter(Boolean).join('. ');
     el.exportProcessing.hidden = !el.exportProcessing.textContent;
   }
 
@@ -1784,41 +1864,27 @@
     status('Renderizando saída offline');
     let done = null;
     try {
-      const r = state.rate / 100;
       const src = state.buffer;
       const sr = outSampleRate();
       // Capturar a saída antes do primeiro await mantém arquivo e resumo coerentes.
       const name = outName(sr);
       const depth = cfg('export.bits');
-      const opts = { normalize: cfg('export.normalize'), ceiling: cfg('export.ceiling') };
-      const frames = Math.max(1, Math.ceil((src.duration / r) * sr));
+      const reverb = state.reverb;
+      const plan = exportPlan(sr);
+      // A soma do reverb pode passar do máximo; protect só abaixa, se precisar.
+      const opts = { normalize: cfg('export.normalize'), ceiling: cfg('export.ceiling'), protect: reverb > 0 };
       /* O WAV inteiro é montado num ArrayBuffer só, e o cabeçalho RIFF guarda o
          tamanho em 32 bits. Acima do limite, avisar antes de renderizar em vez
          de travar a aba e falhar com uma mensagem genérica. */
-      const wavBytes = 44 + frames * src.numberOfChannels * (depth === '32f' ? 4 : depth === '24' ? 3 : 2);
+      const wavBytes = 44 + plan.frames * plan.channels * (depth === '32f' ? 4 : depth === '24' ? 3 : 2);
       if (wavBytes > MAX_WAV_BYTES) {
         status(`A saída teria ${fmtBytes(wavBytes)}, acima do limite de ${fmtBytes(MAX_WAV_BYTES)} do navegador. Use 16 bits ou uma taxa de amostragem menor`);
         return;
       }
-      const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      const oac = new OAC(src.numberOfChannels, frames, sr);
-      const node = oac.createBufferSource();
-      node.buffer = src;
-      node.playbackRate.value = r;   // resample: altera duração e pitch juntos
-      node.connect(oac.destination);
-      node.start(0);
-      const out = await oac.startRendering();
+      const out = await renderOutput(src, plan, sr, reverb);
       el.exportLabel.textContent = 'Codificando…';
       status('Codificando WAV');
-      let blob;
-      try {
-        blob = await encodeOffThread(out, depth, opts);
-      } catch (e) {
-        // Sem memória no worker, repetir na thread principal dobraria o uso e
-        // travaria a aba: só repete quando o worker falhou por outro motivo.
-        if (isMemoryError(e)) throw e;
-        blob = await encodeOnThread(out, depth, opts);
-      }
+      const blob = await encodeWav(out, sr, depth, opts);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = name;
@@ -1834,7 +1900,7 @@
       el.btnExport.classList.remove('is-busy');
       el.btnExport.removeAttribute('aria-busy');
       el.exportLabel.classList.remove('is-working');
-      el.exportLabel.textContent = 'Exportar WAV';
+      el.exportLabel.textContent = exportText();
       renderExportSummary();
       dot(state.playing ? 'live' : 'ready');
       repaintScope();
@@ -1862,7 +1928,7 @@
     exportDoneTimer = setTimeout(() => {
       el.exportIcon.setAttribute('href', '#ui-icon-download');
       el.btnExport.classList.remove('is-done');
-      if (!state.exporting) el.exportLabel.textContent = 'Exportar WAV';
+      if (!state.exporting) el.exportLabel.textContent = exportText();
     }, 2600);
   }
 
@@ -1878,8 +1944,6 @@
       hold,
       caret: cfg('motion.caret'),
     });
-    // O feedback principal é o status padrão; o botão só retorna ao rótulo base.
-    el.exportLabel.textContent = 'Exportar WAV';
   }
 
   /* ═══ Focus Mode ═════════════════════════════════════════
