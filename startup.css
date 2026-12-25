@@ -43,7 +43,7 @@
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text); overflow: hidden; }
+body { margin: 0; background: var(--bg); color: var(--text); overflow-x: hidden; }
 button { font: inherit; }
 .mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
 .boot {
@@ -139,7 +139,7 @@ body[data-state="error"] .boot__track span {
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.boot__actions { display: flex; gap: 8px; padding-top: 20px; }
+.boot__actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 20px; }
 .boot__actions[hidden] { display: none; }
 button {
   min-height: 36px;
@@ -153,6 +153,7 @@ button {
   font-weight: 600;
   letter-spacing: .04em;
 }
+button[hidden] { display: none; }
 button:hover { border-color: var(--text); }
 button:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
 .details {

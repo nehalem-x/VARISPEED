@@ -11,27 +11,14 @@ from __future__ import annotations
 
 import argparse
 import os
-import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from server.port_choice import can_bind
+
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def _port_free(host: str, port: int) -> bool:
-    family = socket.AF_INET6 if ":" in host else socket.AF_INET
-    sock = socket.socket(family, socket.SOCK_STREAM)
-    try:
-        # O Uvicorn também usa SO_REUSEADDR, então TIME_WAIT não conta como ocupado.
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind((host, port))
-        return True
-    except OSError:
-        return False
-    finally:
-        sock.close()
 
 
 def detached_flags() -> dict[str, object]:
@@ -49,13 +36,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     deadline = time.monotonic() + args.wait
-    while not _port_free(args.host, args.port):
+    log_dir = ROOT / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    while not can_bind(args.port, args.host):
         if time.monotonic() > deadline:
+            with (log_dir / "server.log").open("a", encoding="utf-8") as log:
+                log.write(f"\n[relaunch] a porta {args.port} não ficou livre em {args.host}; o servidor não voltou\n")
             return 1
         time.sleep(0.2)
 
-    log_dir = ROOT / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
     with (log_dir / "server.log").open("a", encoding="utf-8") as log:
         log.write(f"\n[relaunch] reiniciando o servidor em {args.host}:{args.port}\n")
         log.flush()
@@ -76,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             # O servidor lê o próprio endereço de VARISPEED_BIND_HOST. Sem isto,
             # ele herdaria o endereço antigo: ao ligar a rede, escutava em
             # 0.0.0.0 mas se dizia só local ("Rede local: Desligada").
-            env={**os.environ, "VARISPEED_BIND_HOST": args.host},
+            env={**os.environ, "VARISPEED_BIND_HOST": args.host, "VARISPEED_PORT": str(args.port)},
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,

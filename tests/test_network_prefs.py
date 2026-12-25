@@ -69,7 +69,7 @@ class NetworkPrefsTests(unittest.TestCase):
     def test_relaunch_tells_the_new_server_its_address(self) -> None:
         from server import relaunch
 
-        with mock.patch.object(relaunch, "_port_free", return_value=True), \
+        with mock.patch.object(relaunch, "can_bind", return_value=True), \
                 mock.patch.object(relaunch.subprocess, "Popen") as popen, \
                 mock.patch.dict(os.environ, {"VARISPEED_BIND_HOST": "127.0.0.1"}):
             relaunch.main(["--host", "0.0.0.0", "--port", "8799"])

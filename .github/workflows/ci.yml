@@ -51,6 +51,8 @@ jobs:
           server/youtube_pot.py
           server/ytdlp_update.py
           server/relaunch.py
+          server/port_choice.py
+          server/serve.py
           tools/build_bundle.py
 
       - name: Run Python tests

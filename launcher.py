@@ -1,7 +1,7 @@
 """VARISPEED — launcher gráfico/local sem terminal visível.
 
 Este arquivo usa somente a biblioteca padrão do Python. Ele sobe uma pequena
-página de inicialização em 127.0.0.1:8764, prepara o ambiente do backend e,
+página de inicialização em 127.0.0.1 (porta 8764), prepara o ambiente do backend e,
 quando o FastAPI estiver saudável, a página redireciona para 127.0.0.1. O
 backend principal escuta só neste computador, ou em 0.0.0.0 quando o acesso
 pela rede está ligado nas Configurações (server/network_prefs.py).
@@ -12,6 +12,8 @@ com a janela do console oculta. start-tempo.bat fica reservado para diagnóstico
 
 from __future__ import annotations
 
+import errno
+import ipaddress
 import json
 import os
 import platform
@@ -27,15 +29,16 @@ import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
-from server import app_version, network_prefs, ytdlp_update
+from server import app_version, network_prefs, port_choice, ytdlp_update
 
 ROOT = Path(__file__).resolve().parent
 STARTUP_HOST = "127.0.0.1"
 STARTUP_PORT = 8764
 APP_HOST = "127.0.0.1"
-APP_PORT = int(os.getenv("VARISPEED_PORT", "8765") or 8765)
+# Valor provisório. _choose_port confere VARISPEED_PORT e mostra o erro na tela.
+APP_PORT = port_choice.saved_port()
 STARTUP_URL = f"http://{STARTUP_HOST}:{STARTUP_PORT}/"
 APP_URL = f"http://{APP_HOST}:{APP_PORT}/"
 HEALTH_URL = f"http://{APP_HOST}:{APP_PORT}/api/health"
@@ -50,6 +53,16 @@ BUNDLED_NODE = RUNTIME_DIR / "node" / ("node.exe" if os.name == "nt" else "bin/n
 PORTABLE = BUNDLED_PY.is_file()
 VENV_PY = BUNDLED_PY if PORTABLE else VENV_DIR / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 REQ_FILE = ROOT / "server" / "requirements.txt"
+# Outro clique no atalho pode estar abrindo a tela neste instante.
+SCREEN_CLAIM_SECONDS = 2.5
+# Depois que a página leu "pronto", folga para ela ir para o app.
+TRANSITION_SECONDS = 12.0
+# O navegador atrasa abas em segundo plano: a tela espera a página até este limite.
+SCREEN_LIMIT_SECONDS = 10 * 60.0
+# App já aberto, sem tela: folga para um segundo clique ainda encontrar o launcher.
+LATE_CLICK_SECONDS = 4.0
+# Uma primeira instalação com internet lenta demora, mas não tanto.
+BOOTSTRAP_WAIT_SECONDS = 20 * 60.0
 
 STEP_ORDER = [
     "python",
@@ -88,12 +101,19 @@ class StartupState:
         self.steps = _default_steps()
         self.logs: list[str] = []
         self.server_pid: int | None = None
+        self.can_change_port = False
+        self.screen_loaded = False
+        self.ready_at = 0.0
+        self.ready_read_at = 0.0
 
     def reset_for_retry(self) -> None:
         with self.lock:
             self.booting = True
             self.ready = False
             self.error = False
+            self.can_change_port = False
+            self.server_pid = None
+            self.ready_read_at = 0.0
             self.stage = "INICIALIZANDO"
             self.message = "Preparando o VARISPEED..."
             self.progress = 0
@@ -133,16 +153,34 @@ class StartupState:
     def mark_ready(self, message: str = "Sistema pronto.") -> None:
         with self.lock:
             self.ready = True
+            self.ready_at = time.monotonic()
             self.error = False
             self.booting = False
             self.stage = "SISTEMA PRONTO"
             self.message = message
             self.progress = 100
 
-    def mark_error(self, message: str) -> None:
+    def may_retire(self, wait: float) -> bool:
+        """A tela já pode fechar? Só depois de a página saber que o app está pronto."""
+        with self.lock:
+            now = time.monotonic()
+            if not self.ready:
+                return False
+            if self.ready_read_at:
+                return now - self.ready_read_at >= TRANSITION_SECONDS
+            return now - self.ready_at >= (SCREEN_LIMIT_SECONDS if self.screen_loaded else wait)
+
+    def note_ready_read(self) -> None:
+        """A página recebeu o aviso de que o app está pronto."""
+        with self.lock:
+            if self.ready and not self.ready_read_at:
+                self.ready_read_at = time.monotonic()
+
+    def mark_error(self, message: str, *, can_change_port: bool = False) -> None:
         with self.lock:
             self.ready = False
             self.error = True
+            self.can_change_port = can_change_port
             self.booting = False
             self.stage = "FALHA NA INICIALIZAÇÃO"
             self.message = message
@@ -160,17 +198,88 @@ class StartupState:
                 "steps": [dict(key=k, **self.steps[k]) for k in STEP_ORDER],
                 "logs": list(self.logs[-36:]),
                 "server_pid": self.server_pid,
+                "can_change_port": self.can_change_port,
             }
 
 
 STATE = StartupState()
 BOOT_LOCK = threading.Lock()
+# Só endereços deste computador: um proxy configurado no sistema responderia no
+# lugar do VARISPEED, e o servidor pareceria nunca ter subido.
+LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 APP_PROCESS: subprocess.Popen[Any] | None = None
+
+
+def _use_port(port: int) -> None:
+    global APP_PORT, APP_URL, HEALTH_URL
+    APP_PORT = port
+    APP_URL = f"http://{APP_HOST}:{port}/"
+    HEALTH_URL = f"{APP_URL}api/health"
+    with STATE.lock:
+        STATE.app_url = APP_URL
+
+
+def _choose_port(*, other: bool = False) -> None:
+    """Usa a porta em que o VARISPEED já está ou a primeira que ninguém usa.
+
+    Com other, a pessoa pediu outro endereço porque a porta guardada está ocupada.
+    """
+    choose = port_choice.next_port if other else port_choice.choose
+    _use_port(choose(network_prefs.bind_host()))
+
+
+def _try_lock(handle: IO[bytes]) -> bool:
+    """Tenta a trava do sistema operacional, que some junto com o processo que a tinha."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+            return False
+        raise
+    return True
+
+
+def _lock_bootstrap() -> IO[bytes] | None:
+    """Uma preparação por vez: dois processos na mesma .venv apagariam o trabalho um do outro.
+
+    Fechar o arquivo devolvido solta a trava. None quer dizer que esta pasta não
+    aceita travas, e a abertura segue sem ela.
+    """
+    path = ytdlp_update.storage_root() / "bootstrap.lock"
+    handle: IO[bytes] | None = None
+    deadline = time.monotonic() + BOOTSTRAP_WAIT_SECONDS
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.open("a+b")
+        waiting = False
+        while not _try_lock(handle):
+            if not waiting:
+                waiting = True
+                STATE.set_stage("AGUARDANDO OUTRA ABERTURA", "Outra janela já está preparando o VARISPEED.")
+                STATE.log("Outra abertura do VARISPEED está em andamento; aguardando.")
+            if time.monotonic() > deadline:
+                handle.close()
+                raise RuntimeError("Outra abertura do VARISPEED não terminou. Reinicie o computador e tente de novo.")
+            time.sleep(0.25)
+        return handle
+    except OSError as exc:
+        STATE.log(f"Trava de inicialização indisponível: {exc}")
+        if handle is not None:
+            handle.close()
+        return None
 
 
 def _http_json(url: str, timeout: float = 0.65) -> dict[str, Any] | None:
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:
+        with LOCAL_HTTP.open(url, timeout=timeout) as response:
             if response.status != 200:
                 return None
             return json.loads(response.read().decode("utf-8"))
@@ -180,7 +289,7 @@ def _http_json(url: str, timeout: float = 0.65) -> dict[str, Any] | None:
 
 def _http_ok(url: str, timeout: float = 0.65) -> bool:
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:
+        with LOCAL_HTTP.open(url, timeout=timeout) as response:
             return response.status == 200
     except (OSError, urllib.error.URLError):
         return False
@@ -312,7 +421,7 @@ def _start_backend() -> subprocess.Popen[Any]:
     STATE.log("$ " + " ".join(command))
     # VARISPEED_MANAGED deixa o servidor se reiniciar sozinho depois de
     # atualizar o yt-dlp, porque o launcher já não estará por perto.
-    env = {**os.environ, "VARISPEED_MANAGED": "1", "VARISPEED_BIND_HOST": bind_host}
+    env = {**os.environ, "VARISPEED_MANAGED": "1", "VARISPEED_BIND_HOST": bind_host, "VARISPEED_PORT": str(APP_PORT)}
     # Node embutido resolve os desafios de JavaScript do YouTube sem instalar nada.
     if BUNDLED_NODE.is_file() and not env.get("VARISPEED_NODE_PATH"):
         env["VARISPEED_NODE_PATH"] = str(BUNDLED_NODE)
@@ -339,7 +448,7 @@ def _stop_stale_backend() -> bool:
     """Desliga um servidor de versão anterior e espera a porta liberar."""
     request = urllib.request.Request(f"http://{APP_HOST}:{APP_PORT}/api/system/shutdown", data=b"", method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=2):  # noqa: S310 - endereço local fixo
+        with LOCAL_HTTP.open(request, timeout=2):  # noqa: S310 - endereço local fixo
             pass
     except Exception as exc:  # noqa: BLE001 - o servidor pode cair antes de responder
         STATE.log(f"Pedido de desligamento: {exc}")
@@ -352,13 +461,21 @@ def _stop_stale_backend() -> bool:
     return False
 
 
-def _bootstrap() -> None:
-    if not BOOT_LOCK.acquire(blocking=False):
+def _bootstrap(other_port: bool = False) -> None:
+    # Um "tentar de novo" pode chegar enquanto a tentativa anterior ainda se encerra.
+    if not BOOT_LOCK.acquire(timeout=10):
         return
     started_process: subprocess.Popen[Any] | None = None
+    install_lock: IO[bytes] | None = None
     try:
         STATE.reset_for_retry()
         STATE.log("VARISPEED launcher iniciado.")
+        install_lock = _lock_bootstrap()
+
+        # Nunca abre ao lado de outro programa na mesma porta nem fala com ele.
+        _choose_port(other=other_port)
+        if APP_PORT != port_choice.DEFAULT_PORT:
+            STATE.log(f"VARISPEED na porta {APP_PORT}.")
 
         # Se o backend já estiver ativo, não cria uma segunda instância.
         existing = _http_json(HEALTH_URL)
@@ -375,11 +492,12 @@ def _bootstrap() -> None:
             if not _http_ok(APP_URL):
                 STATE.set_step("server", "ok", "Instância existente")
                 STATE.set_step("interface", "error", "GET / falhou")
-                raise RuntimeError("Existe um backend ativo em 127.0.0.1:8765, mas a interface não respondeu.")
+                raise RuntimeError(f"O VARISPEED já está aberto em {APP_URL}, mas a interface não respondeu.")
             for key in ("python", "environment", "dependencies", "ytdlp", "server", "interface"):
                 STATE.set_step(key, "ok", "Instância existente")
             ffmpeg_ok = bool(existing.get("ffmpeg"))
             STATE.set_step("ffmpeg", "ok" if ffmpeg_ok else "warn", "Disponível" if ffmpeg_ok else "Não encontrado no PATH")
+            port_choice.confirm(APP_PORT)
             STATE.mark_ready("VARISPEED já estava em execução.")
             STATE.log("Backend já estava ativo; nenhuma nova instância foi criada.")
             return
@@ -450,6 +568,9 @@ def _bootstrap() -> None:
             STATE.set_step("ffmpeg", "warn", "Opcional — não encontrado")
             STATE.log("Aviso: FFmpeg não foi encontrado no PATH; alguns links podem exigir FFmpeg.")
 
+        if not port_choice.is_free(APP_PORT, network_prefs.bind_host()):
+            # Outro programa pode ter ocupado a porta enquanto o pip rodava.
+            _choose_port(other=other_port)
         STATE.set_stage("INICIANDO SERVIDOR", "Subindo o backend local do VARISPEED...")
         STATE.set_step("server", "active", f"{APP_HOST}:{APP_PORT}")
         process = _start_backend()
@@ -476,6 +597,7 @@ def _bootstrap() -> None:
             raise RuntimeError("O backend iniciou, mas a interface não pôde ser carregada.")
         STATE.set_step("interface", "ok", "Interface disponível")
 
+        port_choice.confirm(APP_PORT)
         STATE.mark_ready("Todos os componentes essenciais estão prontos.")
         STATE.log("Inicialização concluída. Interface pronta para uso.")
     except Exception as exc:
@@ -493,17 +615,29 @@ def _bootstrap() -> None:
                     pass
         STATE.log(f"ERRO: {exc}")
         STATE.log(traceback.format_exc())
-        STATE.mark_error(str(exc))
+        STATE.mark_error(str(exc), can_change_port=isinstance(exc, port_choice.LibraryPortTakenError))
     finally:
+        if install_lock is not None:
+            install_lock.close()
         BOOT_LOCK.release()
 
 
-def _retry() -> bool:
+def _retry(*, other_port: bool = False) -> bool:
     with STATE.lock:
-        if STATE.booting:
+        if STATE.booting or (other_port and not STATE.can_change_port):
             return False
-    threading.Thread(target=_bootstrap, name="varispeed-bootstrap-retry", daemon=True).start()
+        STATE.reset_for_retry()
+    threading.Thread(target=_bootstrap, args=(other_port,), name="varispeed-bootstrap-retry", daemon=True).start()
     return True
+
+
+def _is_this_computer(host_header: str) -> bool:
+    """A tela só atende por localhost ou 127.0.0.1; o domínio de um site fica de fora."""
+    name = network_prefs.host_name(host_header)
+    try:
+        return name == "localhost" or ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
 
 
 class StartupHandler(BaseHTTPRequestHandler):
@@ -529,9 +663,19 @@ class StartupHandler(BaseHTTPRequestHandler):
             return
         self._send_bytes(data, content_type)
 
+    def _refuse_unknown_host(self) -> bool:
+        if _is_this_computer(self.headers.get("Host") or ""):
+            return False
+        self._send_bytes(b"misdirected request", "text/plain; charset=utf-8", HTTPStatus.MISDIRECTED_REQUEST)
+        return True
+
     def do_GET(self) -> None:  # noqa: N802
-        path = self.path.split("?", 1)[0]
+        if self._refuse_unknown_host():
+            return
+        path, _, query = self.path.partition("?")
         if path in {"/", "/startup.html"}:
+            with STATE.lock:
+                STATE.screen_loaded = True
             self._send_file(ROOT / "startup.html", "text/html; charset=utf-8")
             return
         if path == "/startup.css":
@@ -553,75 +697,135 @@ class StartupHandler(BaseHTTPRequestHandler):
             self._send_file(ROOT / path.lstrip("/"), "font/woff2")
             return
         if path == "/status":
-            body = json.dumps(STATE.snapshot(), ensure_ascii=False).encode("utf-8")
+            state = STATE.snapshot()
+            body = json.dumps(state, ensure_ascii=False).encode("utf-8")
             self._send_bytes(body, "application/json; charset=utf-8")
+            # Só a página conta como leitura; outro launcher também consulta aqui.
+            if state["ready"] and query == "screen=1":
+                STATE.note_ready_read()
             return
         self._send_bytes(b"not found", "text/plain; charset=utf-8", HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:  # noqa: N802
+        if self._refuse_unknown_host():
+            return
         path = self.path.split("?", 1)[0]
-        if path == "/retry":
+        if path in {"/retry", "/other-address"}:
             # Só a própria tela de inicialização pode pedir para tentar de novo;
             # um site qualquer no navegador não dispara venv, pip e servidor.
             origin = (self.headers.get("Origin") or "").rstrip("/").lower()
             if origin not in {"", f"http://{STARTUP_HOST}:{STARTUP_PORT}", f"http://localhost:{STARTUP_PORT}"}:
                 self._send_bytes(b"forbidden", "text/plain; charset=utf-8", HTTPStatus.FORBIDDEN)
                 return
-            started = _retry()
+            started = _retry(other_port=path == "/other-address")
             body = json.dumps({"ok": True, "started": started}).encode("utf-8")
             self._send_bytes(body, "application/json; charset=utf-8")
             return
         self._send_bytes(b"not found", "text/plain; charset=utf-8", HTTPStatus.NOT_FOUND)
 
 
-def _startup_server_already_running() -> bool:
+def _running_launcher() -> dict[str, Any] | None:
+    """Estado de outro launcher do VARISPEED que já está com a tela aberta."""
     data = _http_json(f"http://{STARTUP_HOST}:{STARTUP_PORT}/status", timeout=0.35)
-    return bool(data and isinstance(data.get("steps"), list) and "stage" in data)
+    return data if isinstance(data, dict) and isinstance(data.get("steps"), list) and "stage" in data else None
+
+
+class StartupServer(ThreadingHTTPServer):
+    # No Windows, reutilizar endereço deixaria abrir em cima de outro programa.
+    allow_reuse_address = os.name != "nt"
+
+
+def _startup_server() -> StartupServer | None:
+    try:
+        if port_choice.is_free(STARTUP_PORT):
+            return StartupServer((STARTUP_HOST, STARTUP_PORT), StartupHandler)
+    except OSError:
+        pass
+    return None
+
+
+def _claim_startup_screen() -> tuple[StartupServer | None, dict[str, Any] | None]:
+    """Abre a tela na porta 8764 ou devolve o estado do launcher que já a abriu.
+
+    Com dois cliques seguidos, o segundo pode encontrar a porta ocupada antes de o
+    primeiro responder. Por isso ele insiste um pouco, e só usa uma porta
+    qualquer se a 8764 for mesmo de outro programa.
+    """
+    global STARTUP_PORT, STARTUP_URL
+    deadline = time.monotonic() + SCREEN_CLAIM_SECONDS
+    while True:
+        if server := _startup_server():
+            return server, None
+        if status := _running_launcher():
+            return None, status
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.15)
+    server = StartupServer((STARTUP_HOST, 0), StartupHandler)
+    STARTUP_PORT = server.server_address[1]
+    STARTUP_URL = f"http://{STARTUP_HOST}:{STARTUP_PORT}/"
+    return server, None
+
+
+def _serves_current_app(url: str) -> bool:
+    health = _http_json(f"{url}api/health", timeout=0.45)
+    # Um servidor antigo passa pela tela de inicialização, que o reinicia.
+    return port_choice.is_varispeed(health) and _is_current(health or {}) and _http_ok(url, timeout=0.55)
+
+
+def _join_running_launcher(status: dict[str, Any]) -> None:
+    """Segundo clique: aproveita a tela, ou o app, do launcher que já está aberto."""
+    app_url = str(status.get("app_url") or "")
+    if status.get("ready"):
+        if app_url.startswith(f"http://{APP_HOST}:") and _serves_current_app(app_url):
+            webbrowser.open(app_url, new=1)
+            return
+        # O app foi desligado depois de pronto: pede para aquele launcher abrir de novo.
+        request = urllib.request.Request(f"{STARTUP_URL}retry", data=b"", method="POST")
+        try:
+            with LOCAL_HTTP.open(request, timeout=2):  # noqa: S310 - endereço local fixo
+                pass
+        except OSError:
+            pass
+    webbrowser.open(STARTUP_URL, new=1)
+
+
+def _open_running_app() -> bool:
+    """App já pronto e da mesma versão: abre direto, sem tela."""
+    try:
+        port = port_choice.fixed_port() or port_choice.saved_port()
+    except port_choice.PortBusyError:
+        return False  # a tela de inicialização mostra o motivo
+    if not _serves_current_app(f"http://{APP_HOST}:{port}/"):
+        return False
+    _use_port(port)
+    port_choice.confirm(port)
+    STATE.mark_ready("VARISPEED já estava em execução.")
+    webbrowser.open(APP_URL, new=1)
+    return True
 
 
 def main() -> int:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Segundo clique durante a inicialização: reutiliza a mesma tela.
-    if _startup_server_already_running():
-        webbrowser.open(STARTUP_URL, new=1)
+    server, status = _claim_startup_screen()
+    if server is None:
+        _join_running_launcher(status or {})
         return 0
 
-    # Segundo clique com o sistema já pronto: não cria outro backend.
-    existing = _http_json(HEALTH_URL, timeout=0.45)
-    # Só reaproveita direto um servidor da mesma versão; um antigo passa pela
-    # tela de inicialização, que o reinicia.
-    if existing and existing.get("ok") and _is_current(existing) and _http_ok(APP_URL, timeout=0.55):
-        webbrowser.open(APP_URL, new=1)
-        return 0
-
+    # A tela responde antes das consultas demoradas, para um segundo clique achá-la.
+    threading.Thread(target=server.serve_forever, args=(0.25,), name="varispeed-startup", daemon=True).start()
     try:
-        server = ThreadingHTTPServer((STARTUP_HOST, STARTUP_PORT), StartupHandler)
-    except OSError:
-        # Se a porta de startup ficou ocupada entre a checagem e o bind,
-        # simplesmente tenta reutilizar a instância já existente.
-        webbrowser.open(STARTUP_URL, new=1)
-        return 0
-
-    threading.Thread(target=_bootstrap, name="varispeed-bootstrap", daemon=True).start()
-    threading.Timer(0.18, lambda: webbrowser.open(STARTUP_URL, new=1)).start()
-
-    # Após o sistema ficar pronto, a página redireciona para 8765. Mantemos o
-    # servidor de startup vivo por alguns segundos para a transição completar.
-    def retire_when_ready() -> None:
-        while True:
-            snap = STATE.snapshot()
-            if snap["ready"]:
-                time.sleep(12)
-                server.shutdown()
-                return
-            # Em erro, a página precisa permanecer viva para mostrar detalhes e retry.
-            time.sleep(0.5)
-
-    threading.Thread(target=retire_when_ready, name="varispeed-startup-retire", daemon=True).start()
-    try:
-        server.serve_forever(poll_interval=0.25)
+        wait = LATE_CLICK_SECONDS
+        if not _open_running_app():
+            wait = SCREEN_LIMIT_SECONDS
+            threading.Thread(target=_bootstrap, name="varispeed-bootstrap", daemon=True).start()
+            webbrowser.open(STARTUP_URL, new=1)
+        # Em erro, a tela continua aberta para mostrar detalhes e tentar de novo.
+        while not STATE.may_retire(wait):
+            time.sleep(0.25)
     finally:
+        server.shutdown()
         server.server_close()
     return 0
 
