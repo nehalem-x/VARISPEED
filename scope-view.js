@@ -22,6 +22,7 @@
     let vectorLeft = null, vectorRight = null;
     let vectorNeedsRedraw = false;
     let vectorStyleKey = '';
+    let fitGain = 1;
     let mediaKey = '';
 
     /* cores lidas do próprio documento — cada alvo respeita o seu tema */
@@ -41,6 +42,7 @@
       vectorLeft = null;
       vectorRight = null;
       vectorNeedsRedraw = false;
+      fitGain = 1;
       if (w && h) ctx.clearRect(0, 0, w, h);
     }
 
@@ -99,8 +101,19 @@
       return true;
     }
 
-    function drawVector(left, right, opts, alpha = 1) {
+    /* Em tela cheia, música baixa ou quase mono vira um risco pequeno no meio.
+       O desenho abre até 5x, devagar, para acompanhar a música sem pular. */
+    function fitTo(left, right) {
+      let peak = 0;
+      for (let i = 0; i < left.length; i += 4) peak = Math.max(peak, Math.abs(left[i] + right[i]), Math.abs(left[i] - right[i]));
+      if (peak < 0.01) return;
+      const target = clamp(1.1 / (peak * Math.SQRT1_2), 1, 5);
+      fitGain += (target - fitGain) * (target < fitGain ? 0.2 : 0.03);
+    }
+
+    function drawVector(left, right, options, alpha = 1) {
       if (!left || !right || !Core) return;
+      const opts = viewOptions.autoFit ? { ...options, gain: (Number(options.gain) || 1) * fitGain } : options;
       const N = Math.min(left.length, right.length);
       if (N < 2) return;
       const stride = Core.stereoVectorStride(N, w, h, opts.vectorDensity);
@@ -176,6 +189,7 @@
         ctx.fillStyle = `rgba(0,0,0,${clamp(1 - opts.vectorTrail, 0.035, 0.5)})`;
         ctx.fillRect(0, 0, w, h);
         ctx.restore();
+        if (viewOptions.autoFit) fitTo(stereo.left, stereo.right);
         drawVector(stereo.left, stereo.right, opts);
         vectorLeft = stereo.left;
         vectorRight = stereo.right;

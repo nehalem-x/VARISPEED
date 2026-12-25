@@ -525,7 +525,7 @@
   };
   const views = {
     inline: window.ScopeView.create(el.scope, { compactHorizontal: true }),
-    focus: window.ScopeView.create(el.scopeFocus, { compactHorizontal: true }),
+    focus: window.ScopeView.create(el.scopeFocus, { compactHorizontal: true, autoFit: true }),
   };
   const pop = { win: null, last: 0 };
   // Em file:// não existe origem para comparar; a janela é conferida por ela mesma.
