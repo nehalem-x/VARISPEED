@@ -992,7 +992,8 @@
   }
 
   function setRate(v, opts = {}) {
-    const val = clamp(Math.round(v * 10) / 10, rateMin(), rateMax());
+    // Três casas: com uma só, +1 semitom (105,946%) virava 105,9% e mostrava +0.99.
+    const val = clamp(Math.round(v * 1000) / 1000, rateMin(), rateMax());
     const prev = state.rate;
     state.rate = val;
     if (cfg('load.rememberRate')) writeLastRate(val);
@@ -1004,7 +1005,8 @@
       el.rateInput.value = rateText(val);
       clearRateError();
     }
-    el.rateSlider.value = String(val);
+    el.rateSlider.value = String(Core.rateToTrack(val, rateMin(), rateMax()));
+    el.rateSlider.setAttribute('aria-valuetext', `${rateText(val)} ${rateSuffix()}`);
     syncRateTrack();
     if (val === 100 && prev !== 100) pulse(el.rateOrigin.parentElement, 'is-snap');
     // microinteração: só em passos discretos, nunca em arraste contínuo
@@ -1019,8 +1021,8 @@
      diz o efeito no tom, que é a regra central do VARISPEED. */
   function syncRateTrack() {
     const lo = rateMin(), hi = rateMax(), val = state.rate;
-    const origin = Core.markOffset(100, lo, hi);
-    const current = Core.markOffset(val, lo, hi);
+    const origin = clamp(Core.rateToTrack(100, lo, hi), 0, 100);
+    const current = Core.rateToTrack(val, lo, hi);
     el.rateOrigin.style.left = `${origin}%`;
     el.rateFill.style.left = `${Math.min(origin, current)}%`;
     el.rateFill.style.width = `${Math.abs(current - origin)}%`;
@@ -1068,17 +1070,29 @@
   /* passo dos botões e teclas; Shift multiplica por cinco */
   const rateStep = (big) => parseFloat(cfg('rate.step')) * (big ? 5 : 1);
 
-  // Ao arrastar, perto dos 100% o slider encaixa no original, como um detente.
-  // Pelo teclado não encaixa: as setas precisam andar de 0,5 em 0,5.
+  // O slider guarda a posição no trilho, de 0 a 100. Ao arrastar, perto do
+  // original ele encaixa em 100%, como um detente.
   let rateDragging = false;
   el.rateSlider.addEventListener('pointerdown', () => { rateDragging = true; });
-  for (const type of ['pointerup', 'pointercancel', 'change', 'keydown']) {
-    el.rateSlider.addEventListener(type, () => { rateDragging = false; });
-  }
+  for (const type of ['pointerup', 'pointercancel', 'change', 'blur']) el.rateSlider.addEventListener(type, () => { rateDragging = false; });
   el.rateSlider.addEventListener('input', () => {
-    const value = +el.rateSlider.value;
-    const snap = (rateMax() - rateMin()) * 0.008;
-    setRate(rateDragging && Math.abs(value - 100) <= snap ? 100 : value);
+    const lo = rateMin(), hi = rateMax(), at = +el.rateSlider.value;
+    const origin = Core.rateToTrack(100, lo, hi);
+    if (rateDragging) {
+      setRate(Math.abs(at - origin) <= 1.5 ? 100 : Math.round(Core.trackToRate(at, lo, hi) * 2) / 2);
+      return;
+    }
+    // Leitor de tela: passo curto, sem encaixe e com pelo menos 0,5 de avanço.
+    const from = Core.rateToTrack(state.rate, lo, hi), next = Math.round(Core.trackToRate(at, lo, hi) * 2) / 2;
+    setRate(Math.abs(next - state.rate) >= 0.5 ? next : state.rate + Math.sign(at - from) * 0.5);
+  });
+  // Pelo teclado as setas andam na velocidade, de 0,5 em 0,5, e não na posição.
+  el.rateSlider.addEventListener('keydown', (e) => {
+    const by = { ArrowRight: 0.5, ArrowUp: 0.5, ArrowLeft: -0.5, ArrowDown: -0.5, PageUp: 10, PageDown: -10 }[e.key];
+    const next = by ? state.rate + by : e.key === 'Home' ? rateMin() : e.key === 'End' ? rateMax() : null;
+    if (next == null || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    setRate(next);
   });
   el.rateInput.addEventListener('input', () => {
     clearRateError();
@@ -1127,13 +1141,13 @@
     // Sempre em ordem crescente, como o slider; a ordem digitada fica nas Configurações.
     const list = Core.parsePresets(cfg('rate.presets'), rateMin(), rateMax()).sort((a, b) => a - b);
     el.presetHost.textContent = '';
-    el.presets = list.map((v) => {
+    el.presets = list.map((v, i) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn btn--preset mono';
       b.dataset.rate = String(v);
       b.textContent = presetLabel(v);
-      b.title = `${v}%`;
+      b.title = `${v}% (${i + 1})`;
       b.addEventListener('click', () => setRate(v, { step: true }));
       el.presetHost.appendChild(b);
       return b;
@@ -1142,8 +1156,6 @@
 
   function applyRateBounds() {
     const lo = rateMin(), hi = rateMax();
-    el.rateSlider.min = String(lo);
-    el.rateSlider.max = String(hi);
     el.rateUnit.textContent = rateSuffix();
     el.rateInput.setAttribute('aria-label', `Velocidade em ${{ pct: 'porcentagem', mult: 'multiplicador', st: 'semitons' }[cfg('rate.unit')]}`);
     // marcas em valores redondos, posicionadas onde realmente caem
@@ -1152,7 +1164,7 @@
     marks.forEach((m) => {
       const s = document.createElement('span');
       s.textContent = presetLabel(m);
-      s.style.left = `${Core.markOffset(m, lo, hi)}%`;
+      s.style.left = `${Core.rateToTrack(m, lo, hi)}%`;
       if (m === 100) s.classList.add('is-origin');
       el.ticks.appendChild(s);
     });
@@ -2849,7 +2861,9 @@
       case ']': setRate(state.rate + rateStep(e.shiftKey), { step: true }); break;
       case '0': setRate(100, { step: true }); break;
       case ',': e.preventDefault(); if (state.focus) focusOff(); window.Settings.toggle(); break;
-      default: break;
+      default:
+        // 1 a 8 escolhem o preset daquela posição.
+        if (/^[1-8]$/.test(e.key)) el.presets[+e.key - 1]?.click();
     }
   });
 

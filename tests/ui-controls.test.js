@@ -19,7 +19,7 @@ function harness(unit = 'pct') {
   const state = { rate: 100 };
   let blurred = false;
   el.rateInput.blur = () => { blurred = true; el.rateInput.events.blur(); };
-  const context = { el, state, cfg: () => 1, rateMin: () => 25, rateMax: () => 400,
+  const context = { el, state, Core, cfg: () => 1, rateMin: () => 25, rateMax: () => 400,
     parseRate: text => Core.parseRate(text, unit), rateText: value => Core.rateText(value, unit),
     rateSuffix: () => unit === 'pct' ? '%' : unit === 'mult' ? '×' : 'st',
     setRate(value, opts = {}) {
@@ -56,4 +56,18 @@ test('Limites e mensagem acompanham multiplicador e semitons', () => {
   const st = harness('st'); st.input('30'); st.commit();
   assert.equal(st.state.rate, 100); assert.match(st.el.rateError.textContent, /24.*st.*24.*st/);
   st.input('−12'); st.enter(); assert.equal(st.state.rate, 50);
+});
+
+test('Slider encaixa em 100 só durante o arraste', () => {
+  const { el, state } = harness();
+  const at = (value) => { el.rateSlider.value = String(value); el.rateSlider.events.input(); };
+  el.rateSlider.events.pointerdown(); at(51.2);
+  assert.equal(state.rate, 100);
+  at(70); assert.ok(state.rate > 115);
+  el.rateSlider.events.pointerup();
+  // Um passo sem arraste, como o de um leitor de tela, sempre sai do lugar.
+  state.rate = 100; at(51);
+  assert.equal(state.rate, 100.5);
+  state.rate = 100; at(49);
+  assert.equal(state.rate, 99.5);
 });

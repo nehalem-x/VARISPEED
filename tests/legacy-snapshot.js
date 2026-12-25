@@ -130,17 +130,6 @@ function buildPresetsList() {
     .slice(0, 8);
 }
 
-/* ── verbatim: app.js:709-716, só a parte de dados ───────*/
-function rateMarksList(lo, hi) {
-  const step = [5, 10, 25, 50, 100, 200, 400].find((n) => n >= (hi - lo) / 4) || 400;
-  const marks = [lo];
-  for (let v = Math.ceil(lo / step) * step; v < hi; v += step) {
-    if (v - lo > step * 0.4 && hi - v > step * 0.4) marks.push(v);
-  }
-  marks.push(hi);
-  return marks;
-}
-
 /* ── verbatim: app.js:793-800, sem DOM ───────────────────*/
 function pointerSeekLogical(clientX, rectLeft, rectWidth) {
   const localCss = clamp(clientX - rectLeft, 0, rectWidth);
@@ -190,6 +179,6 @@ module.exports = {
   clamp, fmtTime, rateText, rateSuffix, parseRate, fmtBytes,
   canvasDprNow, sizeChanged, setCanvasBitmap, snapDeviceX,
   viewDur, clampView, srcToX, xToSrc,
-  niceStep, presetLabel, buildPresetsList, rateMarksList,
+  niceStep, presetLabel, buildPresetsList,
   pointerSeekLogical, outSampleRate, outName, fmtClock,
 };

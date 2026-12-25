@@ -199,11 +199,28 @@ test('parsePresets é equivalente ao legado', () => {
   }
 });
 
-test('rateMarks é equivalente ao legado', () => {
-  const pairs = [[25, 400], [5, 800], [50, 150], [100, 400], [25, 100],
-    [5, 100], [150, 800], [95, 105], [25, 425]];
-  for (const [lo, hi] of pairs) {
-    assert.deepEqual(Core.rateMarks(lo, hi), L.rateMarksList(lo, hi), `rateMarks(${lo},${hi})`);
+test('trilho da velocidade: 100% no meio, ida e volta sem perda e mais espaço perto do original', () => {
+  for (const [lo, hi] of [[25, 400], [5, 800], [50, 150], [95, 105]]) {
+    assert.equal(Core.rateToTrack(100, lo, hi), 50);
+    assert.equal(Core.rateToTrack(lo, lo, hi), 0);
+    assert.equal(Core.rateToTrack(hi, lo, hi), 100);
+    for (let v = lo; v <= hi; v += (hi - lo) / 37) {
+      const back = Core.trackToRate(Core.rateToTrack(v, lo, hi), lo, hi);
+      assert.ok(Math.abs(back - v) < 1e-6, `${v} voltou ${back} em ${lo}..${hi}`);
+    }
+  }
+  const span = Core.rateToTrack(135, 25, 400) - Core.rateToTrack(75, 25, 400);
+  assert.ok(span > 35, `75% a 135% ocupa só ${span}% do trilho`);
+  // Limites que não cercam o original continuam lineares.
+  assert.equal(Core.rateToTrack(150, 100, 200), 50);
+  assert.equal(Core.trackToRate(50, 100, 200), 150);
+});
+
+test('marcas do trilho trazem o original e não se encostam', () => {
+  assert.deepEqual(Core.rateMarks(25, 400), [25, 50, 100, 200, 400]);
+  for (const [lo, hi] of [[25, 400], [5, 800], [50, 150], [95, 105], [100, 400]]) {
+    const at = Core.rateMarks(lo, hi).map((m) => Core.rateToTrack(m, lo, hi));
+    for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 14, `${lo}..${hi}: ${at}`);
   }
 });
 
@@ -500,7 +517,7 @@ test('CONTRATO: marcas do trilho começam no mínimo e terminam no máximo', () 
       assert.ok(marks[i] > marks[i - 1], `marcas fora de ordem em ${lo}..${hi}: ${marks}`);
     }
     for (const m of marks) {
-      const pos = Core.markOffset(m, lo, hi);
+      const pos = Core.rateToTrack(m, lo, hi);
       assert.ok(pos >= 0 && pos <= 100, `marca fora do trilho: ${pos}%`);
     }
   }

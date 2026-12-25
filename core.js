@@ -126,21 +126,35 @@
       .slice(0, limit);
   }
 
-  /* Marcas do trilho de velocidade em valores redondos.
-     Descarta marcas coladas nos extremos para não sobrepor
-     texto com os rótulos de mínimo/máximo. */
-  function rateMarks(lo, hi) {
-    const step = [5, 10, 25, 50, 100, 200, 400].find((n) => n >= (hi - lo) / 4) || 400;
-    const marks = [lo];
-    for (let v = Math.ceil(lo / step) * step; v < hi; v += step) {
-      if (v - lo > step * 0.4 && hi - v > step * 0.4) marks.push(v);
-    }
-    marks.push(hi);
-    return marks;
+  /* Trilho de velocidade. O original fica no meio, e a escala abre perto dele:
+     metade do trilho vai do mínimo a 100% e a outra metade de 100% ao máximo,
+     com mais espaço entre 75% e 135%, onde ficam quase todas as versões.
+     Posição de 0 a 100. */
+  const RATE_CURVE = 0.6;
+  function rateToTrack(v, lo, hi) {
+    if (!(lo < 100 && hi > 100)) return ((v - lo) / (hi - lo)) * 100;
+    const end = v < 100 ? lo : hi;
+    const t = Math.min(1, Math.max(0, Math.log(v / 100) / Math.log(end / 100)));
+    return 50 + (v < 100 ? -50 : 50) * t ** RATE_CURVE;
+  }
+  function trackToRate(pos, lo, hi) {
+    if (!(lo < 100 && hi > 100)) return lo + (pos / 100) * (hi - lo);
+    const side = (pos - 50) / 50;
+    const end = side < 0 ? lo : hi;
+    return 100 * (end / 100) ** (Math.min(1, Math.abs(side)) ** (1 / RATE_CURVE));
   }
 
-  /* Posição percentual de uma marca no trilho. */
-  const markOffset = (v, lo, hi) => ((v - lo) / (hi - lo)) * 100;
+  /* Marcas do trilho: os limites, o original e valores redondos entre eles,
+     sem encostar uma na outra. */
+  function rateMarks(lo, hi) {
+    const marks = [lo, hi];
+    for (const v of [100, 50, 200, 75, 150]) {
+      if (v <= lo || v >= hi) continue;
+      const at = rateToTrack(v, lo, hi);
+      if (marks.every((m) => Math.abs(rateToTrack(m, lo, hi) - at) >= 14)) marks.push(v);
+    }
+    return marks.sort((a, b) => a - b);
+  }
 
   /* ── tamanho ────────────────────────────────────────────*/
   function fmtBytes(b) {
@@ -335,7 +349,7 @@
     fmtTime, fmtClock, fmtBytes, niceStep,
     sourceTitle, sourceFormat, fmtSampleRate, channelLabel,
     rateText, rateSuffix, rateUnitLabel, parseRate, presetLabel,
-    parsePresets, rateMarks, markOffset,
+    parsePresets, rateMarks, rateToTrack, trackToRate,
     stripExt, scrub, sanitizeStem, outNameTokens, outName, outSampleRate,
     RESERVED_WIN, STEM_MAX,
     DPR_MIN, DPR_MAX, CSS_TOLERANCE, DPR_TOLERANCE,

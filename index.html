@@ -579,19 +579,14 @@ SOFTWARE.
               <span class="rate__rail" aria-hidden="true"></span>
               <span class="rate__fill" id="rateFill" aria-hidden="true"></span>
               <span class="rate__origin" id="rateOrigin" aria-hidden="true"></span>
-              <input class="slider" id="rateSlider" type="range" min="25" max="400" step="0.5" value="100" aria-label="Velocidade" aria-describedby="rateHelp" />
+              <input class="slider" id="rateSlider" type="range" min="0" max="100" step="any" value="50" aria-label="Velocidade" aria-describedby="rateHelp" />
             </div>
             <div class="ticks mono" aria-hidden="true">
-              <span>25</span><span>100</span><span>200</span><span>300</span><span>400</span>
+              <span>25</span><span>50</span><span>100</span><span>200</span><span>400</span>
             </div>
           </div>
           <div class="presets" role="group" aria-label="Presets de velocidade">
-            <button class="btn btn--preset mono" data-rate="50" type="button">50</button>
-            <button class="btn btn--preset mono" data-rate="75" type="button">75</button>
             <button class="btn btn--preset mono is-on" data-rate="100" type="button">100</button>
-            <button class="btn btn--preset mono" data-rate="125" type="button">125</button>
-            <button class="btn btn--preset mono" data-rate="150" type="button">150</button>
-            <button class="btn btn--preset mono" data-rate="200" type="button">200</button>
           </div>
         </div>
         <p class="panel__help" id="rateHelp" hidden></p>
