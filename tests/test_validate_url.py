@@ -199,6 +199,14 @@ class ResolutionTests(unittest.TestCase):
             self.assertEqual(ctx.exception.status_code, 400)
             self.assertIn("resolver", ctx.exception.detail.lower())
 
+    def test_dominio_malformado_vira_400(self):
+        """O codec idna recusa o nome antes do DNS, com UnicodeError."""
+        for host in ("a..b.com", "x" * 64 + ".com"):
+            with self.subTest(host=host[:12]), self.assertRaises(HTTPException) as ctx:
+                _validate_url(f"https://{host}/x")
+            self.assertEqual(ctx.exception.status_code, 400)
+            self.assertIn("inválido", ctx.exception.detail)
+
     def test_porta_default_por_esquema(self):
         """https resolve na 443, http na 80 — a porta vai ao getaddrinfo."""
         vistos = []

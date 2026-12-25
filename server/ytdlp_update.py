@@ -13,8 +13,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -25,6 +27,9 @@ PACKAGE_SPEC = "yt-dlp[default]"
 CHANNELS = ("stable", "nightly")
 AUTO_CHECK_INTERVAL = 24 * 60 * 60
 DEFAULT_PREFS: dict[str, Any] = {"auto": True, "channel": "stable", "checked_at": 0.0, "latest": ""}
+# Ler, mudar e gravar é um passo só. No Windows, trocar o arquivo falha se
+# outra thread estiver com ele aberto, por isso a leitura também espera.
+_PREFS_LOCK = threading.RLock()
 
 
 def storage_root() -> Path:
@@ -41,7 +46,8 @@ def prefs_file() -> Path:
 def load_prefs() -> dict[str, Any]:
     prefs = dict(DEFAULT_PREFS)
     try:
-        saved = json.loads(prefs_file().read_text(encoding="utf-8"))
+        with _PREFS_LOCK:
+            saved = json.loads(prefs_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return prefs
     if isinstance(saved, dict):
@@ -57,14 +63,36 @@ def load_prefs() -> dict[str, Any]:
 
 
 def save_prefs(**changes: Any) -> dict[str, Any]:
-    prefs = load_prefs()
-    prefs.update({key: value for key, value in changes.items() if key in DEFAULT_PREFS})
-    path = prefs_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(prefs), encoding="utf-8")
-    os.replace(tmp, path)
-    return prefs
+    with _PREFS_LOCK:
+        prefs = load_prefs()
+        prefs.update({key: value for key, value in changes.items() if key in DEFAULT_PREFS})
+        path = prefs_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.stem}-{secrets.token_hex(4)}.tmp")
+        try:
+            tmp.write_text(json.dumps(prefs), encoding="utf-8")
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return prefs
+
+
+def save_latest(channel: str, latest: str) -> dict[str, Any]:
+    """Guarda a versão mais recente do canal consultado.
+
+    Se a pessoa trocou de canal durante a consulta, a resposta é descartada.
+    Sem gravar, a consulta se repete depois; isso nunca impede abrir o app nem
+    reiniciar o servidor.
+    """
+    with _PREFS_LOCK:
+        prefs = load_prefs()
+        if prefs["channel"] != channel:
+            return prefs
+        changes = {"latest": latest, "checked_at": time.time()}
+        try:
+            return save_prefs(**changes)
+        except OSError:
+            return {**prefs, **changes}
 
 
 def version_key(version: str) -> tuple[int, ...]:

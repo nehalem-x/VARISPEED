@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import stat
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import yt_dlp
+from fastapi import HTTPException
 from starlette.requests import Request
 
 from server import dedicated_auth, main
@@ -21,8 +25,21 @@ COOKIES = (
 )
 
 
+async def still_connected() -> dict:
+    await asyncio.Event().wait()
+    return {}
+
+
 def request_from(host: str) -> Request:
-    return Request({"type": "http", "method": "POST", "path": "/", "headers": [], "client": (host, 50000)})
+    scope = {"type": "http", "method": "POST", "path": "/", "headers": [], "client": (host, 50000)}
+    return Request(scope, still_connected)
+
+
+def make_link(link: Path, target: Path) -> None:
+    if os.name == "nt":  # junção: não pede privilégio, ao contrário do link simbólico
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        link.symlink_to(target, target_is_directory=True)
 
 
 class BrowserDiscoveryTests(unittest.TestCase):
@@ -140,6 +157,51 @@ class SessionStateTests(unittest.TestCase):
             self.session.save_manual_cookies("#" * (dedicated_auth.MANUAL_COOKIES_MAX_BYTES + 1))
 
 
+class LeftoverProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.session = DedicatedYouTubeSession(Path(self.tmp.name) / "auth")
+        self.session._ensure_root()
+
+    def profile(self, name, age=3600):
+        path = self.session.root / name
+        path.mkdir()
+        (path / "Cookies").write_text("segredo", encoding="utf-8")
+        old = time.time() - age
+        os.utime(path, (old, old))
+        return path
+
+    def test_old_login_profiles_are_removed_and_the_rest_stays(self):
+        self.profile("login-antigo")
+        current, recent, other = self.profile("login-atual"), self.profile("login-novo", 5), self.profile("outra-pasta")
+        self.session._profile = current
+        self.session.cookie_file.write_text(COOKIES, encoding="utf-8")
+        self.session.remove_stale_profiles()
+        self.assertEqual(set(self.session.root.iterdir()), {current, recent, other, self.session.cookie_file})
+
+    def test_profile_open_in_a_browser_is_kept(self):
+        profile = self.profile("login-aberto")
+        if os.name != "nt":
+            os.symlink(f"maquina-{os.getpid()}", profile / "SingletonLock")
+            old = time.time() - 3600
+            os.utime(profile, (old, old))
+        with (profile / "Cookies").open("rb"):
+            self.session.remove_stale_profiles()
+        self.assertTrue((profile / "Cookies").exists())
+
+    def test_links_are_never_followed(self):
+        target = Path(self.tmp.name) / "documentos"
+        target.mkdir()
+        (target / "importante.txt").write_text("x", encoding="utf-8")
+        link = self.session.root / "login-link"
+        make_link(link, target)
+        self.session.remove_stale_profiles(now=time.time() + 9999)
+        self.assertTrue((target / "importante.txt").exists())
+        self.assertTrue(link.exists())
+        self.assertFalse(dedicated_auth.is_plain_directory(link))
+
+
 class AuthSourceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -172,6 +234,25 @@ class AuthSourceTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"VARISPEED_COOKIES_FILE": "", "TEMPO_COOKIES_FILE": ""}):
             opts = main._common_opts()
         self.assertIsInstance(opts["cookiefile"], dedicated_auth.EphemeralCookieBuffer)
+
+    def test_other_devices_never_use_the_owner_cookies(self):
+        self.session.save_manual_cookies(COOKIES)
+        payload = main.MediaRequest(url="https://exemplo.com/a", authenticated=True)
+        routes = ((main.media_info, "_extract_info_sync"), (main.media_audio, "_download_sync"))
+        for cookies_file in ("", "C:/segredo/cookies.txt"):
+            for host, expected in (("127.0.0.1", True), ("192.168.1.30", False)):
+                for route, worker in routes:
+                    with (
+                        self.subTest(route=worker, host=host, variable=bool(cookies_file)),
+                        mock.patch.dict(os.environ, {"VARISPEED_COOKIES_FILE": cookies_file, "TEMPO_COOKIES_FILE": ""}),
+                        mock.patch.object(main, "_validate_url", side_effect=lambda url: url),
+                        mock.patch.object(main, worker, side_effect=HTTPException(418)) as called,
+                        self.assertRaises(HTTPException),
+                    ):
+                        asyncio.run(route(payload, request_from(host)))
+                    allow = called.call_args.kwargs["allow_account"]
+                    self.assertEqual(allow, expected)
+                    self.assertEqual("cookiefile" in main._common_opts(allow_account=allow), expected)
 
     def test_rejected_account_becomes_session_expired(self):
         error = yt_dlp.utils.DownloadError("ERROR: Sign in to confirm your age")

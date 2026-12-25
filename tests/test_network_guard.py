@@ -22,12 +22,41 @@ class NetworkGuardTests(unittest.TestCase):
                 with self.assertRaises(socket.gaierror):
                     socket.getaddrinfo("roteador.exemplo", 80)
 
-    def test_guard_keeps_public_and_loopback_and_drops_private_mix(self) -> None:
+    def kept(self, **guard: bool) -> list[str]:
         infos = _fake_infos("10.0.0.5", "93.184.216.34", "127.0.0.1")
         with mock.patch.object(main, "_ORIGINAL_GETADDRINFO", return_value=infos):
+            with main._network_guard(**guard):
+                return [info[4][0] for info in socket.getaddrinfo("misto.exemplo", 443)]
+
+    def test_guard_keeps_only_public_addresses(self) -> None:
+        self.assertEqual(self.kept(), ["93.184.216.34"])
+
+    def test_loopback_passes_only_when_the_call_uses_an_account(self) -> None:
+        self.assertEqual(self.kept(loopback=True), ["93.184.216.34", "127.0.0.1"])
+        self.assertTrue(main._uses_account({"cookiefile": "x"}))
+        self.assertTrue(main._uses_account({"cookiesfrombrowser": ("edge",)}))
+        self.assertFalse(main._uses_account({"quiet": True}))
+
+    def test_inner_guard_does_not_open_the_outer_one(self) -> None:
+        with mock.patch.object(main, "_ORIGINAL_GETADDRINFO", return_value=_fake_infos("127.0.0.1")):
             with main._network_guard():
-                kept = [info[4][0] for info in socket.getaddrinfo("misto.exemplo", 443)]
-        self.assertEqual(kept, ["93.184.216.34", "127.0.0.1"])
+                with main._network_guard(loopback=True):
+                    socket.getaddrinfo("127.0.0.1", 80)
+                with self.assertRaises(socket.gaierror):
+                    socket.getaddrinfo("127.0.0.1", 80)
+
+    def test_configured_proxy_passes_only_with_its_exact_host_and_port(self) -> None:
+        proxies = {"https": "http://10.0.0.9:3128", "http": "proxy.empresa", "no": "localhost", "ftp": "http://x:abc"}
+        with (
+            mock.patch.object(main.urllib.request, "getproxies", return_value=proxies),
+            mock.patch.object(main, "_ORIGINAL_GETADDRINFO", return_value=_fake_infos("10.0.0.9")),
+            main._network_guard(),
+        ):
+            self.assertEqual(socket.getaddrinfo("10.0.0.9", 3128)[0][4][0], "10.0.0.9")
+            self.assertEqual(socket.getaddrinfo("Proxy.Empresa", 80)[0][4][0], "10.0.0.9")
+            for host, port in (("10.0.0.9", 80), ("10.0.0.8", 3128), ("localhost", 80), ("x", 80)):
+                with self.subTest(host=host, port=port), self.assertRaises(socket.gaierror):
+                    socket.getaddrinfo(host, port)
 
     def test_guard_is_per_thread(self) -> None:
         seen: list[str] = []

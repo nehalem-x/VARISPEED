@@ -24,7 +24,11 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+import urllib.request
+from collections.abc import AsyncIterator, Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import asynccontextmanager, contextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -34,11 +38,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
 from server import app_version, network_prefs, ytdlp_update
 from server.browser_auth import BrowserAuthError, BrowserSessionResolver
-from server.dedicated_auth import DedicatedAuthError, DedicatedYouTubeSession
+from server.dedicated_auth import DedicatedAuthError, DedicatedYouTubeSession, is_plain_directory
 from server.relaunch import detached_flags
 from server.youtube_pot import authenticated_youtube_options
 from server.youtube_pot import status as youtube_pot_status
@@ -72,26 +76,46 @@ def _max_duration_seconds() -> int:
 # domínio que troca de IP entre a checagem e o download (DNS rebinding),
 # levariam o yt-dlp até a rede local. Enquanto uma extração ou um download
 # roda (_network_guard), toda resolução de nome feita nessa thread recusa
-# endereços que não são públicos. O próprio computador (loopback) continua
-# permitido porque o provedor de PO Token conversa com um navegador local;
-# com a rede local desligada, só quem está neste computador usa o servidor.
+# endereços que não são públicos. O próprio computador (loopback) só entra
+# quando a chamada usa uma conta, porque o provedor de PO Token conversa com um
+# navegador local; contas só valem para quem está neste computador. O proxy
+# configurado no sistema também passa, com o host e a porta exatos.
 _NET_GUARD = threading.local()
 _ORIGINAL_GETADDRINFO = socket.getaddrinfo
+_PROXY_DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
-def _guarded_ip_allowed(ip_text: str) -> bool:
+def _guarded_ip_allowed(ip_text: str, loopback: bool = False) -> bool:
     try:
         ip = ipaddress.ip_address(ip_text.split("%", 1)[0])
     except ValueError:
         return False
-    return ip.is_global or ip.is_loopback
+    return ip.is_global or (loopback and ip.is_loopback)
 
 
-def _guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> list[Any]:
-    infos = _ORIGINAL_GETADDRINFO(host, *args, **kwargs)
+def _is_configured_proxy(host: Any, port: Any) -> bool:
+    name = host.decode("ascii", "replace") if isinstance(host, bytes) else str(host or "")
+    for scheme, address in urllib.request.getproxies().items():
+        if scheme == "no":
+            continue
+        try:
+            proxy = urlparse(address if "://" in address else f"http://{address}")
+            proxy_port = proxy.port or _PROXY_DEFAULT_PORTS.get(proxy.scheme, 1080)
+        except ValueError:
+            continue
+        if proxy.hostname and proxy.hostname == name.lower() and str(proxy_port) == str(port):
+            return True
+    return False
+
+
+def _guarded_getaddrinfo(host: Any, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+    infos = _ORIGINAL_GETADDRINFO(host, port, *args, **kwargs)
     if not getattr(_NET_GUARD, "active", False):
         return infos
-    allowed = [info for info in infos if _guarded_ip_allowed(str(info[4][0]))]
+    loopback = getattr(_NET_GUARD, "loopback", False)
+    allowed = [info for info in infos if _guarded_ip_allowed(str(info[4][0]), loopback)]
+    if len(allowed) < len(infos) and _is_configured_proxy(host, port):
+        return infos
     if not allowed:
         raise socket.gaierror(socket.EAI_NONAME, "Endereços de rede local/privada não são permitidos.")
     return allowed
@@ -101,18 +125,79 @@ socket.getaddrinfo = _guarded_getaddrinfo
 
 
 @contextmanager
-def _network_guard() -> Any:
-    previous = getattr(_NET_GUARD, "active", False)
-    _NET_GUARD.active = True
+def _network_guard(loopback: bool = False) -> Iterator[None]:
+    previous = getattr(_NET_GUARD, "active", False), getattr(_NET_GUARD, "loopback", False)
+    _NET_GUARD.active, _NET_GUARD.loopback = True, loopback
     try:
         yield
     finally:
-        _NET_GUARD.active = previous
+        _NET_GUARD.active, _NET_GUARD.loopback = previous
 
 
-def _guarded(fn: Any, *args: Any) -> Any:
+def _guarded(fn: Any, *args: Any, **kwargs: Any) -> Any:
     with _network_guard():
-        return fn(*args)
+        return fn(*args, **kwargs)
+
+
+# ── downloads em andamento ──────────────────────────────────────
+# Um download pode levar minutos. Eles têm vagas próprias para não ocupar as
+# threads que analisam links, fazem login e mudam as configurações.
+DOWNLOAD_SLOTS = 4
+DOWNLOAD_PREFIX = "tempo-ytdlp-"
+STALE_DOWNLOAD_SECONDS = 24 * 60 * 60
+# Tempo máximo quando o site não informa tamanho nem duração. Uma rádio não
+# termina nunca e só chegaria ao limite de tamanho depois de muitas horas.
+UNKNOWN_LENGTH_SECONDS = 10 * 60
+_DOWNLOAD_POOL = ThreadPoolExecutor(max_workers=DOWNLOAD_SLOTS, thread_name_prefix="varispeed-download")
+_DOWNLOAD_VACANCIES = threading.BoundedSemaphore(DOWNLOAD_SLOTS)
+_ACTIVE_DOWNLOADS: dict[Path, threading.Event] = {}
+_ACTIVE_DOWNLOADS_LOCK = threading.Lock()
+
+
+def _new_download_dir(cancel: threading.Event) -> Path:
+    path = Path(tempfile.mkdtemp(prefix=DOWNLOAD_PREFIX))
+    with _ACTIVE_DOWNLOADS_LOCK:
+        _ACTIVE_DOWNLOADS[path] = cancel
+    return path
+
+
+def _discard_download_dir(path: Path) -> None:
+    shutil.rmtree(path, ignore_errors=True)
+    with _ACTIVE_DOWNLOADS_LOCK:
+        _ACTIVE_DOWNLOADS.pop(path, None)
+
+
+def _abandon_downloads(wait: float = 2.0) -> None:
+    """Interrompe os downloads em andamento e apaga as pastas antes de encerrar."""
+    with _ACTIVE_DOWNLOADS_LOCK:
+        active = dict(_ACTIVE_DOWNLOADS)
+    for cancel in active.values():
+        cancel.set()
+    # No Windows um arquivo aberto não pode ser apagado: espera o yt-dlp parar.
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline and any(path.exists() for path in active):
+        time.sleep(0.05)
+        for path in active:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def _remove_stale_downloads(now: float | None = None) -> None:
+    """Apaga pastas de downloads que uma queda deixou no diretório temporário."""
+    now = time.time() if now is None else now
+    for path in Path(tempfile.gettempdir()).glob(f"{DOWNLOAD_PREFIX}*"):
+        try:
+            if is_plain_directory(path) and now - path.lstat().st_mtime > STALE_DOWNLOAD_SECONDS:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def _remove_leftovers() -> None:
+    """Limpeza da subida: downloads e perfis de login que não foram apagados a tempo."""
+    _remove_stale_downloads()
+    DEDICATED_AUTH.remove_stale_profiles()
+
+
 _AUTH_LOCK = threading.Lock()
 _AUTH_BROWSER = ""
 _AUTH_PROFILE = ""
@@ -175,8 +260,45 @@ def _has_authorized_local_origin(request: Request) -> bool:
     }
 
 
+# Terminações de rede doméstica, que ninguém pode registrar na internet.
+_HOME_SUFFIXES = frozenset({"lan", "home", "local", "internal", "home.arpa", "localdomain"})
+
+
+@lru_cache(maxsize=1)
+def _machine_names() -> frozenset[str]:
+    name = socket.gethostname().lower()
+    # getfqdn consulta o DNS e pode demorar; o resultado fica guardado.
+    return frozenset({name, f"{name}.local", socket.getfqdn().rstrip(".").lower()} - {"", ".local"})
+
+
+def _is_literal_host(name: str) -> bool:
+    if name == "localhost":
+        return True
+    try:
+        ipaddress.ip_address(name.split("%", 1)[0])
+    except ValueError:
+        return False
+    return True
+
+
+async def _is_known_host(header: str) -> bool:
+    """O endereço digitado no navegador é mesmo o deste computador?
+
+    Um site pode apontar o próprio domínio para 127.0.0.1 (DNS rebinding) e, para
+    o navegador, virar a mesma origem do VARISPEED. O domínio dele aparece aqui.
+    """
+    name = network_prefs.host_name(header)
+    if _is_literal_host(name):
+        return True
+    names = await asyncio.to_thread(_machine_names)
+    # O roteador costuma dar ao computador um nome como recepcao.lan.
+    first, _, suffix = name.partition(".")
+    return name in names or (first in names and suffix in _HOME_SUFFIXES)
+
+
 def _shutdown_process(delay: float = 0.45) -> None:
     time.sleep(delay)
+    _abandon_downloads()
     DEDICATED_AUTH.shutdown()
     os._exit(0)
 
@@ -194,6 +316,7 @@ def _restart_process(delay: float = 0.6) -> None:
         stderr=subprocess.DEVNULL,
         **detached_flags(),
     )
+    _abandon_downloads()
     DEDICATED_AUTH.shutdown()
     os._exit(0)
 
@@ -256,17 +379,32 @@ def _apply_response_headers(path: str, response: Response) -> Response:
         response.headers["Cache-Control"] = "no-store" if path.startswith("/api/") else "no-cache"
     return response
 
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    threading.Thread(target=_remove_leftovers, name="varispeed-cleanup", daemon=True).start()
+    yield
+    _abandon_downloads()
+
+
 app = FastAPI(
     title="VARISPEED local backend",
     version="1.0.0",
     docs_url=None,
     redoc_url=None,
+    lifespan=_lifespan,
 )
 
 
 @app.middleware("http")
 async def response_policy(request: Request, call_next) -> Response:
-    response = await call_next(request)
+    if await _is_known_host(request.headers.get("host") or ""):
+        response = await call_next(request)
+    else:
+        response = JSONResponse(
+            status_code=421,
+            content={"detail": f"Endereço não reconhecido. Abra o VARISPEED em http://127.0.0.1:{APP_PORT}/."},
+        )
     return _apply_response_headers(request.url.path, response)
 
 
@@ -412,6 +550,9 @@ def _validate_url(raw: str) -> str:
         infos = socket.getaddrinfo(host, port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
         raise HTTPException(status_code=400, detail="Não foi possível resolver o domínio informado.") from exc
+    except ValueError as exc:
+        # Ponto duplo ou trecho com mais de 63 letras: o nome nem chega ao DNS.
+        raise HTTPException(status_code=400, detail="O domínio do endereço é inválido.") from exc
 
     for info in infos:
         reject(info[4][0])
@@ -419,7 +560,12 @@ def _validate_url(raw: str) -> str:
     return value
 
 
-def _common_opts(auth_browser: str = "", auth_profile: str = "") -> dict[str, Any]:
+def _common_opts(auth_browser: str = "", auth_profile: str = "", *, allow_account: bool = True) -> dict[str, Any]:
+    """Opções comuns do yt-dlp.
+
+    Sem allow_account (aparelhos da rede), nenhuma sessão do dono entra: nem o
+    arquivo de cookies, nem navegador, nem conta conectada.
+    """
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
@@ -430,6 +576,8 @@ def _common_opts(auth_browser: str = "", auth_profile: str = "") -> dict[str, An
         "fragment_retries": 3,
         "cachedir": False,
     }
+    if not allow_account:
+        return opts
     cookie_file = os.getenv("VARISPEED_COOKIES_FILE", os.getenv("TEMPO_COOKIES_FILE", "")).strip()
     authenticated_source = False
     manual_cookies = None if cookie_file else DEDICATED_AUTH.manual_cookie_buffer()
@@ -459,6 +607,10 @@ def _common_opts(auth_browser: str = "", auth_profile: str = "") -> dict[str, An
         # auxiliar nem custo adicional.
         opts.update(authenticated_youtube_options())
     return opts
+
+
+def _uses_account(opts: dict[str, Any]) -> bool:
+    return "cookiefile" in opts or "cookiesfrombrowser" in opts
 
 
 def _configured_auth_source(request: Request) -> tuple[str, str]:
@@ -511,13 +663,19 @@ def _auth_mode_for_url(url: str, auth_browser: str) -> str:
     return ""
 
 
-def _extract_info_once(url: str, auth_browser: str = "", auth_profile: str = "") -> dict[str, Any]:
+def _extract_info_once(
+    url: str,
+    auth_browser: str = "",
+    auth_profile: str = "",
+    *,
+    allow_account: bool = True,
+) -> dict[str, Any]:
     logger = ExtractionLogger()
-    opts = _common_opts(auth_browser, auth_profile)
+    opts = _common_opts(auth_browser, auth_profile, allow_account=allow_account)
     opts["logger"] = logger
     opts.update({"skip_download": True, "format": "bestaudio/best"})
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _network_guard(loopback=_uses_account(opts)), yt_dlp.YoutubeDL(opts) as ydl:
             info = _single_media(ydl.extract_info(url, download=False))
             return ydl.sanitize_info(info)
     except Exception as exc:
@@ -561,12 +719,18 @@ def _media_payload(data: dict[str, Any], url: str, *, auth_required: bool) -> di
     }
 
 
-def _extract_info_sync(url: str, auth_browser: str = "", auth_profile: str = "") -> dict[str, Any]:
+def _extract_info_sync(
+    url: str,
+    auth_browser: str = "",
+    auth_profile: str = "",
+    *,
+    allow_account: bool = True,
+) -> dict[str, Any]:
     auth_browser = _auth_mode_for_url(url, auth_browser)
     used_browser_auth = False
     try:
         try:
-            data = _extract_info_once(url)
+            data = _extract_info_once(url, allow_account=allow_account)
         except yt_dlp.utils.DownloadError as exc:
             if not auth_browser or not _requires_authentication(exc):
                 raise
@@ -615,16 +779,56 @@ def _download_refusal(info: dict[str, Any]) -> str:
     return ""
 
 
+class _DownloadWatch:
+    """Acompanha os bytes baixados e interrompe o que não deve continuar.
+
+    O max_filesize do yt-dlp só age quando o site informa o tamanho. Aqui o
+    limite vale para o que já chegou, e um stream sem tamanho nem duração tem
+    também um tempo máximo.
+    """
+
+    def __init__(self, cancel: threading.Event) -> None:
+        self.cancel = cancel
+        self.refusal = ""
+        self.started = 0.0
+
+    def __call__(self, progress: dict[str, Any]) -> None:
+        self.stop_if_cancelled()
+        self.started = self.started or time.monotonic()
+        info = progress.get("info_dict") or {}
+        size_known = progress.get("total_bytes") or progress.get("total_bytes_estimate") or info.get("duration")
+        if MAX_FILESIZE_MB > 0 and (progress.get("downloaded_bytes") or 0) > MAX_FILESIZE_MB * 1024 * 1024:
+            self.refuse(f"O download passou do limite de {MAX_FILESIZE_MB} MB e foi interrompido.")
+        if not size_known and time.monotonic() - self.started > UNKNOWN_LENGTH_SECONDS:
+            self.refuse(
+                f"O download passou de {UNKNOWN_LENGTH_SECONDS // 60} minutos sem o site informar tamanho nem duração. "
+                "Rádios e transmissões contínuas não podem ser importadas."
+            )
+
+    def stop_if_cancelled(self) -> None:
+        if self.cancel.is_set():
+            raise yt_dlp.utils.DownloadCancelled("Importação cancelada.")
+
+    def refuse(self, reason: str) -> None:
+        self.refusal = reason
+        raise yt_dlp.utils.DownloadCancelled(reason)
+
+
 def _download_sync(
     url: str,
     auth_browser: str = "",
     authenticated: bool = False,
     auth_profile: str = "",
+    *,
+    allow_account: bool = True,
+    cancel: threading.Event | None = None,
 ) -> tuple[Path, Path, str]:
     auth_browser = _auth_mode_for_url(url, auth_browser)
-    temp_dir = Path(tempfile.mkdtemp(prefix="tempo-ytdlp-"))
+    watch = _DownloadWatch(cancel or threading.Event())
+    temp_dir = _new_download_dir(watch.cancel)
+
     def options(browser: str = "", profile: str = "") -> dict[str, Any]:
-        opts = _common_opts(browser, profile)
+        opts = _common_opts(browser, profile, allow_account=allow_account)
         opts.update({
             # M4A e WebM são preferidos por terem bom suporte nos navegadores
             # atuais e evitarem uma transcodificação desnecessária no servidor.
@@ -634,9 +838,13 @@ def _download_sync(
             # Lives, mídias longas e arquivos grandes são recusados antes de
             # baixar (antes, a checagem só vinha depois do download inteiro).
             "match_filter": refuse_before_download,
+            "progress_hooks": [watch],
         })
         if MAX_FILESIZE_MB > 0:
-            opts["max_filesize"] = MAX_FILESIZE_MB * 1024 * 1024
+            limit = MAX_FILESIZE_MB * 1024 * 1024
+            opts["max_filesize"] = limit
+            # O FFmpeg baixa num processo à parte, que não passa por watch.
+            opts["external_downloader_args"] = {"ffmpeg_o": ["-fs", str(limit)]}
         return opts
 
     refused: dict[str, str] = {}
@@ -651,11 +859,12 @@ def _download_sync(
         return None
 
     def download_once(browser: str = "", profile: str = "") -> dict[str, Any]:
+        watch.stop_if_cancelled()
         logger = ExtractionLogger()
         opts = options(browser, profile)
         opts["logger"] = logger
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
+            with _network_guard(loopback=_uses_account(opts)), yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=True)
             if refused.get("reason"):
                 raise HTTPException(status_code=413, detail=refused["reason"])
@@ -698,6 +907,8 @@ def _download_sync(
         if not candidates:
             raise RuntimeError("O download terminou sem produzir um arquivo de áudio.")
         media_path = max(candidates, key=lambda p: p.stat().st_size)
+        if MAX_FILESIZE_MB > 0 and media_path.stat().st_size > MAX_FILESIZE_MB * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"O arquivo passa do limite de {MAX_FILESIZE_MB} MB.")
 
         # Nome apresentado ao navegador. O arquivo temporário continua usando
         # apenas o ID para não depender do título vindo da plataforma.
@@ -709,19 +920,22 @@ def _download_sync(
         display_name = f"{safe_title}{media_path.suffix.lower()}"
         return temp_dir, media_path, display_name
     except HTTPException:
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        _discard_download_dir(temp_dir)
         raise
+    except yt_dlp.utils.DownloadCancelled as exc:
+        _discard_download_dir(temp_dir)
+        raise HTTPException(status_code=413 if watch.refusal else 499, detail=str(exc)) from exc
     except BrowserAuthError as exc:
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        _discard_download_dir(temp_dir)
         raise HTTPException(status_code=401, detail={"code": exc.code, "message": str(exc)}) from exc
     except yt_dlp.utils.DownloadError as exc:
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        _discard_download_dir(temp_dir)
         _mark_dedicated_result(exc, auth_browser)
         if _requires_authentication(exc):
             raise _authentication_error(exc, auth_browser) from exc
         raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
     except Exception as exc:
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        _discard_download_dir(temp_dir)
         raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
 
 
@@ -896,7 +1110,7 @@ def _ytdlp_state(request: Request, *, refresh: bool = False) -> dict[str, Any]:
     if refresh or (stale and _is_loopback_client(request)):
         try:
             latest = ytdlp_update.latest_version(prefs["channel"])
-            prefs = ytdlp_update.save_prefs(latest=latest, checked_at=time.time())
+            prefs = ytdlp_update.save_latest(prefs["channel"], latest)
         except Exception:  # noqa: BLE001 - sem rede, PyPI fora ou JSON inesperado
             error = "Não foi possível consultar a versão mais recente."
     loaded = yt_dlp.version.__version__
@@ -957,7 +1171,7 @@ async def ytdlp_update_now(request: Request) -> dict[str, Any]:
             tail = output.splitlines()[-1] if output else ""
             raise HTTPException(status_code=502, detail=f"O pip não conseguiu atualizar o yt-dlp. {tail}".strip())
         after = await asyncio.to_thread(ytdlp_update.installed_version) or before
-        ytdlp_update.save_prefs(latest=after, checked_at=time.time())
+        await asyncio.to_thread(ytdlp_update.save_latest, channel, after)
     finally:
         _UPDATE_LOCK.release()
 
@@ -1018,32 +1232,94 @@ async def system_shutdown(request: Request) -> dict[str, Any]:
     return {"ok": True, "message": "VARISPEED será desligado."}
 
 
+def _require_own_origin(request: Request) -> None:
+    """Neste computador, só a própria interface importa: ela pode usar a conta conectada."""
+    # O endereço em Host já foi conferido; a página aberta nele é a do VARISPEED.
+    same_origin = request.headers.get("origin", "").lower() == f"http://{request.headers.get('host', '').lower()}"
+    if _is_loopback_client(request) and not same_origin and not _has_authorized_local_origin(request):
+        raise HTTPException(status_code=403, detail="Origem não autorizada para importar mídia.")
+
+
+async def _client_left(request: Request) -> None:
+    """Termina quando o navegador cancela ou fecha a conexão.
+
+    request.is_disconnected() sempre responde falso atrás do middleware HTTP
+    deste app, então a espera é pela própria mensagem de desconexão.
+    """
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def _run_download(request: Request, cancel: threading.Event, job: Callable[[], Any]) -> Any:
+    """Roda job numa vaga de download e o interrompe se o navegador desistir."""
+    if not _DOWNLOAD_VACANCIES.acquire(blocking=False):
+        raise HTTPException(
+            status_code=429,
+            detail=f"Já há {DOWNLOAD_SLOTS} importações em andamento. Espere uma terminar e tente de novo.",
+        )
+
+    try:
+        future = _DOWNLOAD_POOL.submit(job)
+    except RuntimeError:
+        _DOWNLOAD_VACANCIES.release()
+        raise
+    # A vaga só abre quando a thread termina, mesmo que o navegador já tenha saído.
+    future.add_done_callback(lambda _: _DOWNLOAD_VACANCIES.release())
+    waiting = asyncio.wrap_future(future)
+    leaving = asyncio.create_task(_client_left(request))
+    delivered = False
+    try:
+        await asyncio.wait({waiting, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        if leaving.done():
+            raise HTTPException(status_code=499, detail="Importação cancelada.")
+        delivered = True
+        return waiting.result()
+    finally:
+        leaving.cancel()
+        if not delivered:
+            cancel.set()
+            waiting.cancel()
+            future.add_done_callback(_discard_unclaimed)
+
+
+def _discard_unclaimed(done: Future[Any]) -> None:
+    """O download terminou bem, mas ninguém vai receber o arquivo."""
+    if not done.cancelled() and done.exception() is None:
+        _discard_download_dir(done.result()[0])
+
+
 @app.post("/api/media/info")
 async def media_info(payload: MediaRequest, request: Request) -> dict[str, Any]:
+    _require_own_origin(request)
     url = await asyncio.to_thread(_validate_url, payload.url)
     browser, profile = _configured_auth_source(request)
-    return await asyncio.to_thread(_guarded, _extract_info_sync, url, browser, profile)
+    return await asyncio.to_thread(
+        _guarded, _extract_info_sync, url, browser, profile, allow_account=_is_loopback_client(request),
+    )
 
 
 @app.post("/api/media/audio")
 async def media_audio(payload: MediaRequest, request: Request) -> FileResponse:
+    _require_own_origin(request)
     url = await asyncio.to_thread(_validate_url, payload.url)
     browser, profile = _configured_auth_source(request)
-    temp_dir, media_path, display_name = await asyncio.to_thread(
-        _guarded,
+    cancel = threading.Event()
+    temp_dir, media_path, display_name = await _run_download(request, cancel, lambda: _guarded(
         _download_sync,
         url,
         browser,
         payload.authenticated,
         profile,
-    )
+        allow_account=_is_loopback_client(request),
+        cancel=cancel,
+    ))
     media_type = mimetypes.guess_type(media_path.name)[0] or "application/octet-stream"
     return FileResponse(
         path=media_path,
         filename=display_name,
         media_type=media_type,
         content_disposition_type="inline",
-        background=BackgroundTask(shutil.rmtree, temp_dir, ignore_errors=True),
+        background=BackgroundTask(_discard_download_dir, temp_dir),
         headers={"Cache-Control": "no-store"},
     )
 

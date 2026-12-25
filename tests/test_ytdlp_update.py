@@ -7,6 +7,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -91,6 +92,37 @@ class PrefsTests(unittest.TestCase):
         self.assertEqual(prefs["channel"], "stable")
         self.assertTrue(prefs["auto"])
 
+    def test_simultaneous_saves_do_not_fail_nor_lose_changes(self):
+        errors = []
+
+        def save(**changes):
+            try:
+                for _ in range(40):
+                    ytdlp_update.save_prefs(**changes)
+                    ytdlp_update.load_prefs()
+            except OSError as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=save, kwargs=changes)
+            for changes in ({"auto": False}, {"channel": "nightly"}, {"latest": "2026.12.12"})
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        prefs = ytdlp_update.load_prefs()
+        self.assertEqual((prefs["auto"], prefs["channel"], prefs["latest"]), (False, "nightly", "2026.12.12"))
+        self.assertEqual([path.name for path in ytdlp_update.storage_root().iterdir()], ["ytdlp-update.json"])
+
+    def test_answer_about_the_previous_channel_is_discarded(self):
+        ytdlp_update.save_prefs(channel="nightly", latest="2026.12.24.1")
+        prefs = ytdlp_update.save_latest("stable", "2026.12.12")
+        self.assertEqual(prefs["latest"], "2026.12.24.1")
+        self.assertEqual(ytdlp_update.load_prefs()["latest"], "2026.12.24.1")
+        self.assertEqual(ytdlp_update.save_latest("nightly", "2026.12.25")["latest"], "2026.12.25")
+
     def test_auto_check_runs_once_a_day_and_respects_the_switch(self):
         now = 1_000_000.0
         self.assertTrue(ytdlp_update.auto_check_due({"auto": True, "checked_at": 0}, now))
@@ -160,6 +192,30 @@ class EndpointTests(unittest.TestCase):
         self.assertTrue(result["restarting"])
         restart.assert_called_once()
 
+    def test_failing_to_save_the_preference_does_not_stop_the_restart(self):
+        with (
+            mock.patch.object(main, "MANAGED", True),
+            mock.patch.object(ytdlp_update, "run_upgrade", return_value=(True, "ok")),
+            mock.patch.object(ytdlp_update, "installed_version", return_value="2099.1.1"),
+            mock.patch.object(ytdlp_update.os, "replace", side_effect=PermissionError("em uso")),
+            mock.patch.object(main, "_schedule_restart") as restart,
+        ):
+            result = self.call(main.ytdlp_update_now(request_from(LOCAL)))
+        self.assertTrue(result["restarting"])
+        restart.assert_called_once()
+
+    def test_channel_changed_during_the_query_keeps_the_new_one(self):
+        def slow_answer(channel):
+            ytdlp_update.save_prefs(channel="nightly", latest="2026.12.24.1", checked_at=9e12)
+            return "2026.12.12"
+
+        with (
+            mock.patch.object(ytdlp_update, "installed_version", return_value="2026.8.19"),
+            mock.patch.object(ytdlp_update, "latest_version", side_effect=slow_answer),
+        ):
+            state = self.call(main.ytdlp_status(request_from(LOCAL), refresh=True))
+        self.assertEqual((state["channel"], state["latest"]), ("nightly", "2026.12.24.1"))
+
     def test_same_version_does_not_restart(self):
         current = main.yt_dlp.version.__version__
         with (
@@ -213,6 +269,13 @@ class LauncherAutoUpdateTests(unittest.TestCase):
         with mock.patch.object(ytdlp_update, "latest_version") as latest:
             self.assertEqual(self.launcher._auto_update_ytdlp("2026.8.19"), "2026.8.19")
             latest.assert_not_called()
+
+    def test_failing_to_save_the_preference_does_not_block_startup(self):
+        with (
+            mock.patch.object(ytdlp_update, "latest_version", return_value="2026.8.19"),
+            mock.patch.object(ytdlp_update.os, "replace", side_effect=PermissionError("em uso")),
+        ):
+            self.assertEqual(self.launcher._auto_update_ytdlp("2026.8.19"), "2026.8.19")
 
     def test_failed_upgrade_does_not_block_startup(self):
         with (

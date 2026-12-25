@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
 from websockets.sync.client import connect
 from yt_dlp.cookies import YoutubeDLCookieJar
@@ -45,6 +45,31 @@ class EphemeralCookieBuffer(io.StringIO):
     def truncate(self, size: int | None = None) -> int:
         self.seek(0)
         return super().truncate(0 if size is None else size)
+
+
+def is_plain_directory(path: Path) -> bool:
+    """Pasta de verdade, nunca link simbólico nem junção do Windows."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return stat.S_ISDIR(info.st_mode) and not reparse
+
+
+def _profile_in_use(profile: Path) -> bool:
+    """No Linux e no macOS, o Chromium marca o perfil aberto com "SingletonLock -> máquina-PID"."""
+    try:
+        pid = int(os.readlink(profile / "SingletonLock").rpartition("-")[2])
+    except (OSError, ValueError):
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
 
 
 def _default_storage_root() -> Path:
@@ -72,6 +97,8 @@ LOGIN_POLL_SECONDS = 1.2
 # Depois que a conta aparece, o YouTube ainda redireciona algumas vezes.
 LOGIN_SETTLE_SECONDS = 2.0
 MANUAL_COOKIES_MAX_BYTES = 1_000_000
+# Folga para um login que outro servidor acabou de abrir.
+STALE_PROFILE_SECONDS = 2 * 60
 
 
 def find_login_browser() -> tuple[Path, str] | None:
@@ -199,6 +226,26 @@ class DedicatedYouTubeSession:
             raise RuntimeError("Perfil temporário fora do diretório de autenticação.")
         shutil.rmtree(resolved, ignore_errors=True)
 
+    def remove_stale_profiles(self, now: float | None = None) -> None:
+        """Apaga perfis de login deixados por uma queda. Eles têm cookies da conta Google."""
+        now = time.time() if now is None else now
+        for profile in list(self.root.glob("login-*")):
+            try:
+                if not is_plain_directory(profile) or now - profile.lstat().st_mtime < STALE_PROFILE_SECONDS:
+                    continue
+                if os.name != "nt" and _profile_in_use(profile):
+                    continue
+                with self._lock:
+                    if profile == self._profile:
+                        continue
+                    # No Windows, uma pasta com arquivos abertos não muda de nome.
+                    # Se mudou, nenhum navegador está usando este perfil.
+                    unused = profile.with_name(f"login-{secrets.token_hex(8)}")
+                    os.rename(profile, unused)
+                self._safe_remove_profile(unused)
+            except OSError:
+                continue
+
     def _clear_process_state_locked(self) -> tuple[subprocess.Popen[bytes] | None, Path | None, int]:
         process, profile, port = self._process, self._profile, self._port
         self._process = None
@@ -214,7 +261,8 @@ class DedicatedYouTubeSession:
 
     @staticmethod
     def _targets(port: int) -> list[dict[str, Any]]:
-        with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1.5) as response:
+        # Sem o proxy do sistema, que não alcança o navegador deste computador.
+        with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{port}/json/list", timeout=1.5) as response:
             data = json.loads(response.read().decode("utf-8"))
         return data if isinstance(data, list) else []
 

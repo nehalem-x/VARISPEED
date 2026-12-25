@@ -276,7 +276,7 @@ def _auto_update_ytdlp(current: str) -> str:
     except Exception as exc:  # noqa: BLE001 - offline ou PyPI fora do ar
         STATE.log(f"Consulta de versão do yt-dlp falhou: {exc}")
         return current
-    ytdlp_update.save_prefs(latest=latest, checked_at=time.time())
+    ytdlp_update.save_latest(prefs["channel"], latest)
     if not ytdlp_update.is_newer(latest, current):
         return current
 

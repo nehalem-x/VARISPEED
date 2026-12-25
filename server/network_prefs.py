@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from server.ytdlp_update import storage_root
 
@@ -48,3 +49,11 @@ def bind_host() -> str:
 
 def listens_on_lan(host: str) -> bool:
     return host in {LAN_HOST, "::", ""}
+
+
+def host_name(header: str) -> str:
+    """Nome do cabeçalho Host, em minúsculas e sem a porta. Vazio se for inválido."""
+    try:
+        return (urlparse(f"//{header.strip()}").hostname or "").rstrip(".").lower()
+    except ValueError:
+        return ""
