@@ -230,6 +230,9 @@
   /* Tokens: {nome} {rate} {mult} {st} {sr} {data}
      Decimais usam '-' em vez de '.' para não competir com a
      extensão do arquivo. */
+  const localDate = (d) => [
+    d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'),
+  ].join('-');
   function outNameTokens(ctx) {
     const c = ctx || {};
     const base = stripExt(c.name) || 'audio';
@@ -242,7 +245,7 @@
       mult: dec(r / 100, 2),
       st: `${st >= 0 ? '+' : '-'}${dec(Math.abs(st), 1)}`,
       sr: String(c.sampleRate),
-      data: (c.date || new Date()).toISOString().slice(0, 10),
+      data: localDate(c.date || new Date()),
     };
   }
 
@@ -343,8 +346,218 @@
     return Math.max(1, Math.ceil(n / budget));
   }
 
+  /* ── trecho A-B ────────────────────────────────────────
+     Tempos na fonte, em segundos. Menor que REGION_MIN não dá para ouvir nem
+     repetir sem estalar, então não vira trecho. */
+  const REGION_MIN = 0.1;
+  function region(a, b, duration) {
+    const max = Number(duration) || 0;
+    const x = clamp(Number(a) || 0, 0, max);
+    const y = clamp(Number(b) || 0, 0, max);
+    const start = Math.min(x, y), end = Math.max(x, y);
+    return end - start >= REGION_MIN ? { start, end } : null;
+  }
+
+  /* ── reverb ─────────────────────────────────────────────
+     Quanto passa direto e quanto passa pelo eco, para um valor de 0 a 100. O
+     som direto cai um pouco para a soma não estourar. */
+  const REVERB_SECONDS = 2.6;
+  function reverbMix(amount) {
+    const k = clamp(Number(amount) || 0, 0, 100) / 100;
+    return { dry: 1 - 0.35 * k, wet: 0.75 * k };
+  }
+
+  /* Resposta de uma sala: ruído que some aos poucos e perde os agudos antes dos
+     graves. A sequência é fixa (mesma semente), então o arquivo exportado tem o
+     mesmo reverb que se ouviu. */
+  function reverbImpulse(sampleRate, channel, seconds = REVERB_SECONDS) {
+    const n = Math.max(1, Math.round(sampleRate * seconds));
+    const out = new Float32Array(n);
+    let seed = 0x9E3779B9 ^ ((channel + 1) * 0x85EBCA6B);
+    let low = 0;
+    const attack = sampleRate * 0.012;
+    for (let i = 0; i < n; i++) {
+      seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+      const noise = seed / 0x80000000;
+      const t = i / n;
+      low += (noise - low) * (0.55 * (1 - t) ** 2 + 0.04);
+      out[i] = low * Math.min(1, i / attack) * 10 ** (-3 * t);
+    }
+    return out;
+  }
+
+  /* ── taxa de amostragem do arquivo ───────────────────
+     O navegador decodifica na taxa da placa de som, então a taxa original só
+     existe no cabeçalho do arquivo. Devolve 0 quando não reconhece o formato ou
+     quando o número do cabeçalho não garante a taxa real do som. */
+  function fileSampleRate(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const tag = (o, text) => o + text.length <= b.length &&
+      Array.prototype.every.call(text, (ch, i) => b[o + i] === ch.charCodeAt(0));
+    const plausible = (hz) => (hz >= 8000 && hz <= 384000 ? hz : 0);
+    /* No AAC com SBR (HE-AAC) o cabeçalho traz metade da taxa. Abaixo de
+       32 kHz não dá para saber qual é o caso. */
+    const aac = (hz) => (hz >= 32000 ? plausible(hz) : 0);
+    try {
+      if ((tag(0, 'RIFF') || tag(0, 'RF64')) && tag(8, 'WAVE')) {
+        for (let o = 12; o + 8 <= b.length;) {
+          const size = v.getUint32(o + 4, true);
+          if (tag(o, 'fmt ')) return plausible(v.getUint32(o + 12, true));
+          o += 8 + size + (size & 1);
+        }
+        return 0;
+      }
+      if (tag(0, 'fLaC')) return plausible((b[18] << 12) | (b[19] << 4) | (b[20] >> 4));
+      if (tag(0, 'OggS')) {
+        const data = 27 + b[26];
+        if (tag(data, 'OpusHead')) return 48000;
+        if (tag(data, '\x01vorbis')) return plausible(v.getUint32(data + 12, true));
+        return 0;
+      }
+      if (v.getUint32(0) === 0x1A45DFA3) return webmRate(b, v, tag, plausible);
+      if (tag(4, 'ftyp')) {
+        for (let o = 0; o + 8 <= b.length;) {
+          let size = v.getUint32(o);
+          if (size === 1) size = Number(v.getBigUint64(o + 8));
+          if (tag(o + 4, 'moov')) {
+            const end = Math.min(b.length, size ? o + size : b.length) - 32;
+            for (let i = o + 8; i < end; i++) {
+              if (tag(i, 'mp4a')) return aac(v.getUint16(i + 28));
+              if (tag(i, 'alac') || tag(i, 'fLaC')) return plausible(v.getUint16(i + 28));
+              if (tag(i, 'Opus')) return 48000;
+            }
+            return 0;
+          }
+          if (size < 8) return 0;
+          o += size;
+        }
+        return 0;
+      }
+      return mpegRate(b, tag, plausible, aac);
+    } catch (_) {
+      return 0; // arquivo cortado ou cabeçalho inválido
+    }
+  }
+
+  function webmRate(b, v, tag, plausible) {
+    const end = Math.min(b.length - 10, 65536);
+    let rate = 0;
+    for (let i = 0; i < end; i++) {
+      if (tag(i, 'A_OPUS')) return 48000;
+      if (b[i] !== 0xB5) continue; // SamplingFrequency
+      if (b[i + 1] === 0x84) rate = rate || plausible(v.getFloat32(i + 2));
+      else if (b[i + 1] === 0x88) rate = rate || plausible(v.getFloat64(i + 2));
+    }
+    return rate;
+  }
+
+  /* MP3 e AAC solto: a taxa vem no quadro. O quadro seguinte precisa começar
+     onde este termina, para um par de bytes qualquer não passar por cabeçalho. */
+  function mpegRate(b, tag, plausible, aac) {
+    let start = 0;
+    if (tag(0, 'ID3')) start = 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]);
+    const MP3 = [44100, 48000, 32000];
+    const AAC = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000];
+    const V1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+    const V2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+    const end = Math.min(b.length - 8, start + 65536);
+    for (let i = start; i < end; i++) {
+      if (b[i] !== 0xFF || (b[i + 1] & 0xE0) !== 0xE0) continue;
+      const layer = (b[i + 1] >> 1) & 3;
+      let hz = 0, size = 0, real = plausible;
+      if (layer === 0 && (b[i + 1] & 0xF0) === 0xF0) {
+        hz = AAC[(b[i + 2] >> 2) & 15] || 0;
+        size = ((b[i + 3] & 3) << 11) | (b[i + 4] << 3) | (b[i + 5] >> 5);
+        real = aac;
+      } else if (layer === 1) {
+        const version = (b[i + 1] >> 3) & 3; // 3: MPEG 1, 2: MPEG 2, 0: MPEG 2.5
+        const base = MP3[(b[i + 2] >> 2) & 3];
+        const kbps = (version === 3 ? V1 : V2)[b[i + 2] >> 4];
+        if (version === 1 || !base || !kbps) continue;
+        hz = base / (version === 3 ? 1 : version === 2 ? 2 : 4);
+        size = Math.floor(((version === 3 ? 144000 : 72000) * kbps) / hz) + ((b[i + 2] >> 1) & 1);
+      }
+      const next = i + size;
+      if (hz && size > 4 && next + 1 < b.length && b[next] === 0xFF && (b[next + 1] & 0xFE) === (b[i + 1] & 0xFE)) return real(hz);
+    }
+    return 0;
+  }
+
+  /* ── exportação ────────────────────────────────────────
+     O que será renderizado, em amostras. step é quanto se anda na fonte a cada
+     amostra de saída: junta velocidade e troca de taxa. */
+  function exportPlan({ duration, sourceRate, channels, rate, sampleRate, reverb = 0, region: part = null }) {
+    const from = part ? part.start : 0;
+    const length = part ? part.end - part.start : duration;
+    const out = rate / 100;
+    const body = Math.max(1, Math.ceil((length / out) * sampleRate - 1e-6));
+    const tail = reverb > 0 ? Math.round(REVERB_SECONDS * sampleRate) : 0;
+    return {
+      from: Math.round(from * sourceRate),
+      step: (out * sourceRate) / sampleRate,
+      body,                 // amostras da música
+      frames: body + tail,  // com o eco que continua depois do fim
+      channels: reverb > 0 ? Math.max(2, channels) : channels,
+    };
+  }
+
+  /* Troca de taxa com filtro (sinc com janela de Kaiser). O AudioBufferSource do
+     navegador interpola em linha reta: acelerar criava notas falsas nos agudos e
+     desacelerar abafava o som. Gerador pelo mesmo motivo de wavGen, e sem usar
+     nada de fora porque o texto dela roda dentro do Worker. */
+  function* resampleGen(input, from, step, frames) {
+    const CROSSINGS = 32, PHASES = 512, BETA = 9;
+    const cutoff = Math.min(1, 1 / step) * 0.96;
+    const half = Math.ceil(CROSSINGS / cutoff);
+    const taps = half * 2;
+    const bessel = (x) => {
+      let sum = 1, term = 1;
+      for (let k = 1; k < 40; k++) { term *= (x / (2 * k)) ** 2; sum += term; }
+      return sum;
+    };
+    const table = new Float32Array((PHASES + 1) * taps);
+    for (let p = 0; p <= PHASES; p++) {
+      const row = p * taps;
+      let sum = 0;
+      for (let k = 0; k < taps; k++) {
+        const x = k - half + 1 - p / PHASES;
+        const r = x / half;
+        const win = r * r < 1 ? bessel(BETA * Math.sqrt(1 - r * r)) / bessel(BETA) : 0;
+        const arg = Math.PI * x * cutoff;
+        const h = (Math.abs(arg) < 1e-9 ? 1 : Math.sin(arg) / arg) * win;
+        table[row + k] = h;
+        sum += h;
+      }
+      for (let k = 0; k < taps; k++) table[row + k] /= sum;
+    }
+    const out = new Float32Array(frames);
+    const len = input.length;
+    for (let n = 0; n < frames; n++) {
+      const pos = from + n * step;
+      const i = Math.floor(pos);
+      const phase = (pos - i) * PHASES;
+      const p = Math.floor(phase);
+      const f = phase - p;
+      const a = p * taps, b = a + taps;
+      const base = i - half + 1;
+      const k0 = base < 0 ? -base : 0;
+      const k1 = base + taps > len ? len - base : taps;
+      let y = 0;
+      for (let k = k0; k < k1; k++) {
+        const h = table[a + k];
+        y += input[base + k] * (h + f * (table[b + k] - h));
+      }
+      out[n] = y;
+      if ((n & 0x3FFFF) === 0) yield;
+    }
+    return out;
+  }
+
   return {
     MINUS, TIMES, DASH,
+    resampleGen,
+    fileSampleRate, exportPlan,
     clamp,
     fmtTime, fmtClock, fmtBytes, niceStep,
     sourceTitle, sourceFormat, fmtSampleRate, channelLabel,
@@ -357,5 +570,7 @@
     pointerToLogical,
     viewDuration, srcToX, xToSrc, clampView,
     stereoVectorPoint, stereoVectorStride,
+    REGION_MIN, region,
+    REVERB_SECONDS, reverbMix, reverbImpulse,
   };
 });

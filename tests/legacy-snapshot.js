@@ -154,7 +154,7 @@ function outName(sr) {
     mult: dec(r / 100, 2),
     st: `${st >= 0 ? '+' : '-'}${dec(Math.abs(st), 1)}`,
     sr: String(sr),
-    data: (CTX.now || new Date()).toISOString().slice(0, 10),
+    data: ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(CTX.now || new Date()), // hora local, corrigido junto com core.js
   };
   let name = String(cfg('export.name')).replace(/\{(\w+)\}/g, (m, k) => (k in tokens ? tokens[k] : m));
   name = name.replace(/[\\/:*?"<>|\n\r\t]+/g, '-').trim().replace(/[. ]+$/g, '');
