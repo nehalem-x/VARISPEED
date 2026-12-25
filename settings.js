@@ -280,13 +280,14 @@ window.Settings = (() => {
     catch (e) { storeOk = false; memory[KEY] = obj; }
   }
 
+  const isField = (k) => FIELDS.has(k);
   const values = Object.assign({}, DEFAULTS);
   (() => {
     const saved = readStore();
     const cleaned = {};
     let stale = false;
     Object.keys(saved).forEach((k) => {
-      if (k in DEFAULTS) {
+      if (isField(k)) {
         values[k] = coerce(k, saved[k]);
         cleaned[k] = saved[k];
       } else {
@@ -301,7 +302,7 @@ window.Settings = (() => {
   function coerce(k, v) {
     const f = FIELDS.get(k);
     if (!f) return v;
-    if (f.t === 'bool') return !!v;
+    if (f.t === 'bool') return v === true || v === 'true' ? true : v === false || v === 'false' ? false : f.d;
     if (f.t === 'range') {
       const n = parseFloat(v);
       if (isNaN(n)) return f.d;
@@ -322,7 +323,7 @@ window.Settings = (() => {
   const gRef = get;
 
   function set(k, v, opts = {}) {
-    if (!(k in DEFAULTS)) return;
+    if (!isField(k)) return;
     const next = coerce(k, v);
     if (values[k] === next && !opts.force) return;
     clearUndo();
@@ -338,6 +339,22 @@ window.Settings = (() => {
     writeStore(diff);
   }
 
+  /* Outra aba mudou um ajuste: adotar aqui, para a próxima gravação desta aba
+     não devolver o valor antigo. */
+  window.addEventListener('storage', (event) => {
+    if (event.key !== KEY) return;
+    const saved = readStore();
+    const changed = Object.keys(DEFAULTS).filter((k) => {
+      const next = k in saved ? coerce(k, saved[k]) : DEFAULTS[k];
+      if (values[k] === next) return false;
+      values[k] = next;
+      return true;
+    });
+    if (!changed.length) return;
+    emit(changed);
+    syncControls();
+  });
+
   function emit(keys) { listeners.forEach((fn) => fn(keys, values)); }
   const on = (fn) => {
     listeners.push(fn);
@@ -348,7 +365,8 @@ window.Settings = (() => {
   };
 
   function reset() {
-    const before = Object.assign({}, values);
+    // Um segundo clique em Restaurar não troca o que o Desfazer devolve.
+    const before = undoSnapshot || Object.assign({}, values);
     Object.assign(values, DEFAULTS);
     persist();
     emit(Object.keys(values));
@@ -361,7 +379,7 @@ window.Settings = (() => {
     clearUndo();
     const changed = [];
     (keys || Object.keys(obj)).forEach((k) => {
-      if (!(k in DEFAULTS)) return;
+      if (!isField(k)) return;
       const next = coerce(k, obj[k]);
       if (values[k] !== next) { values[k] = next; changed.push(k); }
     });
@@ -646,11 +664,14 @@ window.Settings = (() => {
       addBtn.type = 'button';
       addBtn.setAttribute('aria-label', 'Adicionar preset');
 
-      const list = () => [...new Set(String(get(f.k))
+      const all = () => [...new Set(String(get(f.k))
         .split(',')
         .map((s) => parseFloat(s.trim()))
-        .filter((n) => Number.isFinite(n) && n >= get('rate.min') && n <= get('rate.max')))]
+        .filter(Number.isFinite))];
+      const list = () => all()
+        .filter((n) => n >= get('rate.min') && n <= get('rate.max'))
         .slice(0, 8);
+      // Os presets fora dos limites ficam guardados e voltam quando couberem.
 
       const render = () => {
         chips.textContent = '';
@@ -665,7 +686,7 @@ window.Settings = (() => {
           removeIcon.classList.add('cfg__preset-remove');
           chip.appendChild(removeIcon);
           chip.addEventListener('click', () => {
-            set(f.k, current.filter((n) => n !== value).join(', '));
+            set(f.k, all().filter((n) => n !== value).join(', '));
             clearError();
             panelFeedback(`Preset ${value}% removido`);
           });
@@ -689,7 +710,7 @@ window.Settings = (() => {
           showError('Você já tem 8 presets. Remova um para adicionar outro.');
           return;
         }
-        set(f.k, current.concat(value).join(', '));
+        set(f.k, all().concat(value).join(', '));
         input.value = '';
         clearError();
         panelFeedback(`Preset ${value}% adicionado`);
@@ -1830,7 +1851,8 @@ window.Settings = (() => {
     else panelTimer = setTimeout(done, 280); // --dur-cine-exit + folga
   }
   const isOpen = () => panel && !panel.hidden;
-  const toggle = (options = {}) => (isOpen() ? close(options) : open(options));
+  // Durante a animação de saída o painel ainda está visível, e o comando reabre.
+  const toggle = (options = {}) => (isOpen() && panel.classList.contains('is-open') ? close(options) : open(options));
 
   function mount(opts = {}) {
     panel = document.getElementById('cfg');
@@ -1945,7 +1967,7 @@ window.Settings = (() => {
       });
     }
     document.addEventListener('pointerdown', (e) => {
-      if (!isOpen()) return;
+      if (!isOpen() || e.target.closest?.('.modal-layer')) return;
       if (panel.contains(e.target) || (trigger && trigger.contains(e.target))) return;
       close({ restoreFocus: false });
     });
