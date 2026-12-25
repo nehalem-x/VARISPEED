@@ -135,10 +135,13 @@
   }
 
   const sleep = (ms, signal) => new Promise((resolve, reject) => {
+    const cancelled = () => new DOMException('Login cancelado.', 'AbortError');
+    // Quem já foi cancelado não avisa de novo: conferir antes de esperar.
+    if (signal?.aborted) { reject(cancelled()); return; }
     const timer = setTimeout(resolve, ms);
     signal?.addEventListener('abort', () => {
       clearTimeout(timer);
-      reject(new DOMException('Login cancelado.', 'AbortError'));
+      reject(cancelled());
     }, { once: true });
   });
 
