@@ -238,6 +238,7 @@
       sampleRate: Math.max(0, finite(data.sampleRate)),
       channels: Math.max(0, finite(data.channels)),
       rate: finite(data.rate, 100),
+      reverb: Math.min(100, Math.max(0, finite(data.reverb))),
       position: Math.max(0, finite(data.position)),
       createdAt: finite(data.createdAt, now()),
       lastOpenedAt: finite(data.lastOpenedAt, now()),

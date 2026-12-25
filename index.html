@@ -532,6 +532,7 @@ SOFTWARE.
           <button class="btn btn--icon" id="btnLoop" type="button" title="Repetir" aria-label="Ativar repetição" aria-pressed="false" disabled>
             <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-loop"/></svg>
           </button>
+          <button class="btn btn--icon btn--region mono" id="btnRegion" type="button" title="Marcar o início do trecho (A)" aria-label="Marcar o início do trecho" data-region="off" disabled><span>A</span><span>B</span></button>
           <svg class="tape" id="tape" viewBox="0 0 46 20" width="46" height="20" aria-hidden="true" focusable="false">
             <rect class="tape__body" x="0.5" y="0.5" width="45" height="19" rx="2.5"/>
             <circle class="tape__pack" id="tapePackL" cx="12" cy="10" r="8"/>
@@ -548,7 +549,7 @@ SOFTWARE.
         </div>
 
         <div class="transport__group transport__group--end">
-          <span class="kv"><span class="kv__k">Volume</span><span class="kv__v mono" id="volTag">100</span></span>
+          <button class="kv kv--mute" id="btnMute" type="button" title="Silenciar (M)" aria-label="Silenciar" aria-pressed="false"><span class="kv__k">Volume</span><span class="kv__v mono" id="volTag">100</span></button>
           <input class="slider slider--sm" id="vol" type="range" min="0" max="100" value="100" step="1" aria-label="Volume" />
         </div>
       </div>
@@ -564,7 +565,7 @@ SOFTWARE.
         <div class="rate">
           <div class="rate__read">
             <span class="rate__field">
-              <input class="rate__input mono" id="rateInput" type="text" inputmode="decimal" value="100.0" aria-label="Velocidade em porcentagem" aria-describedby="rateHelp rateError" spellcheck="false" />
+              <input class="rate__input mono" id="rateInput" type="text" inputmode="decimal" value="100.0" aria-label="Velocidade em porcentagem" aria-describedby="rateError" spellcheck="false" />
               <span class="rate__ghost mono" id="rateGhost" aria-hidden="true" hidden></span>
             </span>
             <span class="rate__unit">%</span>
@@ -579,7 +580,7 @@ SOFTWARE.
               <span class="rate__rail" aria-hidden="true"></span>
               <span class="rate__fill" id="rateFill" aria-hidden="true"></span>
               <span class="rate__origin" id="rateOrigin" aria-hidden="true"></span>
-              <input class="slider" id="rateSlider" type="range" min="0" max="100" step="any" value="50" aria-label="Velocidade" aria-describedby="rateHelp" />
+              <input class="slider" id="rateSlider" type="range" min="0" max="100" step="any" value="50" aria-label="Velocidade" />
             </div>
             <div class="ticks mono" aria-hidden="true">
               <span>25</span><span>50</span><span>100</span><span>200</span><span>400</span>
@@ -588,8 +589,21 @@ SOFTWARE.
           <div class="presets" role="group" aria-label="Presets de velocidade">
             <button class="btn btn--preset mono is-on" data-rate="100" type="button">100</button>
           </div>
+          <dl class="result" id="result">
+            <div><dt>Original</dt><dd class="mono" id="rOriginal">0:00.00</dd></div>
+            <div><dt>Na saída</dt><dd class="mono result__output" id="rDur">0:00.00</dd></div>
+            <div><dt>Tom</dt><dd class="mono" id="rPitch">0.00 st</dd></div>
+          </dl>
+          <div class="rate__compare">
+            <span class="mono" id="rDelta">Mesma duração</span>
+            <button class="btn btn--outline" id="btnCompare" type="button" title="Segure para ouvir sem os ajustes (O)" disabled>Ouvir original</button>
+          </div>
+          <div class="reverb">
+            <label class="lbl" for="reverb">Reverb</label>
+            <input class="slider" id="reverb" type="range" min="0" max="100" step="5" value="0" />
+            <span class="kv__v mono" id="reverbTag">0%</span>
+          </div>
         </div>
-        <p class="panel__help" id="rateHelp" hidden></p>
         <p class="field-error" id="rateError" role="alert" hidden></p>
       </section>
 
@@ -605,18 +619,6 @@ SOFTWARE.
           <div class="row panel-source__filename"><dt class="sr-only">Arquivo</dt><dd><span id="sName">—</span><span class="panel-source__format mono" id="sFormat"></span></dd></div>
           <div class="row"><dt>Amostragem</dt><dd class="mono" id="sRate">—</dd></div>
           <div class="row"><dt>Canais</dt><dd class="mono" id="sCh">—</dd></div>
-        </dl>
-      </section>
-
-      <div class="hr" aria-hidden="true"></div>
-      <section class="panel panel--result">
-        <h2 class="panel__title">Resultado</h2>
-        <dl class="result__durations">
-          <div class="result__duration"><dt>Original</dt><dd class="mono" id="rOriginal">0:00.00</dd></div>
-          <div class="result__duration result__duration--output"><dt>Na saída</dt><dd class="mono"><span id="rDur">0:00.00</span><span class="result__change" id="rDelta">Mesma duração</span></dd></div>
-        </dl>
-        <dl class="rows">
-          <div class="row"><dt>Tom</dt><dd class="mono" id="rPitch">0.00 st</dd></div>
         </dl>
       </section>
 
@@ -643,7 +645,7 @@ SOFTWARE.
     <span class="sbar__item mono"><kbd>Espaço</kbd> reproduzir</span>
     <span class="sbar__item sbar__item--editor mono"><kbd>←</kbd><kbd>→</kbd> buscar</span>
     <span class="sbar__item sbar__item--editor mono"><kbd>[</kbd><kbd>]</kbd> velocidade</span>
-    <span class="sbar__item sbar__item--editor mono"><kbd>0</kbd> restaurar</span>
+    <span class="sbar__item sbar__item--editor mono"><kbd>?</kbd> atalhos</span>
   </footer>
 
   <!-- ─── CONFIGURAÇÕES ──────────────────────────────────── -->
@@ -679,6 +681,7 @@ SOFTWARE.
     <div class="focus__stage">
       <canvas class="focus__scope" id="scopeFocus"></canvas>
     </div>
+    <p class="focus__title" id="fTitle"></p>
     <div class="focus__bar">
       <span class="ui-slot" id="fPlaySlot"></span>
       <span class="mono focus__t" id="fCur">0:00.00</span>
@@ -694,7 +697,7 @@ SOFTWARE.
     </button>
   </div>
 
-  <div class="drop" id="drop" hidden><span class="drop__box">Soltar para carregar</span></div>
+  <div class="drop" id="drop" hidden><strong class="drop__label" id="dropLabel">Solte para carregar</strong></div>
 </div>
 
 <!-- ─── IMPORTAR ─────────────────────────────────────────── -->

@@ -90,6 +90,7 @@ window.Settings = (() => {
           opts: [['0.1', '0,1'], ['0.5', '0,5'], ['1', '1'], ['5', '5']] },
         { k: 'rate.smoothing', t: 'range', label: 'Suavização da mudança', d: 1200, min: 0, max: 1200, step: 40,
           fmt: (v) => +v === 0 ? 'Desligada' : `${v} ms`, bounds: true },
+        { k: 'rate.tapeStop', t: 'bool', label: 'Parada de fita', d: true },
         { k: 'rate.min', t: 'range', label: 'Mínimo', d: 25, min: 5, max: 100, step: 5, fmt: (v) => `${v}%` },
         { k: 'rate.max', t: 'range', label: 'Máximo', d: 400, min: 150, max: 800, step: 25, fmt: (v) => `${v}%` },
         { k: 'rate.presets', t: 'text', label: 'Presets', d: '75, 80, 85, 90, 100, 115, 125, 150', maxLength: 120, hint: 'valores em % separados por vírgula' },
@@ -163,8 +164,16 @@ window.Settings = (() => {
         [['⇧', ']'], 'velocidade ± 5 passos'],
         [['1 a 8'], 'presets, na ordem da tela'],
         [['0'], 'voltar a 100%'],
+        [['O'], 'segurar para ouvir o original'],
+        [['A', 'B'], 'marcar início / fim do trecho'],
+        [['⇧', 'arrastar'], 'selecionar trecho na onda'],
+        [['X'], 'remover o trecho'],
+        [['L'], 'ligar / desligar repetição'],
+        [['E'], 'exportar'],
+        [['M'], 'silenciar'],
         [['Ctrl', 'roda'], 'zoom na timeline'],
         [[','], 'abrir configurações'],
+        [['?'], 'ver esta lista'],
         [['Esc'], 'fechar configurações'],
       ],
     },
@@ -208,6 +217,7 @@ window.Settings = (() => {
     'rate.unit': 'Como a velocidade aparece e é digitada: porcentagem, multiplicador (1.25×) ou diferença em semitons.',
     'rate.step': 'Quanto a velocidade muda a cada clique em − e +, ou a cada tecla [ e ].',
     'rate.smoothing': 'Tempo que o áudio leva para chegar à nova velocidade enquanto toca. Em 0 ms, a mudança é imediata.',
+    'rate.tapeStop': 'Ao pausar, o som desacelera até parar, como numa fita. Desligado, a pausa é imediata.',
     'rate.min': 'Menor velocidade permitida. Presets abaixo desse valor deixam de aparecer.',
     'rate.max': 'Maior velocidade permitida. Presets acima desse valor deixam de aparecer.',
     'rate.presets': 'Até oito velocidades para escolher com um clique. Os valores ficam em porcentagem, qualquer que seja a unidade escolhida.',
@@ -245,7 +255,7 @@ window.Settings = (() => {
     'motion.rateTick': 'Anima o número da velocidade quando ele muda.',
     'motion.sweep': 'Mostra uma linha correndo no botão enquanto o app exporta, abre ou salva uma música na Biblioteca.',
     'load.autoplay': 'Começa a tocar assim que um novo áudio termina de carregar.',
-    'load.resetRate': 'Cada novo áudio começa em 100%, sem herdar a velocidade anterior.',
+    'load.resetRate': 'Cada novo áudio começa em 100% e sem reverb, em vez de herdar os ajustes do anterior.',
     'load.keepZoom': 'Mantém o zoom da timeline ao trocar de áudio. O novo áudio sempre começa do início.',
   };
 
@@ -1854,6 +1864,11 @@ window.Settings = (() => {
   const isOpen = () => panel && !panel.hidden;
   // Durante a animação de saída o painel ainda está visível, e o comando reabre.
   const toggle = (options = {}) => (isOpen() && panel.classList.contains('is-open') ? close(options) : open(options));
+  /* Abre direto numa seção (usado pelo atalho “?”). */
+  function openSection(id) {
+    open();
+    showSection(id, { focus: true });
+  }
 
   function mount(opts = {}) {
     panel = document.getElementById('cfg');
@@ -2018,7 +2033,7 @@ window.Settings = (() => {
   }
 
   return {
-    mount, open, close, toggle, isOpen,
+    mount, open, openSection, close, toggle, isOpen,
     get, set, all: () => Object.assign({}, values),
     on, reset, apply, exportPreset, feedback: panelFeedback,
     GROUPS,

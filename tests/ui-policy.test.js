@@ -12,7 +12,7 @@ test('pointer actions release focus without changing keyboard activation', () =>
   const app = read('app.js');
   assert.match(app, /if \(e\.detail === 0[^\n]+return;/);
   assert.match(app, /'\[role="option"\]'/);
-  assert.match(app, /active\.matches\(actionSelector\)/);
+  assert.match(app, /active !== hit\) return;/);
   assert.match(app, /active\.blur\(\)/);
   assert.doesNotMatch(app, /getAttribute\('role'\) === 'option'/);
 });

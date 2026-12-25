@@ -68,16 +68,18 @@
     rateUp: $('rateUp'), rateDown: $('rateDown'),
     presets: Array.from(document.querySelectorAll('.btn--preset')),
     rPitch: $('rPitch'), rDur: $('rDur'), rDelta: $('rDelta'),
-    rOriginal: $('rOriginal'), rateHelp: $('rateHelp'), rateError: $('rateError'),
+    rOriginal: $('rOriginal'), rateError: $('rateError'),
     sName: $('sName'), sFormat: $('sFormat'), sRate: $('sRate'), sCh: $('sCh'),
     sourcePanel: $('sourcePanel'), sourceArtwork: $('sourceArtwork'), sourceArtworkImage: $('sourceArtworkImage'),
     mascot: document.querySelector('.hdr__mascot'), exportIcon: $('exportIcon'), emptyGhost: $('emptyGhost'),
     tape: $('tape'), tapeReelL: $('tapeReelL'), tapeReelR: $('tapeReelR'), tapePackL: $('tapePackL'), tapePackR: $('tapePackR'),
-    sourceArtworkWashImage: $('sourceArtworkWashImage'), waveWashImage: $('waveWashImage'), waveHost: $('waveHost'), sourceArtworkWashBloom: $('sourceArtworkWashBloom'),
+    sourceArtworkWashImage: $('sourceArtworkWashImage'), waveWashImage: $('waveWashImage'), sourceArtworkWashBloom: $('sourceArtworkWashBloom'),
     btnExport: $('btnExport'), exportLabel: $('exportLabel'),
     exportName: $('exportName'), exportFormat: $('exportFormat'), exportProcessing: $('exportProcessing'),
-    statusMsg: $('statusMsg'), statusDots: $('statusDots'), drop: $('drop'),
+    statusMsg: $('statusMsg'), statusDots: $('statusDots'), drop: $('drop'), dropLabel: $('dropLabel'), fTitle: $('fTitle'),
     rateUnit: document.querySelector('.rate__unit'),
+    btnRegion: $('btnRegion'), btnMute: $('btnMute'), btnCompare: $('btnCompare'),
+    reverb: $('reverb'), reverbTag: $('reverbTag'),
     rateEffect: $('rateEffect'), rateFill: $('rateFill'), rateOrigin: $('rateOrigin'),
     presetHost: document.querySelector('.presets'),
     ticks: document.querySelector('.ticks'),
@@ -128,6 +130,9 @@
     rate: 100,
     reverb: 0,          // 0 a 100
     region: null,       // trecho A-B em segundos de fonte: { start, end }
+    regionStart: null,  // só o A marcado, esperando o B
+    comparing: false,   // ouvindo o original enquanto o botão está preso
+    loop: false,
     zoom: 1,
     view: 0,            // início da janela visível, em segundos de fonte
     loaded: false,
@@ -228,6 +233,9 @@
     if (locked) return;
     const progress = duration > 0 ? clamp(current / duration, 0, 1) : 0;
     input.value = String(Math.round(progress * 1000));
+    const speed = state.rate / 100;
+    const spoken = `${fmtTime(Math.floor(current / speed)).slice(0, -3)} de ${fmtTime(Math.floor(duration / speed)).slice(0, -3)}`;
+    if (input.getAttribute('aria-valuetext') !== spoken) input.setAttribute('aria-valuetext', spoken);
     if (input === el.fScrub) setScrubFill(input); // só a linha do modo foco usa --p
   }
 
@@ -242,7 +250,6 @@
     const progress = duration > 0 ? clamp(current / duration, 0, 1) : 0;
     syncScrubPosition(el.libraryScrub, current, duration);
     el.libraryScrub.style.setProperty('--seek-progress', `${(progress * 100).toFixed(3)}%`);
-    el.libraryScrub.setAttribute('aria-valuetext', `${fmtTime(current)} de ${fmtTime(duration)}`);
     const rate = state.rate / 100;
     el.libraryCurrent.textContent = fmtTime(current / rate);
     el.libraryTotal.textContent = fmtTime(duration / rate);
@@ -257,7 +264,7 @@
     el.libraryLoop.disabled = !state.loaded;
     el.libraryScrub.disabled = !state.loaded;
 
-    const looping = state.audio.loop;
+    const looping = state.loop;
     el.libraryLoop.setAttribute('aria-pressed', String(looping));
     el.libraryLoop.setAttribute('aria-label', looping ? 'Desativar repetição' : 'Ativar repetição');
     if (visible) updateLibraryTransportPosition();
@@ -291,6 +298,7 @@
       sampleRate: state.meta.sampleRate,
       channels: state.meta.channels,
       rate: state.rate,
+      reverb: state.reverb,
       position: state.audio.currentTime || 0,
     };
   }
@@ -548,6 +556,8 @@
     repaintScope();
   }
 
+  /* ── reverb ─────────────────────────────────────────── */
+  const effects = { src: null, dry: null, wet: null, room: null, connected: false };
   function roomNode(ac) {
     const room = ac.createConvolver();
     const buffer = ac.createBuffer(2, Math.round(ac.sampleRate * Core.REVERB_SECONDS), ac.sampleRate);
@@ -555,6 +565,36 @@
     room.buffer = buffer;
     return room;
   }
+  /* Em zero, o reverb sai do caminho e não gasta processamento. */
+  function applyReverb() {
+    if (!effects.src) return;
+    const amount = state.comparing ? 0 : state.reverb;
+    const { dry, wet } = Core.reverbMix(amount);
+    const now = scope.ac.currentTime;
+    effects.dry.gain.setTargetAtTime(dry, now, 0.04);
+    effects.wet.gain.setTargetAtTime(wet, now, 0.04);
+    if (amount > 0 && !effects.connected) {
+      if (!effects.room) {
+        effects.room = roomNode(scope.ac);
+        effects.room.connect(effects.wet);
+      }
+      effects.src.connect(effects.room);
+      effects.connected = true;
+    } else if (state.reverb === 0 && effects.connected) {
+      effects.src.disconnect(effects.room);
+      effects.connected = false;
+    }
+  }
+  function setReverb(value) {
+    state.reverb = Core.clamp(Math.round(value) || 0, 0, 100);
+    el.reverb.value = String(state.reverb);
+    el.reverbTag.textContent = `${state.reverb}%`;
+    el.reverb.setAttribute('aria-valuetext', state.reverb ? `${state.reverb}%` : 'Desligado');
+    applyReverb();
+    syncCompare();
+    renderExportSummary();
+  }
+  el.reverb.addEventListener('input', () => setReverb(+el.reverb.value));
 
   function ensureGraph() {
     if (scope.an) return true;
@@ -569,9 +609,13 @@
       an.fftSize = 2048;
       leftAn.fftSize = 2048;
       rightAn.fftSize = 2048;
-      src.connect(an);
+      // O som direto e o reverb se somam em mix; a análise e a saída vêm dele.
+      const dry = ac.createGain(), wet = ac.createGain(), mix = ac.createGain();
+      src.connect(dry).connect(mix);
+      wet.connect(mix);
+      mix.connect(an);
       an.connect(ac.destination);
-      src.connect(splitter);
+      mix.connect(splitter);
       splitter.connect(leftAn, 0);
       splitter.connect(rightAn, 1);
       scope.ac = ac; scope.an = an;
@@ -579,6 +623,8 @@
       scope.splitter = splitter; scope.leftAn = leftAn; scope.rightAn = rightAn;
       scope.leftBuf = new Float32Array(leftAn.fftSize);
       scope.rightBuf = new Float32Array(rightAn.fftSize);
+      Object.assign(effects, { src, dry, wet });
+      applyReverb();
       return true;
     } catch (e) { return false; }
   }
@@ -665,7 +711,7 @@
         vectorTrail: o.vectorTrail, vectorSize: o.vectorSize,
         vectorDensity: o.vectorDensity,
         theme: el.root.dataset.theme,
-        title: state.meta.name || '',
+        title: state.meta.title || '',
       }, POP_ORIGIN);
     } catch (e) { /* janela fechando */ }
   }
@@ -682,6 +728,7 @@
     const chans = [];
     for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
     const min = new Float32Array(n), max = new Float32Array(n);
+    let top = 0;
     for (let i = 0; i < n; i++) {
       const s0 = Math.floor(i * step), s1 = Math.min(buf.length, Math.floor((i + 1) * step));
       let lo = 1, hi = -1;
@@ -694,8 +741,41 @@
       }
       if (s1 <= s0) { lo = 0; hi = 0; }
       min[i] = lo; max[i] = hi;
+      top = Math.max(top, -lo, hi);
     }
-    return { min, max, n };
+    /* Música gravada baixo vira uma linha fina no meio. O desenho sobe até 4x
+       para dar para se localizar; o áudio e o WAV não mudam. */
+    const gain = top > 0.001 ? clamp(0.95 / top, 1, 4) : 1;
+    return { min, max, n, step, gain };
+  }
+
+  /* Com muito zoom, os picos calculados para a música inteira são mais largos
+     que as barras. Aí cada barra lê o áudio direto, e o resultado fica guardado
+     até a janela visível mudar. */
+  const zoomPeaks = { key: '', bars: null };
+  function visiblePeaks(pitch) {
+    const buf = state.buffer;
+    const perBar = (viewDur() / W) * pitch * buf.sampleRate;
+    const key = [state.url, state.view, state.zoom, W].join('|');
+    if (zoomPeaks.key === key) return zoomPeaks.bars;
+    const count = Math.ceil(W / pitch);
+    const bars = new Float32Array(count);
+    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+    const first = state.view * buf.sampleRate;
+    for (let i = 0; i < count; i++) {
+      const s0 = Math.floor(first + i * perBar);
+      const s1 = Math.min(buf.length, Math.max(s0 + 1, Math.floor(first + (i + 1) * perBar)));
+      let peak = 0;
+      for (let s = s0; s < s1; s++) {
+        let v = 0;
+        for (let c = 0; c < chans.length; c++) v += chans[c][s];
+        v = Math.abs(v / chans.length);
+        if (v > peak) peak = v;
+      }
+      bars[i] = peak;
+    }
+    zoomPeaks.key = key; zoomPeaks.bars = bars;
+    return bars;
   }
 
   /* ── view helpers ───────────────────────────────────── */
@@ -777,11 +857,17 @@
       ctxW.fillRect(x, 0, 1, H);
     }
 
+    if (state.region) {
+      const x0 = srcToX(state.region.start), x1 = srcToX(state.region.end);
+      ctxW.fillStyle = css('--grid');
+      ctxW.fillRect(x0, 0, x1 - x0, H);
+    }
+
     // eixo central
     ctxW.fillStyle = css('--wave-axis');
     ctxW.fillRect(0, mid - 0.5, W, 1);
 
-    const { min, max, n } = state.peaks;
+    const { min, max, n, gain } = state.peaks;
     const d = state.meta.duration;
     const playedX = srcToX(state.audio.currentTime || 0);
     const cWave = css('--wave'), cPlayed = css('--wave-played');
@@ -794,23 +880,50 @@
     const revealing = waveReveal < 1;
     const front = waveReveal * (W + WAVE_FEATHER);
     const limit = revealing ? Math.min(W, front) : W;
+    const fine = n / state.zoom < W / PITCH && state.peaks.step > 1 ? visiblePeaks(PITCH) : null;
     for (let x = 0; x < limit; x += PITCH) {
       const t0 = xToSrc(x), t1 = xToSrc(x + PITCH);
       let i0 = Math.floor((t0 / d) * n), i1 = Math.ceil((t1 / d) * n);
       i0 = clamp(i0, 0, n - 1); i1 = clamp(i1, i0 + 1, n);
-      let peak = 0;
-      for (let i = i0; i < i1; i++) peak = Math.max(peak, -min[i], max[i]);
-      let half = Math.max(0.5, Math.min(1, peak) * amp);
+      let peak = fine ? fine[x / PITCH] : 0;
+      if (!fine) for (let i = i0; i < i1; i++) peak = Math.max(peak, -min[i], max[i]);
+      let half = Math.max(0.5, Math.min(1, peak * gain) * amp);
       if (revealing) {
         const k = clamp((front - x) / WAVE_FEATHER, 0, 1);
         const grow = 1 - (1 - k) ** 3;
         half = Math.max(0.5, half * grow);
         ctxW.globalAlpha = k;
+      } else if (state.region) {
+        // Fora do trecho a onda continua visível, mas recua.
+        ctxW.globalAlpha = t1 > state.region.start && t0 < state.region.end ? 1 : 0.32;
       }
       ctxW.fillStyle = x + BAR / 2 < playedX ? cPlayed : cWave;
       ctxW.fillRect(x, mid - half, BAR, half * 2);
     }
     ctxW.globalAlpha = 1;
+    drawRegionEdges();
+  }
+
+  /* Bordas do trecho, com a letra de cada ponto. */
+  function drawRegionEdges() {
+    const edges = state.region
+      ? [['A', state.region.start], ['B', state.region.end]]
+      : state.regionStart == null ? [] : [['A', state.regionStart]];
+    if (!edges.length) return;
+    ctxW.font = `600 11px ${css('--font-mono') || 'monospace'}`;
+    ctxW.textBaseline = 'middle';
+    for (const [label, t] of edges) {
+      const x = Math.round(srcToX(t));
+      if (x < -16 || x > W + 16) continue;
+      const left = label === 'A' ? x : x - 16;
+      ctxW.fillStyle = css('--text');
+      ctxW.fillRect(label === 'A' ? x : x - 1, 0, 1, H);
+      ctxW.fillRect(left, H - 16, 16, 16);
+      ctxW.fillStyle = css('--text-inv');
+      ctxW.textAlign = 'center';
+      ctxW.fillText(label, left + 8, H - 7.5);
+    }
+    ctxW.textAlign = 'start';
   }
 
   /* Revelação da forma de onda ao carregar: mesma mola das transições, um
@@ -841,18 +954,17 @@
   }
 
   /* ── leituras numéricas ─────────────────────────────── */
+  const PAGE_TITLE = document.title;
   function renderReadouts() {
     const r = state.rate / 100;
     const src = state.meta.duration || 0;
     const out = src / r;
     const st = 12 * Math.log2(r);
     el.rateTag.textContent = `${rateText(state.rate)}${cfg('rate.unit') === 'pct' ? '%' : ` ${rateSuffix()}`}`;
-    const pitch = `${st >= 0 ? '+' : '−'}${Math.abs(st).toFixed(2)} st`;
-    el.rPitch.textContent = Math.abs(st) < 0.005 ? '0.00 st' : `${pitch}, ${st < 0 ? 'mais grave' : 'mais agudo'}`;
+    el.rPitch.textContent = Math.abs(st) < 0.005 ? '0.00 st' : `${st > 0 ? '+' : '−'}${Math.abs(st).toFixed(2)} st`;
     el.rOriginal.textContent = fmtTime(src);
     el.rDur.textContent = fmtTime(out);
     const delta = out - src;
-    // A diferença fica embaixo da duração de saída, no mesmo formato de tempo.
     el.rDelta.textContent = Math.abs(delta) < 0.005
       ? 'Mesma duração'
       : `${delta > 0 ? '+' : '−'}${fmtTime(Math.abs(delta))} ${delta > 0 ? 'mais longo' : 'mais curto'}`;
@@ -863,6 +975,8 @@
     el.zoomTag.textContent = `${state.zoom.toFixed(1)}×`;
     /* o Focus Mode lê os mesmos valores, em escala reduzida */
     el.fRate.textContent = el.rateTag.textContent;
+    el.fTitle.textContent = state.loaded ? state.meta.title : '';
+    document.title = state.loaded ? `${state.meta.title}, ${el.rateTag.textContent} | VARISPEED` : PAGE_TITLE;
     el.fTot.textContent = fmtTime(out);
     el.fCur.textContent = fmtTime((state.audio.currentTime || 0) / r);
     el.presets.forEach((b) => {
@@ -870,18 +984,17 @@
       b.classList.toggle('is-on', selected);
       b.setAttribute('aria-pressed', String(selected));
     });
-    el.rateHelp.textContent = !state.loaded
-      ? ''
-      : state.rate < 100 ? ''
-      : state.rate > 100 ? ''
-      : '100% é a velocidade e o tom do arquivo original.';
-    el.rateHelp.hidden = !el.rateHelp.textContent;
     renderExportSummary();
     syncLibraryTransport();
   }
 
   /* contador de quadros — exposto no diagnóstico do painel */
   const perf = { fps: 0, frames: 0, mark: 0 };
+  /* Quem rola a forma de onda com zoom quer olhar aquele ponto: a tela só volta
+     a seguir a música alguns segundos depois, ou ao buscar uma posição. */
+  const FREE_VIEW_MS = 4000;
+  let freeViewUntil = 0;
+  let restKey = '', paintedBar = -1;
 
   function tick(ts) {
     ts = ts || performance.now();
@@ -897,20 +1010,29 @@
       scope.last = ts;
       pumpScope(ts);
     }
-    if (state.loaded) {
+    const cur = state.audio.currentTime || 0;
+    /* Parado e sem nada novo na tela, não há o que escrever a cada quadro. */
+    const key = [cur, state.rate, state.view, state.zoom, W, state.url, state.focus, libraryViewOpen,
+      state.scrubbing, state.fScrubbing, libraryTransportScrubbing].join('|');
+    const resting = !state.playing && !tapeStop.frame && key === restKey;
+    restKey = key;
+    if (state.loaded && !resting) {
       const r = state.rate / 100;
-      const cur = state.audio.currentTime || 0;
+      loopRegion();
       el.posTime.textContent = fmtTime(cur / r);
       el.tCur.textContent = fmtTime(cur / r);
       syncScrubPosition(el.scrub, cur, state.meta.duration, state.scrubbing);
       if (libraryViewOpen) updateLibraryTransportPosition(cur);
-      if (state.playing && state.zoom > 1) {
+      if (state.playing && state.zoom > 1 && waveGesture.id == null && ts > freeViewUntil) {
         const x = srcToX(cur);
-        if (x > W * 0.82 || x < W * 0.12) { centerOn(cur); draw(); }
+        const before = state.view;
+        if (x > W * 0.82 || x < W * 0.12) { centerOn(cur); if (state.view !== before) draw(); }
       }
       movePlayhead();
       spinTape(ts, cur);
-      if (state.playing) drawWave();
+      // As barras têm 3 px: só redesenha quando a parte tocada chega na próxima.
+      const bar = Math.floor(srcToX(cur) / 3);
+      if (bar !== paintedBar) { paintedBar = bar; drawWave(); }
       if (state.focus) syncFocus(cur, r);
     }
     requestAnimationFrame(tick);
@@ -933,7 +1055,7 @@
     el.tapePackR.setAttribute('r', rR.toFixed(2));
     const dt = TAPE.last ? Math.min(0.1, (ts - TAPE.last) / 1000) : 0;
     TAPE.last = ts;
-    if (!state.playing || window.Motion.reduced()) return;
+    if ((!state.playing && !tapeStop.frame) || window.Motion.reduced()) return;
     // 0,6 volta por segundo num carretel de raio 6 a 100%.
     const speed = 360 * 0.6 * 6 * (state.audio.playbackRate || state.rate / 100);
     TAPE.angleL = (TAPE.angleL + (speed / rL) * dt) % 360;
@@ -954,7 +1076,8 @@
     try { state.audio.playbackRate = rate; } catch (e) { /* noop */ }
   }
 
-  function settlePlaybackRate(target = state.rate / 100) {
+  function settlePlaybackRate(target = (state.comparing ? 100 : state.rate) / 100) {
+    if (tapeStop.frame) endTapeStop(target);
     if (rateSmoothFrame) cancelAnimationFrame(rateSmoothFrame);
     rateSmoothFrame = 0;
     rateSmoothTarget = target;
@@ -1005,6 +1128,7 @@
     // Três casas: com uma só, +1 semitom (105,946%) virava 105,9% e mostrava +0.99.
     const val = clamp(Math.round(v * 1000) / 1000, rateMin(), rateMax());
     const prev = state.rate;
+    if (state.comparing) compare(false);
     state.rate = val;
     if (cfg('load.rememberRate')) writeLastRate(val);
     state.audio.preservesPitch = false;
@@ -1023,6 +1147,7 @@
     if (opts.step && val !== prev && cfg('motion.rateTick')) {
       tickRateValue(rateText(prev), rateText(val), val - prev);
     }
+    syncCompare();
     renderReadouts();
     draw();
   }
@@ -1183,60 +1308,233 @@
   }
 
   /* ── volume ─────────────────────────────────────────── */
-  el.vol.addEventListener('input', () => {
+  const VOLUME_KEY = 'tempo.volume';
+  function syncVolume() {
     state.audio.volume = +el.vol.value / 100;
-    el.volTag.textContent = el.vol.value;
+    el.volTag.textContent = state.audio.muted ? 'Mudo' : el.vol.value;
+    el.btnMute.setAttribute('aria-pressed', String(state.audio.muted));
+    el.btnMute.title = state.audio.muted ? 'Voltar o som (M)' : 'Silenciar (M)';
+  }
+  el.vol.addEventListener('input', () => {
+    state.audio.muted = false;
+    syncVolume();
+    try { localStorage.setItem(VOLUME_KEY, el.vol.value); } catch (_) { /* sem persistência */ }
   });
+  const toggleMute = () => {
+    state.audio.muted = !state.audio.muted;
+    syncVolume();
+    flash(state.audio.muted ? 'Som desligado' : 'Som ligado');
+  };
+  el.btnMute.addEventListener('click', toggleMute);
+  try {
+    const saved = parseInt(localStorage.getItem(VOLUME_KEY), 10);
+    if (saved >= 0 && saved <= 100) el.vol.value = String(saved);
+  } catch (_) { /* sem persistência */ }
+  syncVolume();
 
   /* ── transporte ─────────────────────────────────────── */
   function play() {
     if (!state.loaded) return;
     ensureGraph();
     if (scope.ac && scope.ac.state === 'suspended') scope.ac.resume();
-    state.audio.play().then(() => {
-      state.playing = true;
+    if (tapeStop.frame) settlePlaybackRate();
+    // O estado muda já no comando: um segundo toque logo em seguida pausa.
+    state.playing = true;
+    syncPlayback();
+    dot('live');
+    flash('Reproduzindo');
+    state.audio.play().catch((err) => {
+      if (err && err.name === 'AbortError') return; // pausado antes de começar
+      state.playing = false;
       syncPlayback();
-      dot('live');
-      flash('Reproduzindo');
-    }).catch(() => status('Falha na reprodução'));
+      dot('ready');
+      status('Falha na reprodução');
+    });
   }
-  function pause() {
+  /* Tecla de mídia, fone ou o próprio navegador podem tocar e pausar por fora. */
+  state.audio.addEventListener('pause', () => {
+    if (state.playing && state.audio.paused && !state.audio.ended) pause({ hard: true });
+  });
+  state.audio.addEventListener('play', () => {
+    if (!state.playing && !state.audio.paused && !tapeStop.frame) play();
+  });
+  /* ── parada de fita ───────────────────────────────────
+     Ao pausar, a velocidade cai até quase zero e só então o áudio para. A
+     interface já mostra a pausa; tocar de novo no meio retoma na hora. */
+  const TAPE_STOP_MS = 420;
+  const tapeStop = { frame: 0, from: 1, at: 0 };
+  function stepTapeStop(ts) {
+    const left = 1 - Math.max(0, ts - tapeStop.at) / TAPE_STOP_MS;
+    const rate = left > 0 ? tapeStop.from * left ** 1.6 : 0;
+    // Abaixo de 0,0625 os navegadores silenciam ou recusam a velocidade.
+    if (rate <= 0.07) { endTapeStop(state.rate / 100); return; }
+    writePlaybackRate(rate);
+    tapeStop.frame = requestAnimationFrame(stepTapeStop);
+  }
+  function endTapeStop(target) {
+    cancelAnimationFrame(tapeStop.frame);
+    tapeStop.frame = 0;
     state.audio.pause();
+    writePlaybackRate(target);
+    drawWave();
+  }
+  // Com a aba escondida os quadros param, e a queda ficaria no meio do caminho.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && tapeStop.frame) endTapeStop(state.rate / 100);
+  });
+  function pause({ hard = false } = {}) {
+    const glide = !hard && state.playing && !document.hidden && !state.audio.ended && cfg('rate.tapeStop');
+    compareStarted = false;
+    compare(false);
     state.playing = false;
-    settlePlaybackRate();
+    if (glide) {
+      if (rateSmoothFrame) cancelAnimationFrame(rateSmoothFrame);
+      rateSmoothFrame = 0;
+      Object.assign(tapeStop, { from: state.audio.playbackRate, at: performance.now() });
+      tapeStop.frame = requestAnimationFrame(stepTapeStop);
+    } else {
+      state.audio.pause();
+      settlePlaybackRate();
+    }
     syncPlayback();
     dot('ready');
     flash('Pausado');
     drawWave();
     repaintScope();
   }
+  /* Botão de comparação: enquanto está preso, toca a 100% e sem reverb. */
+  function syncCompare() {
+    el.btnCompare.disabled = !state.loaded || (state.rate === 100 && state.reverb === 0);
+    el.btnCompare.setAttribute('aria-pressed', String(state.comparing));
+  }
+  // Estava pausado quando a comparação começou: ao soltar, volta a pausar.
+  let compareStarted = false, compareAt = 0;
+  function compare(on) {
+    if (on === state.comparing || (on && el.btnCompare.disabled)) return;
+    state.comparing = on;
+    smoothPlaybackRate(on ? 1 : state.rate / 100);
+    applyReverb();
+    syncCompare();
+    if (on) {
+      compareStarted = !state.playing;
+      if (compareStarted) play();
+      compareAt = performance.now();
+      flash('Ouvindo o original');
+      return;
+    }
+    const tapped = performance.now() - compareAt < 300;
+    if (compareStarted) pause();
+    if (tapped) flash('Segure para continuar ouvindo o original');
+    else if (state.playing) flash('Reproduzindo');
+  }
+  el.btnCompare.addEventListener('pointerdown', (e) => { if (e.button === 0) compare(true); });
+  el.btnCompare.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.btnCompare.addEventListener('keydown', (e) => {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    compare(true);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, () => compare(false));
+  window.addEventListener('keyup', (e) => { if ([' ', 'Enter', 'o', 'O'].includes(e.key)) compare(false); });
+
   const toggle = () => (state.playing ? pause() : play());
   [el.btnPlay, el.libraryPlay, el.fPlay].forEach((button) => button.addEventListener('click', toggle));
   const stop = () => {
-    pause();
+    pause({ hard: true });
     state.audio.currentTime = 0;
     state.view = 0;
     draw(); movePlayhead(); renderReadouts();
     flash('Parado');
   };
   [el.btnStop, el.libraryStop].forEach((button) => button.addEventListener('click', stop));
+  // Com um trecho marcado quem repete é ele; o loop do navegador voltaria ao zero.
+  const syncLoop = () => { state.audio.loop = state.loop && !state.region; };
   const toggleLoop = () => {
-    const on = state.audio.loop;
+    const on = state.loop;
     [el.btnLoop, el.libraryLoop].forEach((button) => {
       button.setAttribute('aria-pressed', String(!on));
       button.setAttribute('aria-label', !on ? 'Desativar repetição' : 'Ativar repetição');
     });
-    state.audio.loop = !on;
+    state.loop = !on;
+    syncLoop();
     flash(!on ? 'Repetição ativa' : 'Repetição inativa');
   };
   [el.btnLoop, el.libraryLoop].forEach((button) => button.addEventListener('click', toggleLoop));
-  state.audio.addEventListener('ended', () => { if (!state.audio.loop) pause(); });
+  state.audio.addEventListener('ended', () => {
+    if (state.region && regionArmed) {
+      state.audio.currentTime = state.region.start;
+      play();
+    } else pause({ hard: true });
+  });
+
+  /* ── trecho A-B ───────────────────────────────────────
+     Com A e B marcados, o trecho se repete e é o que a exportação grava. Quem
+     pula para depois do B ouve o resto da música: só volta ao A quem passa pelo
+     B tocando. */
+  let regionArmed = false;
+  function loopRegion() {
+    // No fim do arquivo quem volta ao A é o ended, que também retoma o som.
+    if (!state.region || state.audio.ended) return;
+    const cur = state.audio.currentTime;
+    if (cur < state.region.end) { regionArmed = true; return; }
+    if (state.playing && regionArmed && !state.scrubbing && !state.fScrubbing && waveGesture.id == null) {
+      state.audio.currentTime = state.region.start;
+    }
+    regionArmed = false;
+  }
+  // Com a janela coberta o requestAnimationFrame para; o áudio continua avisando.
+  state.audio.addEventListener('timeupdate', loopRegion);
+
+  function setRegion(next, start = null) {
+    state.region = next;
+    state.regionStart = next ? null : start;
+    regionArmed = false;
+    syncLoop();
+    const mode = next ? 'on' : start == null ? 'off' : 'start';
+    const label = { off: 'Marcar o início do trecho', start: 'Marcar o fim do trecho', on: 'Remover o trecho' }[mode];
+    el.btnRegion.dataset.region = mode;
+    el.btnRegion.title = `${label} (${{ off: 'A', start: 'B', on: 'X' }[mode]})`;
+    el.btnRegion.setAttribute('aria-label', label);
+    drawWave();
+    renderExportSummary();
+  }
   const outTimeText = (t) => fmtTime(t / rulerRate());
+  function announceRegion() {
+    if (state.region) flash(`Trecho de ${outTimeText(state.region.start)} a ${outTimeText(state.region.end)}`, { hold: 2600 });
+    else if (state.regionStart != null) flash(`Início do trecho em ${outTimeText(state.regionStart)}. Marque o fim`, { hold: 2600 });
+  }
+  function markRegionStart() {
+    if (!state.loaded) return;
+    const cur = state.audio.currentTime || 0;
+    const next = state.region && cur < state.region.end ? Core.region(cur, state.region.end, state.meta.duration) : null;
+    setRegion(next, cur);
+    announceRegion();
+  }
+  function markRegionEnd() {
+    if (!state.loaded) return;
+    const cur = state.audio.currentTime || 0;
+    const next = Core.region(state.region ? state.region.start : state.regionStart ?? 0, cur, state.meta.duration);
+    if (!next) { flash('O fim do trecho precisa ficar depois do início'); return; }
+    setRegion(next);
+    if (state.playing) state.audio.currentTime = next.start;
+    announceRegion();
+  }
+  function clearRegion() {
+    if (!state.region && state.regionStart == null) return;
+    setRegion(null);
+    flash('Trecho removido');
+  }
+  el.btnRegion.addEventListener('click', () => {
+    if (state.region) clearRegion();
+    else if (state.regionStart == null) markRegionStart();
+    else markRegionEnd();
+  });
 
   /* ── scrub ──────────────────────────────────────────── */
-  const seek = (t) => {
+  const seek = (t, { follow = true } = {}) => {
     state.audio.currentTime = clamp(t, 0, state.meta.duration);
-    if (state.zoom > 1) centerOn(state.audio.currentTime);
+    freeViewUntil = 0;
+    if (follow && state.zoom > 1) centerOn(state.audio.currentTime);
     draw(); movePlayhead(); renderReadouts();
   };
   function bindScrub(input, { onStart, onEnd, onInput }) {
@@ -1282,13 +1580,28 @@
     /* W pode ser fracionário em zoom/Windows scaling. Converter do espaço CSS
        observado pelo PointerEvent para o espaço lógico usado pelo canvas evita
        erro acumulado de seek perto do fim da waveform. */
-    seek(xToSrc(Core.pointerToLogical(e.clientX, rect.left, rect.width, W)));
+    // Sem recentralizar: mover a janela trocaria o tempo que está sob o cursor.
+    seek(xToSrc(Core.pointerToLogical(e.clientX, rect.left, rect.width, W)), { follow: false });
   }
 
   const waveGesture = {
     id: null, pointerType: '', startX: 0, startY: 0,
     lastX: 0, lastY: 0, dragging: false, target: null,
+    anchor: null, // ponto fixo do trecho enquanto a outra borda acompanha o mouse
   };
+  const EDGE_SLOP = 6;
+  const pointerTime = (e) => {
+    const rect = el.wave.getBoundingClientRect();
+    return clamp(xToSrc(Core.pointerToLogical(e.clientX, rect.left, rect.width || 1, W)), 0, state.meta.duration);
+  };
+  /* Mouse sobre uma borda do trecho: devolve a borda oposta, que fica parada. */
+  function regionAnchorAt(e) {
+    if (!state.region) return null;
+    const x = e.clientX - el.wave.getBoundingClientRect().left;
+    if (Math.abs(x - srcToX(state.region.end)) <= EDGE_SLOP) return state.region.start;
+    if (Math.abs(x - srcToX(state.region.start)) <= EDGE_SLOP) return state.region.end;
+    return null;
+  }
   const TOUCH_SLOP = 8;
 
   function waveGestureReset() {
@@ -1298,6 +1611,7 @@
     waveGesture.pointerType = '';
     waveGesture.dragging = false;
     waveGesture.target = null;
+    waveGesture.anchor = null;
     if (target && id != null && target.hasPointerCapture && target.hasPointerCapture(id)) {
       try { target.releasePointerCapture(id); } catch (_) {}
     }
@@ -1316,11 +1630,15 @@
 
     if (waveGesture.dragging) {
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
-      pointerSeek(e);
+      waveGesture.anchor = e.shiftKey ? pointerTime(e) : regionAnchorAt(e);
+      if (waveGesture.anchor == null) pointerSeek(e);
     }
   }
 
   function wavePointerMove(e) {
+    if (waveGesture.id == null && e.pointerType === 'mouse' && state.loaded) {
+      e.currentTarget.style.cursor = regionAnchorAt(e) == null ? '' : 'ew-resize';
+    }
     if (e.pointerId !== waveGesture.id) return;
     waveGesture.lastX = e.clientX;
     waveGesture.lastY = e.clientY;
@@ -1336,6 +1654,11 @@
     }
 
     if (e.cancelable) e.preventDefault();
+    if (waveGesture.anchor != null) {
+      const next = Core.region(waveGesture.anchor, pointerTime(e), state.meta.duration);
+      if (next) setRegion(next);
+      return;
+    }
     pointerSeek(e);
   }
 
@@ -1345,6 +1668,11 @@
     const dy = e.clientY - waveGesture.startY;
     const wasTap = !waveGesture.dragging && Math.hypot(dx, dy) <= TOUCH_SLOP;
     if (wasTap) pointerSeek(e);
+    if (waveGesture.anchor != null && state.region) {
+      const cur = state.audio.currentTime;
+      if (cur < state.region.start || cur >= state.region.end) seek(state.region.start);
+      announceRegion();
+    }
     waveGestureReset();
   }
 
@@ -1379,6 +1707,7 @@
       setZoom(state.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2));
     } else if (state.zoom > 1) {
       e.preventDefault();
+      freeViewUntil = performance.now() + FREE_VIEW_MS;
       state.view += (e.deltaX || e.deltaY) * (viewDur() / W);
       clampView(); draw(); movePlayhead();
     }
@@ -1397,7 +1726,9 @@
   const dragHasFiles = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes('Files');
   window.addEventListener('dragenter', (e) => {
     if (!dragHasFiles(e)) return;
-    e.preventDefault(); dragDepth++; el.drop.hidden = false;
+    e.preventDefault(); dragDepth++;
+    el.dropLabel.textContent = state.loaded ? 'Solte para trocar de música' : 'Solte para carregar';
+    el.drop.hidden = false;
   });
   window.addEventListener('dragover', (e) => { if (dragHasFiles(e)) e.preventDefault(); });
   window.addEventListener('dragleave', (e) => {
@@ -1468,6 +1799,16 @@
     el.sourceArtwork.hidden = true;
   });
 
+  /* Guarda a velocidade e a posição da música da Biblioteca que está aberta. */
+  function saveActiveState() {
+    if (!state.loaded) return;
+    window.MediaLibrary?.updateActive({
+      rate: state.rate,
+      reverb: state.reverb,
+      position: state.audio.currentTime || 0,
+    });
+  }
+
   /* Decodifica na taxa do arquivo. Sem ela, o navegador converteria tudo para a
      taxa da placa de som e “Igual à fonte” exportaria outra coisa. */
   async function decodeAudio(bytes) {
@@ -1513,6 +1854,7 @@
         sampleRate: state.meta.sampleRate,
         channels: state.meta.channels,
         rate: state.rate,
+        reverb: state.reverb,
         position: state.audio.currentTime || 0,
       };
       setLibraryDraft(entry, file);
@@ -1551,6 +1893,9 @@
 
       /* Trocar src interrompe a mídia anterior. Sincronizar o estado manual
          antes da troca evita botão Play/estado live presos na faixa antiga. */
+      saveActiveState();
+      compare(false);
+      settlePlaybackRate();
       state.audio.pause();
       state.playing = false;
       syncPlayback();
@@ -1579,24 +1924,28 @@
       clampView();
 
       setRate(cfg('load.resetRate') ? 100 : state.rate);
-      state.audio.volume = +el.vol.value / 100;
+      if (cfg('load.resetRate')) setReverb(0);
+      setRegion(null);
+      syncVolume();
+      syncMediaSession();
 
-      [el.btnPlay, el.btnStop, el.btnLoop, el.scrub, el.zoomIn, el.zoomOut, el.fScrub, el.fPlay]
+      [el.btnPlay, el.btnStop, el.btnLoop, el.btnRegion, el.scrub, el.zoomIn, el.zoomOut, el.fScrub, el.fPlay]
         .forEach((b) => { b.disabled = false; });
       el.btnExport.disabled = state.exporting;
       el.waveHost.classList.remove('is-empty');
       el.empty.hidden = true;
 
       // L2: troca de estado: digitação rápida, sem cursor nem desfoque
-      el.fileName.title = file.name;
-      window.Motion.typeOut(el.fileName, file.name, {
+      const shownName = uiOpts.title ? state.meta.title : file.name;
+      el.fileName.title = shownName;
+      window.Motion.typeOut(el.fileName, shownName, {
         speed: window.Motion.T.charState,
         jitter: window.Motion.T.charStateJitter,
         charDur: 130, dy: 1, blur: 0,
         onDone: () => window.Motion.marquee(el.fileName),
       });
       el.fileMeta.textContent = `${(buf.sampleRate / 1000).toFixed(1)} kHz, ${buf.numberOfChannels === 1 ? 'mono' : 'estéreo'}, ${fmtTime(buf.duration)}`;
-      el.sName.textContent = Core.sourceTitle(file.name);
+      el.sName.textContent = state.meta.title;
       el.sName.title = file.name;
       el.sFormat.textContent = [Core.sourceFormat(file.name), fmtBytes(file.size)].filter(Boolean).join(', ');
       el.sRate.textContent = Core.fmtSampleRate(buf.sampleRate);
@@ -1608,7 +1957,7 @@
       renderReadouts();
       el.scopeWrap.dataset.heard = 'false';
       dot('ready');
-      status(`Carregado: ${file.name}`);
+      status(`Carregado: ${shownName}`);
       pulse(el.mascot, 'is-cheer');
       if (cfg('load.autoplay')) play();
       return true;
@@ -1637,6 +1986,11 @@
         activeDecodeIntent = 0;
         syncStatusPriority();
         el.loading.hidden = true;
+        // Cancelada no meio: a tela volta ao que mostrava antes.
+        if (intent !== mediaIntent) {
+          el.empty.hidden = state.loaded;
+          dot(!state.loaded ? 'idle' : state.playing ? 'live' : 'ready');
+        }
       }
     }
   }
@@ -2055,6 +2409,7 @@
     }
   }
 
+  let focusByKeyboard = false;
   function focusOn() {
     if (state.focus) return;
     if (window.Settings.isOpen()) window.Settings.close({ restoreFocus: false });
@@ -2106,9 +2461,10 @@
     clearTimeout(focusTimer);
     clearTimeout(focusIdleTimer);
     delete el.focus.dataset.idle;
-    // O foco volta para a visualização do cabeçalho (o teclado continua de
-    // onde estava), mas sem o destaque de selecionada, mesmo saindo pelo Esc.
-    el.scopeWrap.focus({ preventScroll: true, focusVisible: false });
+    // Quem entrou pelo teclado volta para a visualização do cabeçalho. Quem
+    // clicou não: com o foco ali, o Espaço reabriria o modo em vez de pausar.
+    if (focusByKeyboard) el.scopeWrap.focus({ preventScroll: true, focusVisible: false });
+    else document.activeElement?.blur?.();
     resize();
     if (window.Motion.reduced()) {
       focusSpring?.stop();
@@ -2119,7 +2475,11 @@
     focusFly(0, focusGone);
   }
 
-  el.scopeWrap.addEventListener('click', () => (state.focus ? focusOff() : focusOn()));
+  el.scopeWrap.addEventListener('click', (e) => {
+    if (state.focus) { focusOff(); return; }
+    focusByKeyboard = e.detail === 0;
+    focusOn();
+  });
   el.fExit.addEventListener('click', focusOff);
   el.focus.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || !state.focus) return;
@@ -2184,10 +2544,7 @@
     if (pop.win && pop.win.closed) { pop.win = null; popState(false); }
   }, 1500);
   window.addEventListener('beforeunload', () => {
-    window.MediaLibrary?.updateActive({
-      rate: state.rate,
-      position: state.audio.currentTime || 0,
-    });
+    saveActiveState();
     if (pop.win && !pop.win.closed) {
       try { pop.win.postMessage({ type: 'tempo:bye' }, POP_ORIGIN); } catch (e) { /* noop */ }
     }
@@ -2708,10 +3065,12 @@
 
       const done = await ingest(mediaBlob, fileName || item.title, fileSize, intent, {
         thumbnail: item.thumbnail || '',
+        title: item.title,
       });
       if (done !== true) return false;
 
       setRate(Number.isFinite(item.rate) ? item.rate : state.rate);
+      setReverb(Number(item.reverb) || 0);
       const restorePosition = clamp(Number(item.position) || 0, 0, state.meta.duration);
       if (restorePosition > 0) requestAnimationFrame(() => seek(restorePosition));
 
@@ -2723,6 +3082,7 @@
         sampleRate: state.meta.sampleRate,
         channels: state.meta.channels,
         rate: state.rate,
+        reverb: state.reverb,
         position: restorePosition,
       }, mediaBlob);
       setLibraryDraft(storedItem || item, mediaBlob);
@@ -2896,9 +3256,12 @@
       '[role="tab"]',
       '[tabindex]:not([tabindex="-1"])',
     ].join(', ');
-    if (!e.target.closest(actionSelector)) return;
+    // Só solta o próprio botão clicado: se o clique abriu um modal, o foco já é dele.
+    const hit = e.target.closest(actionSelector);
     const active = document.activeElement;
-    if (!(active instanceof HTMLElement) || !active.matches(actionSelector)) return;
+    if (!(active instanceof HTMLElement) || !hit || active !== hit) return;
+    // Na lista de músicas o foco fica na linha, para as setas e o Enter seguirem dela.
+    if (active.closest('#libraryTracks')) return;
     if (active.matches('input, textarea, select, [contenteditable="true"], [role="slider"]')) return;
     active.blur();
   });
@@ -2906,30 +3269,72 @@
   document.addEventListener('keydown', (e) => {
     const target = e.target instanceof Element ? e.target : document.activeElement;
     if (e.key === 'Escape') {
-      if (importIsOpen()) { importMenuOpen(false, { restoreFocus: true }); return; }
-      if (window.Settings.isOpen()) { window.Settings.close(); return; }
-      if (state.focus) { focusOff(); return; }
-      if (!el.linkbar.hidden) { linkOpen(false); return; }
+      // Uma camada por vez: preventDefault avisa a Biblioteca que o Esc já foi usado.
+      if (importIsOpen()) { e.preventDefault(); importMenuOpen(false, { restoreFocus: true }); return; }
+      if (window.Settings.isOpen()) { e.preventDefault(); window.Settings.close(); return; }
+      if (state.focus) { e.preventDefault(); focusOff(); return; }
+      if (!el.linkbar.hidden) { e.preventDefault(); linkOpen(false); return; }
     }
     if (e.defaultPrevented) return;
     const interactive = target?.closest?.(
       'input, textarea, select, button, a[href], [contenteditable="true"], [role="button"], [role="slider"]'
     );
-    if (interactive) return;
+    // Ctrl+0, Alt+← e outros são do navegador. AltGr também liga ctrl e alt, mas
+    // é como alguns teclados digitam [ e ].
+    const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState('AltGraph');
+    // No slider do editor só as teclas que o movem são dele; O e Espaço seguem valendo.
+    const slider = target?.matches?.('input[type="range"]') && !target.closest('#cfg');
+    if (shortcut || (slider ? /^(Arrow|Page|Home|End)/.test(e.key) : interactive)) return;
+    // Exportar, trecho e presets mexem em algo que a Biblioteca não mostra.
+    if (libraryViewOpen && /^[eabx1-8]$/i.test(e.key)) return;
     const sk = (seconds = cfg('tl.seek')) => Math.max(0.1, seconds) * (state.rate / 100);
     switch (e.key) {
       case ' ': e.preventDefault(); if (!e.repeat && state.loaded) toggle(); break;
       case 'ArrowLeft': if (state.loaded) { e.preventDefault(); seek(state.audio.currentTime - sk(e.shiftKey ? 1 : undefined)); } break;
       case 'ArrowRight': if (state.loaded) { e.preventDefault(); seek(state.audio.currentTime + sk(e.shiftKey ? 1 : undefined)); } break;
-      case '[': setRate(state.rate - rateStep(e.shiftKey), { step: true }); break;
-      case ']': setRate(state.rate + rateStep(e.shiftKey), { step: true }); break;
+      case '[': case '{': setRate(state.rate - rateStep(e.shiftKey), { step: true }); break;
+      case ']': case '}': setRate(state.rate + rateStep(e.shiftKey), { step: true }); break;
       case '0': setRate(100, { step: true }); break;
+      case 'e': case 'E': if (!e.repeat && !el.btnExport.disabled) el.btnExport.click(); break;
+      case 'o': case 'O': if (!e.repeat) compare(true); break;
+      case 'a': case 'A': markRegionStart(); break;
+      case 'b': case 'B': markRegionEnd(); break;
+      case 'x': case 'X': clearRegion(); break;
+      case 'l': case 'L': if (state.loaded) toggleLoop(); break;
+      case 'm': case 'M': toggleMute(); break;
+      case '?': e.preventDefault(); if (state.focus) focusOff(); window.Settings.openSection('keys'); break;
       case ',': e.preventDefault(); if (state.focus) focusOff(); window.Settings.toggle(); break;
       default:
         // 1 a 8 escolhem o preset daquela posição.
         if (/^[1-8]$/.test(e.key)) el.presets[+e.key - 1]?.click();
     }
   });
+
+  /* ── teclas de mídia ──────────────────────────────────
+     Botões de tocar e pausar do teclado, do fone e da tela de bloqueio, com o
+     nome e a capa da música. */
+  function syncMediaSession() {
+    if (!navigator.mediaSession || !window.MediaMetadata) return;
+    const cover = state.meta.thumbnail;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: state.meta.title,
+        artist: 'VARISPEED',
+        artwork: cover ? [{ src: cover }] : [],
+      });
+    } catch (_) { /* capa com endereço que o navegador não aceita */ }
+  }
+  if (navigator.mediaSession) {
+    const handlers = {
+      play: () => play(),
+      pause: () => pause(),
+      stop: () => stop(),
+      previoustrack: () => { if (state.loaded) seek(state.region ? state.region.start : 0); },
+    };
+    for (const [action, run] of Object.entries(handlers)) {
+      try { navigator.mediaSession.setActionHandler(action, run); } catch (_) { /* ação sem suporte */ }
+    }
+  }
 
   /* ── aplicação das configurações ─────────────────────── */
   function applyAll() {
@@ -3033,6 +3438,7 @@
   window.MediaLibrary?.mount({
     captureState: () => ({
       rate: state.rate,
+      reverb: state.reverb,
       position: state.audio.currentTime || 0,
     }),
     onViewChange: (open) => {
