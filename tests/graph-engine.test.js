@@ -1228,3 +1228,29 @@ test('mapa que encolhe ao abrir a lista mantém o centro visual no mesmo quadro'
   assert.equal(graph.camera.x, 249 - 720);
   assert.equal(graph.zoomTarget.x, 249 - 720);
 });
+
+test('mapa reduzido mantém o nome no tamanho de leitura e cabe com ele', () => {
+  const graph = Object.create(GraphEngine.prototype);
+  Object.assign(graph, {
+    dragging: null,
+    nodes: [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 0, y: 800 }],
+    byId: new Map(),
+    camera: { x: 0, y: 0, scale: 1 },
+    zoomTarget: { x: 0, y: 0, scale: 1 },
+    options: {
+      fitPadding: 20, minZoom: 0.4, minFitZoom: 0.42, maxZoom: 2, nodeLabelMaxWidth: 120,
+      getNodeRole: () => 'track', getNodeLabel: () => 'Nome',
+    },
+    getVisibleViewport: () => ({ width: 600, height: 540, centerX: 300, centerY: 270 }),
+    _startSmoothCamera() {},
+  });
+
+  assert.equal(graph._labelScale(0.5), 2);
+  assert.equal(graph._labelScale(1.4), 1);
+
+  graph.fitGraph();
+  const { scale, y } = graph.zoomTarget;
+  const bounds = graph._contentBounds(null, scale);
+  assert.ok(scale > 0.42 && scale < 1);
+  assert.ok(bounds.minY * scale + y >= 19 && bounds.maxY * scale + y <= 521);
+});

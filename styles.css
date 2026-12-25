@@ -1501,7 +1501,7 @@ button, input { font: inherit; color: inherit; }
   will-change: transform;
 }
 .graph-engine-node:active { cursor: grabbing; }
-.graph-engine-hit { fill: transparent; }
+.graph-engine-hit { fill: transparent; transform: scale(var(--label-scale, 1)); }
 .graph-engine-dot {
   fill: var(--surface-2);
   stroke: var(--text-2);
@@ -1541,6 +1541,7 @@ button, input { font: inherit; color: inherit; }
   font-family: var(--font-ui);
   font-size: var(--text-xs);
   font-weight: 500;
+  transform: scale(var(--label-scale, 1));
   pointer-events: visiblePainted;
   paint-order: stroke;
   stroke: var(--bg);

@@ -537,25 +537,29 @@ class GraphEngine {
        faz o arrasto parecer bloqueado. A interação manual sempre tem prioridade. */
     if (this.dragging) return this;
 
-    const bounds = this._contentBounds(nodeIds);
+    let bounds = this._contentBounds(nodeIds, 1);
     if (!bounds) return this;
 
     const vp = this.getVisibleViewport();
-    const graphW = Math.max(1, bounds.maxX - bounds.minX);
-    const graphH = Math.max(1, bounds.maxY - bounds.minY);
     const usableW = Math.max(120, vp.width - padding * 2);
     const usableH = Math.max(120, vp.height - padding * 2);
 
-    const scale = this._clamp(
-      Math.min(
-        usableW / graphW,
-        usableH / graphH
-      ),
-      Number.isFinite(this.options.minFitZoom)
-        ? Math.max(this.options.minZoom, this.options.minFitZoom)
-        : this.options.minZoom,
-      this.options.maxZoom
-    );
+    // Os nomes ocupam mais espaço no mapa reduzido, então a escala depende dela
+    // mesma; poucas voltas bastam para assentar.
+    let scale = 1;
+    for (let pass = 0; pass < 4; pass++) {
+      scale = this._clamp(
+        Math.min(
+          usableW / Math.max(1, bounds.maxX - bounds.minX),
+          usableH / Math.max(1, bounds.maxY - bounds.minY)
+        ),
+        Number.isFinite(this.options.minFitZoom)
+          ? Math.max(this.options.minZoom, this.options.minFitZoom)
+          : this.options.minZoom,
+        this.options.maxZoom
+      );
+      bounds = this._contentBounds(nodeIds, scale);
+    }
 
     const cx = (bounds.minX + bounds.maxX) / 2;
     const cy = (bounds.minY + bounds.maxY) / 2;
@@ -655,7 +659,13 @@ class GraphEngine {
 
   /* Caixa do conteúdo em coordenadas do grafo, contando o raio de cada nó e o
      nome desenhado embaixo dele. */
-  _contentBounds(nodeIds = null) {
+  /* Com o mapa reduzido, os nomes crescem na mesma proporção e continuam no
+     tamanho de leitura. Ampliado, eles acompanham o zoom. */
+  _labelScale(scale = this.camera?.scale) {
+    return scale > 0 ? Math.max(1, 1 / scale) : 1;
+  }
+
+  _contentBounds(nodeIds = null, scale = this.camera?.scale) {
     if (!this.nodes?.length && !nodeIds?.length) return null;
     const list = (
       nodeIds?.length
@@ -664,7 +674,8 @@ class GraphEngine {
     ).filter(node => node && Number.isFinite(node.x) && Number.isFinite(node.y));
     if (!list.length) return null;
 
-    const labelHalf = (Number(this.options.nodeLabelMaxWidth) || 120) / 2;
+    const labelScale = this._labelScale(scale);
+    const labelHalf = (Number(this.options.nodeLabelMaxWidth) || 120) / 2 * labelScale;
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -677,7 +688,7 @@ class GraphEngine {
       minX = Math.min(minX, node.x - half);
       maxX = Math.max(maxX, node.x + half);
       minY = Math.min(minY, node.y - r);
-      maxY = Math.max(maxY, node.y + r + (labeled ? 38 : 0));
+      maxY = Math.max(maxY, node.y + r + (labeled ? 38 * labelScale : 0));
     });
 
     return { minX, minY, maxX, maxY };
@@ -687,7 +698,7 @@ class GraphEngine {
      quando cabe na área útil, ou cobrindo 75% dela quando é maior, sempre
      com uma margem da borda. */
   _constrainCamera(target) {
-    const bounds = target && this._contentBounds();
+    const bounds = target && this._contentBounds(null, target.scale);
     if (!bounds) return target;
 
     const vp = this.getVisibleViewport();
@@ -1075,6 +1086,7 @@ class GraphEngine {
             'y',
             this._radius(node) + 18
           );
+          text.style.transformOrigin = `0 ${this._radius(node)}px`;
 
           text.textContent =
             label;
@@ -1133,6 +1145,7 @@ class GraphEngine {
             'y',
             this._radius(node) + 31
           );
+          count.style.transformOrigin = `0 ${this._radius(node)}px`;
 
           count.textContent =
             countLabel;
@@ -1528,6 +1541,12 @@ class GraphEngine {
     if (!targetValid) {
       this.zoomTarget = { ...this.camera };
       this.cameraFollow = null;
+    }
+
+    const labelScale = this._labelScale().toFixed(2);
+    if (this.world && this.world._graphLabelScale !== labelScale) {
+      this.world._graphLabelScale = labelScale;
+      this.world.style.setProperty?.('--label-scale', labelScale);
     }
 
     const enterScale = Math.max(1, Number(this.options.vectorCameraEnterScale) || 1.16);
@@ -2986,6 +3005,7 @@ class GraphEngine {
       // -----------------------------------------------------------------------
 
       const now = tickTime;
+      const still = this.options.reduceMotion?.() === true;
 
       this.nodes.forEach(
         (
@@ -3000,7 +3020,8 @@ class GraphEngine {
 
           const phase = node._graphPhysics.phase;
 
-          const multiplier = node._graphPhysics.floatMultiplier;
+          // Com movimento reduzido os pontos param onde a física os deixou.
+          const multiplier = still ? 0 : node._graphPhysics.floatMultiplier;
 
           node.vx +=
             Math.sin(
