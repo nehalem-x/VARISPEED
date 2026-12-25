@@ -18,14 +18,15 @@
     vectorTrail: 0.86, vectorSize: 1.15, vectorDensity: 1,
   };
   let lastMsg = 0;
+  const ORIGIN = window.location.protocol === 'file:' ? '*' : window.location.origin;
 
   const post = (msg) => {
-    try { if (host && !host.closed) host.postMessage(msg, window.location.origin); } catch (e) { /* sem canal */ }
+    try { if (host && !host.closed) host.postMessage(msg, ORIGIN); } catch (e) { /* sem canal */ }
   };
 
   window.addEventListener('message', (e) => {
     // Só a sessão principal do próprio app (mesma origem) manda quadros.
-    if (e.origin !== window.location.origin) return;
+    if (ORIGIN === '*' ? e.source !== host : e.origin !== ORIGIN) return;
     const d = e.data;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'tempo:frame') {

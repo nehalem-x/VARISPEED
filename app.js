@@ -528,6 +528,8 @@
     focus: window.ScopeView.create(el.scopeFocus, { compactHorizontal: true }),
   };
   const pop = { win: null, last: 0 };
+  // Em file:// não existe origem para comparar; a janela é conferida por ela mesma.
+  const POP_ORIGIN = window.location.protocol === 'file:' ? '*' : window.location.origin;
 
   const scopeWin = () => clamp(cfg('scope.window'), 64, (scope.buf ? scope.buf.length : 2048) - 2);
   const scopeState = () => el.scopeWrap.dataset.state || 'idle';
@@ -654,7 +656,7 @@
         vectorDensity: o.vectorDensity,
         theme: el.root.dataset.theme,
         title: state.meta.name || '',
-      }, window.location.origin);
+      }, POP_ORIGIN);
     } catch (e) { /* janela fechando */ }
   }
   const repaintScope = () => pumpScope(performance.now());
@@ -2095,7 +2097,7 @@
 
   window.addEventListener('message', (e) => {
     // Só a janela separada do próprio app (mesma origem) recebe áudio e título.
-    if (e.origin !== window.location.origin) return;
+    if (POP_ORIGIN === '*' ? !pop.win || e.source !== pop.win : e.origin !== POP_ORIGIN) return;
     const d = e.data;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'tempo:hello') { pop.win = e.source || pop.win; popState(true); }
@@ -2111,7 +2113,7 @@
       position: state.audio.currentTime || 0,
     });
     if (pop.win && !pop.win.closed) {
-      try { pop.win.postMessage({ type: 'tempo:bye' }, window.location.origin); } catch (e) { /* noop */ }
+      try { pop.win.postMessage({ type: 'tempo:bye' }, POP_ORIGIN); } catch (e) { /* noop */ }
     }
   });
 
