@@ -101,17 +101,40 @@
   function openMediaDb() {
     if (!window.indexedDB) return Promise.reject(new Error('IndexedDB indisponível'));
     if (dbPromise) return dbPromise;
-    dbPromise = new Promise((resolve, reject) => {
+    // Uma falha não fica guardada: a próxima operação tenta abrir de novo.
+    const opening = new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, 1);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        request.result.onclose = () => { dbPromise = null; };
+        resolve(request.result);
+      };
       request.onerror = () => reject(request.error || new Error('Não foi possível abrir o armazenamento de áudio'));
       request.onblocked = () => reject(new Error('Armazenamento de áudio bloqueado'));
     });
-    return dbPromise;
+    dbPromise = opening;
+    opening.catch(() => { if (dbPromise === opening) dbPromise = null; });
+    return opening;
+  }
+
+  /* Áudio de uma música que não estava em memória: outra aba salvou, ou o
+     armazenamento falhou na abertura do app. */
+  async function loadMedia(id) {
+    try {
+      const db = await openMediaDb();
+      const record = await new Promise((resolve, reject) => {
+        const request = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(id);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      if (!(record?.blob instanceof Blob)) return null;
+      cache.set(id, record.blob);
+      durable.add(id);
+      return record.blob;
+    } catch (_) { return null; }
   }
 
   async function storedMedia() {
@@ -220,6 +243,20 @@
     return ok;
   }
 
+  /* Outra aba gravou: esta passa a partir da lista nova. Sem isso, a próxima
+     gravação daqui apagaria as favoritas e as categorias mudadas lá. */
+  function syncFromStorage() {
+    categories = readCategories();
+    items = read().filter((item) => !removedIds.has(item.id));
+    const ids = new Set(items.map((item) => item.id));
+    [...cache.keys()].filter((id) => !ids.has(id)).forEach((id) => { cache.delete(id); durable.delete(id); });
+    if (!ids.has(activeId)) activeId = '';
+    if (!ids.has(selectedId)) selectedId = '';
+    if (browseCategoryId && !categoryForId(browseCategoryId)) browseCategoryId = ROOT_ID;
+    refresh();
+    notifyChange();
+  }
+
   function normalize(data = {}) {
     return {
       id: text(data.id) || uid(),
@@ -256,9 +293,14 @@
 
   async function record(data = {}, blob = null) {
     await readyPromise;
-    const previousIds = new Set(items.map((item) => item.id));
     const found = items.findIndex((item) => sameMedia(item, data));
     const previous = found >= 0 ? items[found] : null;
+    if (!previous && items.length >= LIMIT) {
+      document.dispatchEvent(new CustomEvent('varispeed:status', {
+        detail: { text: `Limite de ${LIMIT} músicas alcançado. Remova uma da Biblioteca para salvar outra` },
+      }));
+      return null;
+    }
     const item = normalize({
       ...previous,
       ...data,
@@ -270,18 +312,20 @@
 
     if (found >= 0) items.splice(found, 1);
     items.unshift(item);
-    items = items.slice(0, LIMIT);
     activeId = item.id;
-    if (mounted && !el.view.hidden) {
+    // Tocar daqui uma música já guardada não troca a categoria nem a seleção.
+    if (!previous && mounted && !el.view.hidden) {
       selectedId = item.id;
       browseCategoryId = item.categoryId || ROOT_ID;
     }
+    // O mesmo áudio que já está guardado não precisa ser gravado de novo.
+    const stored = durable.has(item.id) && cache.get(item.id) === blob;
     if (blob instanceof Blob) cache.set(item.id, blob);
     write();
     refresh();
     notifyChange();
 
-    if (blob instanceof Blob) {
+    if (blob instanceof Blob && !stored) {
       try {
         await storeMedia(item, blob);
         durable.add(item.id);
@@ -294,11 +338,6 @@
       }
     }
 
-    const currentIds = new Set(items.map((entry) => entry.id));
-    const evicted = [...previousIds].filter((id) => !currentIds.has(id));
-    evicted.forEach((id) => removedIds.add(id));
-    evicted.forEach((id) => { cache.delete(id); durable.delete(id); });
-    if (evicted.length) deleteStoredMedia(evicted).catch(() => {});
     return item;
   }
 
@@ -307,7 +346,15 @@
     durable.clear();
     let records = [];
     try { records = await storedMedia(); }
-    catch (_) { /* sem IndexedDB, somente links recuperáveis permanecem */ }
+    catch (_) {
+      /* Não deu para ler, o que é diferente de não haver áudio. A lista fica
+         como está, sem gravar nada; abrir uma música tenta ler de novo. */
+      items = savedItems;
+      refresh();
+      notifyChange();
+      if (savedItems.length) warnStorage('Não foi possível ler os áudios da Biblioteca agora. Recarregue a página para tentar de novo.');
+      return;
+    }
 
     records.forEach((record) => {
       if (!record || !record.id || !(record.blob instanceof Blob)) return;
@@ -558,7 +605,9 @@
         const indicator = part('library__track-indicator', '');
         indicator.setAttribute('aria-hidden', 'true');
         indicator.innerHTML = '<span class="library__track-eq"><i></i><i></i><i></i></span><span class="library__track-paused"><svg class="ui-icon" viewBox="0 0 24 24" focusable="false"><use href="#ui-icon-pause"/></svg></span>';
-        art.append(indicator);
+        const listen = part('library__track-listen', '');
+        listen.innerHTML = '<svg class="ui-icon ui-icon--solid" viewBox="0 0 24 24" focusable="false"><use href="#ui-icon-play"/></svg>';
+        art.append(indicator, listen);
         const wash = part('library__track-wash', '');
         wash.setAttribute('aria-hidden', 'true');
         if (item.thumbnail) {
@@ -583,8 +632,15 @@
           part('library__track-duration', item.rate > 0 ? formatTime(item.duration / (item.rate / 100)) : '—'));
         meta.title = `Velocidade salva: ${rateLabel}. Duração nessa velocidade (original ${formatTime(item.duration)})`;
         row.append(wash, art, info, status, meta);
-        row.title = `${item.title}. Clique para ver os detalhes; Enter ou clique duplo abre no editor`;
-        row.addEventListener('click', () => selectTrack(item.id));
+        row.title = `${item.title}. Clique para ver os detalhes, na capa para ouvir. Enter ou clique duplo abre no editor`;
+        row.addEventListener('click', (event) => {
+          // A capa toca a música aqui mesmo; o resto da linha mostra os detalhes.
+          if (!event.detail || !event.target.closest('.library__track-art')) { selectTrack(item.id); return; }
+          if (opening) return;
+          // No celular o detalhe cobriria a lista, então a música só toca.
+          if (!compactList.matches) selectTrack(item.id);
+          openSelected({ stay: true, id: item.id });
+        });
         row.addEventListener('dblclick', () => { selectTrack(item.id); openSelected(); });
         fragment.append(row);
       });
@@ -631,6 +687,7 @@
     } else if (event.key === ' ') {
       event.preventDefault();
       event.stopPropagation();
+      if (!event.repeat) options.onTogglePlay?.();
     }
   }
 
@@ -994,24 +1051,27 @@
       : item.id === activeId
         ? 'Voltar à música'
         : 'Abrir no editor';
+    syncListen();
     el.favorite.setAttribute('aria-pressed', String(item.favorite));
     el.favorite.setAttribute('aria-label', item.favorite ? 'Remover das Favoritas' : 'Adicionar às Favoritas');
     el.favorite.title = item.favorite ? 'Remover das Favoritas' : 'Adicionar às Favoritas';
     el.favoriteLabel.textContent = item.favorite ? 'Favorita' : 'Favoritar';
   }
 
+  function syncListen() {
+    const sounding = Boolean(selectedId) && selectedId === activeId && playbackPlaying;
+    el.listenLabel.textContent = sounding ? 'Pausar' : 'Ouvir aqui';
+    el.listenIcon.setAttribute('href', sounding ? '#ui-icon-pause' : '#ui-icon-play');
+  }
+
   function refresh({ fit = false, reset = false } = {}) {
     if (!mounted) return;
     const data = graphData();
     el.trigger.hidden = !el.view.hidden;
-    el.empty.hidden = data.nodes.length !== 0;
-    if (!el.empty.hidden) {
-      const isEmpty = items.length === 0;
-      el.emptyTitle.textContent = isEmpty ? 'Biblioteca vazia' : 'Nenhuma música encontrada';
-      el.emptyHint.textContent = isEmpty
-        ? 'Importe uma música e adicione à Biblioteca'
-        : 'Tente outro termo de busca';
-    }
+    // Sem músicas nem categorias criadas, o mapa seria só os dois pontos fixos.
+    const bare = items.length === 0 && categories.length === 0;
+    el.view.classList.toggle('is-bare', bare);
+    el.empty.hidden = !bare || Boolean(browseCategoryId);
     if (engine) refreshGraph({ fit, reset });
     refreshBrowser();
     refreshDetails();
@@ -1210,17 +1270,21 @@
     return engine.startPerformanceCapture({ durationMs });
   }
 
-  async function openSelected() {
+  /* Com stay, a música toca e a Biblioteca continua aberta. */
+  async function openSelected({ stay = false, id = selectedId } = {}) {
     if (opening) return;
-    const item = items.find((entry) => entry.id === selectedId);
+    const item = items.find((entry) => entry.id === id);
     if (!item || typeof options.onOpen !== 'function') return;
 
+    if (!cache.has(item.id)) await loadMedia(item.id);
     if (item.sourceType === 'local' && !cache.has(item.id)) {
       el.relink.value = '';
       el.relink.dataset.itemId = item.id;
       el.relink.click();
       return;
     }
+
+    if (stay && item.id === activeId) { options.onTogglePlay?.(); return; }
 
     const busyAt = performance.now();
     setOpenBusy(true, item.id === activeId ? 'Voltando…' : 'Abrindo…');
@@ -1236,7 +1300,8 @@
         activeId = item.id;
         items = items.map((entry) => entry.id === item.id ? { ...entry, lastOpenedAt: now() } : entry);
         write();
-        hide();
+        if (stay) options.onTogglePlay?.(true);
+        else hide();
       }
     } catch (_) {
       document.dispatchEvent(new CustomEvent('varispeed:status', { detail: { text: 'Não foi possível abrir esta música. Tente de novo.' } }));
@@ -1249,6 +1314,7 @@
     opening = Boolean(on);
     el.tracks.setAttribute('aria-busy', String(opening));
     el.open.disabled = on;
+    el.listen.disabled = on;
     const sweep = window.Settings?.get('motion.sweep') !== false && !window.Motion?.reduced?.();
     el.open.classList.toggle('is-busy', on && sweep);
     if (on) el.open.setAttribute('aria-busy', 'true');
@@ -1322,10 +1388,15 @@
     durable.delete(item.id);
     deleteStoredMedia(item.id).catch(() => {});
     if (activeId === item.id) activeId = '';
+    // O foco vai para a música que ficou no lugar; sem nenhuma, para o título.
+    const rows = currentTracks();
+    const at = rows.findIndex((entry) => entry.id === item.id);
+    const next = rows.filter((entry) => entry.id !== item.id)[Math.min(at, rows.length - 2)];
     selectedId = '';
     write();
     refresh({ fit: true });
     notifyChange();
+    (el.tracks.querySelector(`[data-id="${CSS.escape(next?.id || '')}"]`) || el.browserTitle).focus({ preventScroll: true });
     document.dispatchEvent(new CustomEvent('varispeed:status', {
       detail: { text: `Removida da Biblioteca: ${item.title}` },
     }));
@@ -1356,6 +1427,7 @@
     write();
     refresh({ fit: true });
     notifyChange();
+    el.browserTitle.focus({ preventScroll: true });
     document.dispatchEvent(new CustomEvent('varispeed:status', {
       detail: { text: `Categoria excluída: ${category.name}` },
     }));
@@ -1396,7 +1468,7 @@
       close: $('libraryClose'), graph: $('libraryGraph'), search: $('librarySearch'),
       searchWrap: $('librarySearchWrap'), searchToggle: $('librarySearchToggle'),
       searchField: $('librarySearchField'), searchClear: $('librarySearchClear'),
-      empty: $('libraryEmpty'), emptyTitle: $('libraryEmptyTitle'), emptyHint: $('libraryEmptyHint'),
+      empty: $('libraryEmpty'),
       details: $('libraryDetails'),
       detailTitle: $('libraryDetailTitle'), detailSource: $('libraryDetailSource'),
       detailDuration: $('libraryDetailDuration'), detailRate: $('libraryDetailRate'),
@@ -1409,6 +1481,8 @@
       detailRows: $('libraryDetailRows'),
       organization: $('libraryOrganization'), categorySelect: $('libraryCategorySelect'),
       open: $('libraryOpen'), openLabel: $('libraryOpenLabel'),
+      listen: $('libraryListen'), listenLabel: $('libraryListenLabel'), listenIcon: $('libraryListenIcon'),
+      emptyImport: $('libraryEmptyImport'),
       favorite: $('libraryFavorite'),
       remove: $('libraryRemove'), relink: $('libraryRelink'),
       musicActions: $('libraryMusicActions'), categoryActions: $('libraryCategoryActions'),
@@ -1468,7 +1542,9 @@
       else if (browseCategoryId === ROOT_ID) { hide(); el.trigger.focus({ preventScroll: true, focusVisible: false }); }
       else openCategory(ROOT_ID);
     });
-    el.open.addEventListener('click', openSelected);
+    el.open.addEventListener('click', () => openSelected());
+    el.listen.addEventListener('click', () => openSelected({ stay: true }));
+    el.emptyImport.addEventListener('click', () => options.onImport?.());
     el.favorite.addEventListener('click', toggleFavorite);
     el.categorySelect.addEventListener('change', assignSelectedCategory);
     el.categoryCreate.addEventListener('click', () => openCategoryDialog());
@@ -1503,7 +1579,8 @@
           const focusable = [...el.tutorial.querySelectorAll('button:not([disabled]):not([hidden])')];
           const first = focusable[0];
           const last = focusable[focusable.length - 1];
-          if (first && last && (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+          const outside = !el.tutorial.contains(document.activeElement);
+          if (first && last && (outside || (event.shiftKey ? document.activeElement === first : document.activeElement === last))) {
             event.preventDefault();
             (event.shiftKey ? last : first).focus({ preventScroll: true });
           }
@@ -1530,7 +1607,8 @@
         const focusable = [...el.categoryDialog.querySelectorAll('button:not([disabled]), input:not([disabled])')];
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
-        if (first && last && (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        const outside = !el.categoryDialog.contains(document.activeElement);
+        if (first && last && (outside || (event.shiftKey ? document.activeElement === first : document.activeElement === last))) {
           event.preventDefault();
           (event.shiftKey ? last : first).focus({ preventScroll: true });
         }
@@ -1539,7 +1617,8 @@
       if (!categoryOpen && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault(); setSearchExpanded(true); el.search.select(); return;
       }
-      if (event.key !== 'Escape') return;
+      // app.js roda antes: se o Esc já fechou outra camada, esta fica como está.
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
       if (categoryOpen) {
         closeCategoryDialog();
@@ -1553,6 +1632,9 @@
     mounted = true;
     refresh();
     readyPromise = hydrate(savedItems);
+    window.addEventListener('storage', (event) => {
+      if (event.key === KEY || event.key === CATEGORY_KEY) readyPromise.then(syncFromStorage);
+    });
   }
 
   window.MediaLibrary = {
@@ -1572,6 +1654,7 @@
       playbackPlaying = Boolean(playing);
       engine?.refreshStyles();
       refreshBrowser();
+      if (mounted) syncListen();
     },
     get ready() { return readyPromise; },
     get activeId() { return activeId; },

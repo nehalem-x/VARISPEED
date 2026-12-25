@@ -347,19 +347,24 @@
       return existing;
     }
 
+    /* A gravação de um áudio grande demora, e dá tempo de abrir outra música.
+       Se isso acontecer, o item salvo não pode virar o da música nova. */
+    const draft = libraryDraft;
     libraryAddBusy = true;
     syncLibraryAdd();
     try {
-      const item = await window.MediaLibrary?.record(libraryEntryNow(), libraryDraft.blob);
+      const item = await window.MediaLibrary?.record(libraryEntryNow(), draft.blob);
       if (item) {
-        libraryDraft.entry = { ...item };
-        window.MediaLibrary?.setActive(item.id);
+        draft.entry = { ...item };
+        if (libraryDraft === draft) window.MediaLibrary?.setActive(item.id);
+        else window.MediaLibrary?.setActive(libraryMatch()?.id || '');
         if (!automatic) flash(`Adicionada à Biblioteca: ${item.title}`);
       }
       return item || null;
     } finally {
       libraryAddBusy = false;
       syncLibraryAdd();
+      if (libraryDraft && libraryDraft !== draft && cfg('library.autoAdd')) addCurrentToLibrary({ automatic: true });
     }
   }
 
@@ -3037,7 +3042,7 @@
   /* Reabertura a partir da biblioteca. Arquivos mantidos na sessão reutilizam
      o Blob; links são obtidos novamente pelo mesmo cliente remoto. A física e
      a apresentação do grafo não participam do motor de áudio. */
-  async function openLibraryMedia({ item, blob }) {
+  async function openLibraryMedia({ item, blob, relinked = false }) {
     if (!item) return false;
     if (linkUI.busy) linkAbort();
 
@@ -3072,10 +3077,19 @@
       setRate(Number.isFinite(item.rate) ? item.rate : state.rate);
       setReverb(Number(item.reverb) || 0);
       const restorePosition = clamp(Number(item.position) || 0, 0, state.meta.duration);
-      if (restorePosition > 0) requestAnimationFrame(() => seek(restorePosition));
+      if (restorePosition > 0) requestAnimationFrame(() => { if (intent === mediaIntent) seek(restorePosition); });
 
+      // Só o que mudou: favorita e categoria podem ter sido alteradas durante o
+      // download, e uma música removida nesse meio tempo não volta.
+      const known = window.MediaLibrary.items.some((entry) => entry.id === item.id);
+      if (!known && !relinked) {
+        const { id, ...reAddable } = item;
+        setLibraryDraft({ ...reAddable, rate: state.rate, reverb: state.reverb }, mediaBlob);
+        status(`Aberto: ${item.title}`);
+        return true;
+      }
       const storedItem = await window.MediaLibrary.record({
-        ...item,
+        ...(known ? { id: item.id, sourceType: item.sourceType, sourceUrl: item.sourceUrl } : item),
         fileName: fileName || item.fileName,
         size: state.meta.size,
         duration: state.meta.duration,
@@ -3085,6 +3099,7 @@
         reverb: state.reverb,
         position: restorePosition,
       }, mediaBlob);
+      if (intent !== mediaIntent) return false;
       setLibraryDraft(storedItem || item, mediaBlob);
 
       linkUI.importedUrl = item.sourceType === 'remote' ? item.sourceUrl : null;
@@ -3456,6 +3471,12 @@
     },
     onChange: handleLibraryChange,
     onOpen: openLibraryMedia,
+    // Com só tocar, uma música que já começou (reprodução automática) continua.
+    onTogglePlay: (onlyPlay = false) => {
+      if (!state.loaded) return;
+      if (!onlyPlay) toggle(); else if (!state.playing) play();
+    },
+    onImport: () => { importTrigger = el.btnImport; importMenuOpen(true); },
   });
   window.Settings.on((keys = []) => {
     if (keys.includes('load.rememberRate')) {

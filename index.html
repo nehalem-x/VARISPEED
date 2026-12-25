@@ -282,7 +282,7 @@ SOFTWARE.
         <div class="library__sort">
           <label class="library__map-label" for="librarySort">Ordenar</label>
           <select class="sel" id="librarySort">
-            <option value="recent">Adicionadas recentemente</option><option value="title">Título A–Z</option>
+            <option value="recent">Recentes</option><option value="title">Título A–Z</option>
             <option value="played">Últimas abertas</option><option value="duration">Duração</option>
           </select>
         </div>
@@ -308,8 +308,9 @@ SOFTWARE.
     <div class="library__workspace">
       <div class="library__graph graph-engine-host" id="libraryGraph" role="region" aria-label="Mapa de categorias"></div>
       <div class="library__empty" id="libraryEmpty" hidden>
-        <strong id="libraryEmptyTitle">Biblioteca vazia</strong>
-        <span class="mono" id="libraryEmptyHint">Importe uma música e adicione à Biblioteca</span>
+        <strong>Biblioteca vazia</strong>
+        <span>Abra um áudio no editor e use Salvar na Biblioteca</span>
+        <button class="btn btn--outline" id="libraryEmptyImport" type="button">Importar áudio</button>
       </div>
       <section class="library__browser" id="libraryBrowser" aria-labelledby="libraryBrowserTitle" hidden>
         <header class="library__browser-head">
@@ -351,13 +352,6 @@ SOFTWARE.
             <h2 class="library__detail-title" id="libraryDetailTitle">—</h2>
             <p class="library__detail-subtitle" id="libraryDetailByline" hidden></p>
           </div>
-          <dl class="library__detail-rows" id="libraryDetailRows">
-            <div class="library__detail-row"><dt>Velocidade salva</dt><dd class="mono" id="libraryDetailRate">—</dd></div>
-            <div class="library__detail-row"><dt>Duração original</dt><dd class="mono" id="libraryDetailDuration">—</dd></div>
-            <div class="library__detail-row"><dt id="libraryDetailOutputLabel">Duração na velocidade salva</dt><dd class="mono" id="libraryDetailOutputDuration">—</dd></div>
-            <div class="library__detail-row"><dt>Canais</dt><dd class="mono" id="libraryDetailChannels">—</dd></div>
-            <div class="library__detail-row" hidden><dt>Origem</dt><dd id="libraryDetailOrigin">—</dd></div>
-          </dl>
           <section class="library__organization" id="libraryOrganization">
             <label class="library__category-label" for="libraryCategorySelect">Categoria</label>
             <div class="library__category-line">
@@ -367,10 +361,21 @@ SOFTWARE.
               </button>
             </div>
           </section>
+          <dl class="library__detail-rows" id="libraryDetailRows">
+            <div class="library__detail-row"><dt>Velocidade salva</dt><dd class="mono" id="libraryDetailRate">—</dd></div>
+            <div class="library__detail-row"><dt>Duração original</dt><dd class="mono" id="libraryDetailDuration">—</dd></div>
+            <div class="library__detail-row"><dt id="libraryDetailOutputLabel">Duração na velocidade salva</dt><dd class="mono" id="libraryDetailOutputDuration">—</dd></div>
+            <div class="library__detail-row"><dt>Canais</dt><dd class="mono" id="libraryDetailChannels">—</dd></div>
+            <div class="library__detail-row" hidden><dt>Origem</dt><dd id="libraryDetailOrigin">—</dd></div>
+          </dl>
         </div>
         <footer class="library__detail-actions" id="libraryMusicActions">
           <button class="btn btn--primary btn--progress" id="libraryOpen" type="button">
             <span id="libraryOpenLabel">Abrir no editor</span>
+          </button>
+          <button class="btn btn--outline library__listen" id="libraryListen" type="button">
+            <svg class="ui-icon ui-icon--solid" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use id="libraryListenIcon" href="#ui-icon-play"/></svg>
+            <span id="libraryListenLabel">Ouvir aqui</span>
           </button>
           <button class="btn btn--ghost library__favorite" id="libraryFavorite" type="button" aria-pressed="false" title="Adicionar às Favoritas" aria-label="Adicionar às Favoritas">
             <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-star"/></svg>
