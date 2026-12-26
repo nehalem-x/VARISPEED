@@ -85,6 +85,7 @@ Letra da música:
 - O botão do microfone ou `T` abre a letra em tela cheia, com a capa e as cores dela escorrendo no fundo.
 - A letra acompanha a música em qualquer velocidade, com movimento suave, e um clique numa linha leva até ela.
 - Também dá para ver uma linha por vez, sozinha no centro da tela, com a animação de texto do VARISPEED. `V` troca entre ela e a coluna.
+- Quando a voz termina e a música continua, a última linha fica acesa na tela, com uma luz passando por ela.
 - A busca no LRCLIB só acontece quando você pede. Também dá para abrir ou arrastar um arquivo `.lrc`.
 - Se a letra estiver adiantada ou atrasada, os botões de tempo corrigem, e o ajuste fica guardado.
 

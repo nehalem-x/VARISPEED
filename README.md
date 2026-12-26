@@ -403,6 +403,8 @@ A busca só acontece quando você clica em "Buscar letra". O backend envia o tí
 
 Há duas formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. `V` ou o botão ao lado de "Trocar letra" alterna entre elas nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.
 
+Depois da última palavra, a linha final fica acesa na tela até a música acabar.
+
 ### Exportação WAV
 
 A exportação é offline, no navegador, e sai sempre em WAV, mesmo que a entrada seja M4A, WebM ou MP3. Ela não depende do `yt-dlp`. Não fazer o backend converter tudo para WAV, porque isso aumentaria muito o tráfego, o espaço temporário e o tempo de processamento.
