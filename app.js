@@ -2892,6 +2892,8 @@
     rate: () => state.rate / 100,
     playing: () => state.playing,
     seek: (t) => seek(t),
+    view: () => cfg('lyrics.view'),
+    setView: (view) => window.Settings.set('lyrics.view', view),
     onOpen: () => {
       if (window.Settings.isOpen()) window.Settings.close({ restoreFocus: false });
       importMenuOpen(false);
@@ -3807,7 +3809,7 @@
         break;
       case 'f': case 'F': if (!e.repeat) toggleFocus(); break;
       case 't': case 'T': if (!e.repeat) toggleLyrics(); break;
-      case 'v': case 'V': if (!e.repeat) stepVisualizer(e.shiftKey ? -1 : 1); break;
+      case 'v': case 'V': if (e.repeat) break; if (lyrics.isOpen) lyrics.toggleView(); else stepVisualizer(e.shiftKey ? -1 : 1); break;
       case 'n': case 'N': if (!e.repeat && libraryViewOpen) nextTrack(); break;
       case 'p': case 'P': if (!e.repeat && libraryViewOpen) previousTrack(); break;
       case '[': case '{': setRate(state.rate - rateStep(e.shiftKey), { step: true }); break;
@@ -3877,6 +3879,7 @@
     });
     el.root.dataset.motion = window.Motion.reduced() ? 'reduced' : 'full';
     window.Dots.wake();
+    lyrics?.viewChanged();
     el.scopeWrap.hidden = !cfg('scope.on');
     // No modo foco, só o osciloscópio deixa margem (styles.css).
     el.focus.dataset.visualizer = cfg('scope.visualizer');

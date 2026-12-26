@@ -3696,6 +3696,59 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   .lyrics__cover { width: min(60%, 30vh); }
   .lyrics__side { gap: var(--space-3); }
 }
+/* uma linha por vez: só a linha atual, no centro. Música e controles aparecem
+   com o mouse, o toque ou o teclado e somem depois. */
+.lyrics__line { position: relative; grid-area: 1 / 1; min-width: 0; min-height: 0; padding: 0 var(--lyrics-pad); }
+.lyrics__stage { display: grid; place-items: center; height: 100%; }
+.lyrics__shown {
+  grid-area: 1 / 1;
+  max-width: min(100%, 1280px);
+  color: #fff;
+  font: 700 calc(clamp(2.25rem, min(6.4vw, 13vh), 6.5rem) * var(--fit, 1)) / 1.16 var(--font-display);
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-wrap: balance;
+}
+.lyrics__shown p { margin: 0; }
+/* O espaço vai metade para cada lado da palavra: no fim da linha, ele tiraria o texto do centro. */
+.lyrics__shown p:not(.is-tight) .eph--space { display: none; }
+.lyrics__shown p:not(.is-tight) .eph-word { margin-inline: 0.13em; }
+.lyrics__shown p + p { margin-top: 0.3em; opacity: 0.74; font-size: 0.62em; }
+.lyrics__shown.lyrics__row--gap { height: auto; }
+.lyrics[data-view='line'] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.lyrics[data-view='line'] .lyrics__side { display: contents; }
+.lyrics[data-view='line'] .lyrics__cover { display: none; }
+.lyrics[data-view='line'] .lyrics__heading {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-3);
+  left: var(--space-5);
+  display: grid;
+  align-content: center;
+  max-width: 46%;
+  min-height: var(--ctl-h);
+  margin: 0;
+  padding: 0;
+  transition: opacity var(--dur-cine-move) var(--ease-cine);
+}
+.lyrics[data-view='line'] .lyrics__title { -webkit-line-clamp: 1; font-size: var(--text-md); }
+.lyrics[data-view='line'] .lyrics__artist { margin: 0; font-size: var(--text-sm); }
+.lyrics[data-view='line'] .lyrics__controls {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  width: min(100%, 640px);
+  margin-inline: auto;
+  padding: 0 var(--lyrics-pad) calc(var(--space-6) + env(safe-area-inset-bottom));
+  background: none;
+}
+.lyrics[data-view='line'] .lyrics__buttons { justify-content: space-between; }
+.lyrics[data-view='line'][data-idle] .lyrics__heading { opacity: 0; }
+/* janela baixa: a linha fica entre o título e os controles */
+@media (max-height: 560px) { .lyrics__line { padding-block: calc(var(--ctl-h) + var(--space-4)) 116px; } }
+@media (max-width: 760px) and (min-height: 561px) {
+  .lyrics[data-view='line'] .lyrics__heading { top: calc(var(--ctl-h) + var(--space-5)); max-width: calc(100% - 2 * var(--space-5)); }
+}
 @media (prefers-contrast: more) {
   .lyrics__art { display: none; }
   .lyrics__row > span { opacity: 0.78; filter: none; }

@@ -13,10 +13,13 @@ window.LyricsView = (() => {
   'use strict';
 
   const Model = window.LyricsModel;
+  const Motion = window.Motion;
   const $ = (id) => document.getElementById(id);
   const LEAD = 0.12;            // a cor começa a mudar um pouco antes da voz
   const FREE_MS = 4000;         // quem rolou a letra tem este tempo para ler
   const IDLE_MS = 3000;
+  const RTL = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u;
+  const LINE_FORCE = 4;         // a animação do app foi feita para texto miúdo
   const OFFSET_STEP = 0.25;
   const OFFSET_MAX = 60;
 
@@ -164,11 +167,12 @@ window.LyricsView = (() => {
   }
 
   /* host: song() → { name, title, byline, duration, thumbnail } | null,
-           time(), rate(), playing(), seek(t), onOpen(), onClose() */
+           time(), rate(), playing(), seek(t), view(), setView(v), onOpen(), onClose() */
   function create(host) {
     const el = {
       root: $('lyrics'), art: $('lyricsArt'), cover: $('lyricsCover'), coverImage: $('lyricsCoverImage'),
-      title: $('lyricsTitle'), artist: $('lyricsArtist'), text: $('lyricsText'), tools: $('lyricsTools'), controls: $('lyrics').querySelector('.lyrics__controls'),
+      title: $('lyricsTitle'), artist: $('lyricsArtist'), text: $('lyricsText'),
+      line: $('lyricsLine'), lineText: $('lyricsLineText'), stage: $('lyricsStage'), view: $('lyricsView'), tools: $('lyricsTools'), controls: $('lyrics').querySelector('.lyrics__controls'),
       earlier: $('lyricsEarlier'), later: $('lyricsLater'), offset: $('lyricsOffset'), change: $('lyricsChange'),
       exit: $('lyricsExit'), form: $('lyricsForm'), formTitle: $('lyricsFormTitle'),
       askTitle: $('lyricsAskTitle'), askArtist: $('lyricsAskArtist'), search: $('lyricsSearch'), open: $('lyricsOpenFile'),
@@ -204,6 +208,7 @@ window.LyricsView = (() => {
       following = true;
       clearTimeout(freeTimer);
       delete el.root.dataset.free;
+      clearLine();
       const parsed = record ? Model.parse(record.text) : { synced: false, lines: [] };
       synced = parsed.synced;
       list = synced ? Model.rows(parsed.lines) : parsed.lines;
@@ -303,10 +308,9 @@ window.LyricsView = (() => {
     }
 
     const clock = () => host.time() + (record?.offset || 0);
-    function paintGap(now) {
-      const n = nodes[active];
+    function paintGap(n, row, now) {
       if (!n?.dots) return;
-      const fill = Model.gapFill(list[active], clock());
+      const fill = Model.gapFill(row, clock());
       n.dots.forEach((dot, i) => { dot.style.opacity = (0.25 + 0.75 * fill[i]).toFixed(3); });
       const breath = reduced() ? 1 : 1 + 0.07 * Math.sin(now * 1.6);
       n.inner.style.scale = breath.toFixed(4);
@@ -319,6 +323,7 @@ window.LyricsView = (() => {
       lastFrame = now;
       art.draw(ts, reduced());
       if (!synced || !nodes.length || el.root.dataset.mode !== 'text') return;
+      if (lineView()) { paintLine(now); return; }
       const next = Model.activeRow(list, clock() + LEAD * host.rate());
       if (next !== active) {
         const left = nodes[active];
@@ -327,8 +332,124 @@ window.LyricsView = (() => {
         moveTo(next, { cascade: next === active + 1 });
       }
       step(performance.now() / 1000, dt);
-      paintGap(now);
+      paintGap(nodes[active], list[active], now);
     }
+
+    /* ── uma linha por vez ──
+       Cada linha é uma camada própria no centro da tela e entra com a animação de
+       texto do app (Motion.status). A que sai se dissolve na camada dela. */
+    const lineView = () => el.root.dataset.view === 'line';
+    const JUMP_MS = 120;        // num salto, a linha antiga sai do caminho logo
+    let shown = { row: -1, out: false, layer: null };
+    let heard = { time: -1, at: 0 };
+    function clearLine() {
+      clearTimeout(shown.layer?.timer);
+      el.stage.textContent = '';
+      el.lineText.textContent = '';
+      shown = { row: -1, out: false, layer: null };
+    }
+    function leaveLine(ms) {
+      const { layer } = shown;
+      shown.out = true;
+      if (!layer) return;
+      if (layer.dots) {
+        layer.inner.style.scale = '';
+        layer.el.classList.remove('is-on');
+        clearTimeout(layer.timer);
+        layer.timer = setTimeout(() => layer.el.remove(), 260);
+        return;
+      }
+      for (const phrase of layer.el.children) {
+        const count = phrase.querySelectorAll('.eph').length;
+        Motion.dissolve(phrase, { dissolve: ms * 0.6, outStep: ms * 0.35 / count, onDone: () => layer.el.remove() });
+      }
+    }
+    // Pausar enquanto a linha sai, ou voltar um pouco, a traz de volta sem repetir a entrada.
+    function keepLine() {
+      const { layer } = shown;
+      if (!layer?.el.isConnected) { showLine(shown.row); return; }
+      shown.out = false;
+      clearTimeout(layer.timer);
+      if (layer.dots) layer.el.classList.add('is-on');
+      else for (const phrase of layer.el.children) Motion.recall(phrase);
+    }
+    function showLine(row) {
+      if (shown.layer && !shown.out) leaveLine(JUMP_MS);
+      // Arrastar a posição passa por muitas linhas: as que ainda somem saem já.
+      while (el.stage.children.length > 2) el.stage.firstChild.remove();
+      const item = list[row];
+      shown = { row, out: false, layer: null };
+      el.lineText.textContent = item && !item.gap ? item.text : '';
+      if (!item) return;
+      const node = document.createElement('div');
+      node.className = item.gap ? 'lyrics__shown lyrics__row--gap' : 'lyrics__shown';
+      el.stage.append(node);
+      if (item.gap) {
+        const inner = document.createElement('span');
+        inner.append(...[0, 1, 2].map(() => document.createElement('i')));
+        node.append(inner);
+        void node.offsetWidth;
+        node.classList.add('is-on');
+        shown.layer = { el: node, inner, dots: Array.from(inner.children) };
+        return;
+      }
+      node.style.setProperty('--fit', Model.lineFit(item.text).toFixed(3));
+      shown.layer = { el: node };
+      const { enter, stretch } = Model.lineTiming(list, row, host.rate());
+      for (const text of item.text.split('\n')) {
+        const phrase = document.createElement('p');
+        const { groups, tight } = Model.linePieces(text);
+        phrase.classList.toggle('is-tight', tight);
+        phrase.dir = RTL.test(text) ? 'rtl' : 'ltr';
+        node.append(phrase);
+        Motion.status(phrase, text, {
+          persist: true, caret: false, groups, intensity: LINE_FORCE, stretch, fit: enter, maxEnter: 0,
+        });
+      }
+    }
+    function paintLine(now) {
+      const cue = Model.lineCue(list, clock() + LEAD * host.rate(), host.rate());
+      // Parada, a linha fica; sem movimento, ela só troca pela próxima. O som ainda
+      // anda um pouco depois da pausa, com a fita desacelerando.
+      const time = clock();
+      if (time !== heard.time) heard = { time, at: now };
+      const out = cue.out && (host.playing() || now - heard.at < 0.1) && !reduced();
+      if (cue.row !== shown.row) showLine(cue.row);
+      else if (shown.out && !out) keepLine();
+      else if (out && !shown.out) leaveLine(Model.lineTiming(list, cue.row, host.rate()).leave);
+      if (shown.layer?.dots && !shown.out) paintGap(shown.layer, list[shown.row], now);
+    }
+    function layout() {
+      const form = el.root.dataset.mode === 'form';
+      const line = !form && synced && host.view() === 'line';
+      const lost = line && el.text.contains(document.activeElement);
+      el.root.dataset.view = line ? 'line' : 'column';
+      el.text.hidden = form || line;
+      el.line.hidden = !line;
+      el.view.hidden = form || !synced;
+      el.view.setAttribute('aria-pressed', String(line));
+      if (lost) playButton().focus({ preventScroll: true, focusVisible: false });
+    }
+    function viewChanged() {
+      const before = el.root.dataset.view;
+      layout();
+      if (!isOpen || el.root.dataset.view === before) return;
+      clearLine();
+      nodes.forEach(settle);
+      following = true;
+      clearTimeout(freeTimer);
+      delete el.root.dataset.free;
+      enter();
+      wake();
+    }
+    function toggleView() {
+      if (el.root.dataset.mode === 'text' && synced) host.setView(host.view() === 'line' ? 'column' : 'line');
+    }
+    el.view.addEventListener('click', (e) => {
+      toggleView();
+      // Depois do mouse, Espaço continua pausando a música.
+      if (e.detail) playButton().focus({ preventScroll: true, focusVisible: false });
+    });
 
     /* ── rolar com a mão ── */
     function release() {
@@ -349,7 +470,7 @@ window.LyricsView = (() => {
       clearTimeout(freeTimer);
       following = true;
       delete el.root.dataset.free;
-      if (nodes.length && synced) moveTo(active, { cascade });
+      if (nodes.length && synced && !lineView()) moveTo(active, { cascade });
     }
     el.text.addEventListener('wheel', (e) => { if (!e.ctrlKey) release(); }, { passive: true });
     el.text.addEventListener('touchmove', release, { passive: true });
@@ -418,11 +539,11 @@ window.LyricsView = (() => {
       el.root.dataset.mode = mode;
       const form = mode === 'form';
       el.form.hidden = !form;
-      el.text.hidden = form;
       el.change.hidden = form;
       el.back.hidden = !record;
       el.remove.hidden = !record;
       el.formTitle.textContent = record ? 'Trocar letra' : 'Buscar letra';
+      layout();
       wake();
     }
     function show() {
@@ -434,6 +555,7 @@ window.LyricsView = (() => {
     // Primeira vez na tela: as linhas sobem em cascata até o lugar.
     function enter() {
       if (!synced) return;
+      if (lineView()) { clearLine(); return; } // a linha entra no próximo quadro
       active = Model.activeRow(list, clock() + LEAD * host.rate());
       mark();
       measure();
@@ -686,7 +808,7 @@ window.LyricsView = (() => {
       el.text.scrollTop = target();
     }).observe(el.text);
 
-    return { open, close, songChanged, openFile, playbackChanged: wake, get isOpen() { return isOpen; }, get hasSong() { return Boolean(song); } };
+    return { open, close, viewChanged, toggleView, songChanged, openFile, playbackChanged: wake, get isOpen() { return isOpen; }, get hasSong() { return Boolean(song); } };
   }
 
   return { create };

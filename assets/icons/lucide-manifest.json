@@ -29,6 +29,8 @@
     "import": "import",
     "library": "library",
     "center": "crosshair",
+    "lyrics": "mic-vocal",
+    "lyrics-line": "captions",
     "previous": "skip-back",
     "next": "skip-forward",
     "play": "play",
