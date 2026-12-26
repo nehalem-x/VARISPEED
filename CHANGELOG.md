@@ -82,7 +82,7 @@ Novidades no editor:
 
 Letra da música:
 
-- O botão do microfone ou `T` abre a letra em tela cheia, com a capa e as cores dela no fundo.
+- O botão do microfone ou `T` abre a letra em tela cheia, com a capa e as cores dela escorrendo no fundo.
 - A letra acompanha a música em qualquer velocidade, com movimento suave, e um clique numa linha leva até ela.
 - Também dá para ver uma linha por vez, sozinha no centro da tela, com a animação de texto do VARISPEED. `V` troca entre ela e a coluna.
 - A busca no LRCLIB só acontece quando você pede. Também dá para abrir ou arrastar um arquivo `.lrc`.

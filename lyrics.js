@@ -61,11 +61,13 @@ window.LyricsView = (() => {
   })();
 
   /* ── fundo ──
-     A capa vira uma mancha de cor borrada uma vez só. Três cópias dela giram
-     devagar numa tela pequena, que o CSS amplia: o desenho custa quase nada e o
-     navegador move uma camada em vez de várias. */
+     A capa vira uma mancha de cor borrada uma vez só. Quatro cópias dela giram e
+     passeiam numa tela pequena, e duas ondas entortam o conjunto, que escorre como
+     líquido. O CSS amplia essa tela: o desenho custa pouco e o navegador move uma
+     camada em vez de várias. */
   const BLOB = 160;
-  const ART_MS = 40;
+  const ART_MS = 32;
+  const WAVE = 20;              // sobra em volta do desenho, para a onda não mostrar a borda
   function paintBlob(image) {
     const flat = document.createElement('canvas');
     flat.width = flat.height = BLOB;
@@ -98,7 +100,10 @@ window.LyricsView = (() => {
   }
 
   function createArt(canvas) {
-    const c = canvas.getContext('2d');
+    const screen = canvas.getContext('2d');
+    const w = canvas.width + WAVE * 2, h = canvas.height + WAVE * 2;
+    const layer = () => Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
+    const c = layer(), bent = layer();
     let blobs = [];       // a capa atual por último; as antigas somem embaixo dela
     let drawn = 0;
     let turn = 40;        // segundos de giro, para começar com as cores já espalhadas
@@ -107,12 +112,22 @@ window.LyricsView = (() => {
       c.rotate(angle);
       c.drawImage(image, -size / 2, -size / 2, size, size);
     };
+    // Cada fileira anda de lado e cada coluna sobe ou desce, em ondas de tamanhos diferentes.
+    function bend(t) {
+      for (let y = 0; y < h; y++) {
+        const dx = WAVE * (0.6 * Math.sin(y / 21 + t * 0.9) + 0.4 * Math.sin(y / 13 - t * 0.6));
+        bent.drawImage(c.canvas, 0, y, w, 1, dx, y, w, 1);
+      }
+      for (let x = 0; x < canvas.width; x++) {
+        const dy = WAVE * (0.6 * Math.sin(x / 27 - t * 0.7) + 0.4 * Math.sin(x / 17 + t * 0.5));
+        screen.drawImage(bent.canvas, x + WAVE, 0, 1, h, x, dy - WAVE, 1, h);
+      }
+    }
     function draw(ts, still) {
       const dt = drawn ? Math.min(0.25, (ts - drawn) / 1000) : 0;
       if (drawn && ts - drawn < ART_MS) return;
       drawn = ts;
       if (!still) turn += dt;
-      const w = canvas.width, h = canvas.height;
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1;
       c.fillStyle = '#000';
@@ -121,9 +136,10 @@ window.LyricsView = (() => {
         blob.alpha = still ? (blob.leaving ? 0 : 1) : Math.max(0, Math.min(1, blob.alpha + (blob.leaving ? -dt : dt) / 1.2));
         c.globalAlpha = blob.alpha;
         const a = turn * Math.PI * 2;
-        spin(blob.flat, w / 2, h / 2, w * 1.5, a / 110);
-        spin(blob.round, w * (0.78 + 0.1 * Math.sin(a / 90)), h * (0.3 + 0.2 * Math.cos(a / 70)), w * 0.95, -a / 76);
-        spin(blob.round, w * (0.2 + 0.12 * Math.cos(a / 80)), h * (0.75 + 0.2 * Math.sin(a / 100)), w * 0.95, a / 92);
+        spin(blob.flat, w / 2, h / 2, w * 1.5, a / 48);
+        spin(blob.round, w * (0.7 + 0.24 * Math.sin(a / 19)), h * (0.36 + 0.28 * Math.cos(a / 15)), w * 0.9, -a / 26);
+        spin(blob.round, w * (0.28 + 0.24 * Math.cos(a / 17)), h * (0.68 + 0.28 * Math.sin(a / 21)), w * 0.9, a / 31);
+        spin(blob.round, w * (0.5 + 0.34 * Math.sin(a / 23 + 2)), h * (0.5 + 0.34 * Math.cos(a / 18 + 1)), w * 0.6, -a / 22);
       }
       blobs = blobs.filter((blob) => !blob.leaving || blob.alpha > 0);
       // Branco sobre a capa mais clara ainda precisa de contraste.
@@ -131,6 +147,7 @@ window.LyricsView = (() => {
       c.globalAlpha = 1;
       c.fillStyle = 'rgb(0 0 0 / 0.58)';
       c.fillRect(0, 0, w, h);
+      bend(turn);
     }
     return {
       draw,
