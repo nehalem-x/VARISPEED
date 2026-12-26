@@ -238,7 +238,7 @@ window.LyricsView = (() => {
           node.setAttribute('aria-hidden', 'true');
           inner.append(...[0, 1, 2].map(() => document.createElement('i')));
         } else {
-          inner.textContent = row.text;
+          if (synced && i === list.length - 1) inner.append(...splitWords(row.text)); else inner.textContent = row.text;
           if (synced) { node.type = 'button'; node.tabIndex = -1; node.dataset.row = String(i); }
         }
         node.append(inner);
@@ -357,24 +357,45 @@ window.LyricsView = (() => {
     /* ── desfecho ──
        Depois da última palavra, a linha fica acesa até a música acabar: uma luz
        passa por ela de tempos em tempos. Na coluna, as outras linhas se apagam. */
+    const FADE_MS = 700;
     let lit = null;
-    function unlight() {
+    let fading = null;        // termina de apagar a linha que saiu do desfecho
+    function unlight(soft) {
+      fading?.();
       if (!lit) return;
-      lit.el.classList.remove('is-final');
-      if (lit.text != null) lit.inner.textContent = lit.text;
-      delete el.root.dataset.final;
+      const { el: node, inner } = lit;
       lit = null;
-    }
-    // A luz anda por pedaços: letras na linha única, palavras na coluna.
-    function light(node, inner) {
-      const text = inner ? inner.textContent : null;
-      if (inner) {
-        inner.replaceChildren(...text.split('\n').flatMap((part, i) => [i ? '\n' : '', ...Model.linePieces(part).groups.flatMap((group) => {
-          const piece = document.createElement('span');
-          piece.textContent = group.join('').trim();
-          return [piece, group[group.length - 1] === ' ' ? ' ' : ''];
-        })]));
+      delete el.root.dataset.final;
+      let timer = 0;
+      fading = () => {
+        clearTimeout(timer);
+        fading = null;
+        node.classList.remove('is-final', 'is-fading');
+      };
+      if (!soft || reduced()) { fading(); return; }
+      // Tudo volta ao normal a partir de onde a luz estava.
+      const pieces = Array.from(node.querySelectorAll('[data-glow]'), (piece) => {
+        const { color, opacity, translate, textShadow } = getComputedStyle(piece);
+        return { piece, now: inner ? { color, textShadow } : { opacity, translate }, glow: getComputedStyle(piece, '::after').opacity };
+      });
+      node.classList.replace('is-final', 'is-fading');
+      const options = { duration: FADE_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)' };
+      for (const { piece, now, glow } of pieces) {
+        piece.animate([now, inner ? { color: '#fff', textShadow: '0 0 0.12em rgb(255 255 255 / 0), 0 0 0.45em rgb(255 255 255 / 0)' } : { opacity: 1, translate: '0 0' }], options);
+        if (!inner) piece.animate({ opacity: [glow, 0] }, { ...options, pseudoElement: '::after' });
       }
+      timer = setTimeout(fading, FADE_MS + 40);
+    }
+    // Na coluna a luz anda por palavra. A última linha já nasce dividida: dividir na hora
+    // de acender moveria as letras uma fração de pixel.
+    function splitWords(text) {
+      return text.split('\n').flatMap((part, i) => [i ? '\n' : '', ...Model.linePieces(part).groups.flatMap((group) => {
+        const piece = document.createElement('span');
+        piece.textContent = group.join('').trim();
+        return [piece, group[group.length - 1] === ' ' ? ' ' : ''];
+      })]);
+    }
+    function light(node, inner) {
       const pieces = inner ? Array.from(inner.children) : Array.from(node.querySelectorAll('.eph:not(.eph--space)'));
       pieces.forEach((piece, i) => {
         piece.dataset.glow = piece.textContent;
@@ -383,7 +404,7 @@ window.LyricsView = (() => {
       void node.offsetWidth;
       node.classList.add('is-final');
       el.root.dataset.final = '1';
-      lit = { el: node, inner, text };
+      lit = { el: node, inner };
     }
     function paintFinale(now) {
       const last = list.length - 1;
@@ -391,8 +412,8 @@ window.LyricsView = (() => {
       const node = lineView() ? (shown.row === last && !shown.out && now >= layer.ready ? layer.el : null)
         : active === last ? nodes[last].el : null;
       const on = node && clock() >= Model.finaleAt(list, host.duration() + (record?.offset || 0), host.rate());
-      if (lit && lit.el !== (on ? node : null)) unlight();
-      if (on && !lit) light(node, lineView() ? null : nodes[last].inner);
+      if (lit && lit.el !== (on ? node : null)) unlight(true);
+      if (on && !lit && !fading) light(node, lineView() ? null : nodes[last].inner);
     }
 
     /* ── uma linha por vez ──
@@ -400,6 +421,7 @@ window.LyricsView = (() => {
        texto do app (Motion.status). A que sai se dissolve na camada dela. */
     const lineView = () => el.root.dataset.view === 'line';
     const JUMP_MS = 120;        // num salto, a linha antiga sai do caminho logo
+    const LIT_OUT_MS = 420;
     let shown = { row: -1, out: false, layer: null };
     let heard = { time: -1, at: 0 };
     function clearLine() {
@@ -411,8 +433,15 @@ window.LyricsView = (() => {
     function leaveLine(ms) {
       const { layer } = shown;
       shown.out = true;
-      unlight();
       if (!layer) return;
+      // Acesa, a linha some inteira, com a luz junto.
+      if (lit?.el === layer.el && !reduced()) {
+        lit = null;
+        delete el.root.dataset.final;
+        layer.el.animate({ opacity: [1, 0] }, { duration: LIT_OUT_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)', fill: 'forwards' }).onfinish = () => layer.el.remove();
+        return;
+      }
+      unlight();
       if (layer.dots) {
         layer.inner.style.scale = '';
         layer.el.classList.remove('is-on');
@@ -437,7 +466,7 @@ window.LyricsView = (() => {
     function showLine(row) {
       if (shown.layer && !shown.out) leaveLine(JUMP_MS);
       // Arrastar a posição passa por muitas linhas: as que ainda somem saem já.
-      while (el.stage.children.length > 2) el.stage.firstChild.remove();
+      for (const old of el.stage.querySelectorAll(':scope > :not(.is-final)')) if (el.stage.children.length > 2) old.remove();
       const item = list[row];
       shown = { row, out: false, layer: null };
       el.lineText.textContent = item && !item.gap ? item.text : '';
