@@ -363,6 +363,7 @@ SOFTWARE.
           </section>
           <dl class="library__detail-rows" id="libraryDetailRows">
             <div class="library__detail-row"><dt>Velocidade salva</dt><dd class="mono" id="libraryDetailRate">—</dd></div>
+            <div class="library__detail-row" hidden><dt>Efeitos</dt><dd id="libraryDetailEffects">—</dd></div>
             <div class="library__detail-row"><dt>Duração original</dt><dd class="mono" id="libraryDetailDuration">—</dd></div>
             <div class="library__detail-row"><dt id="libraryDetailOutputLabel">Duração na velocidade salva</dt><dd class="mono" id="libraryDetailOutputDuration">—</dd></div>
             <div class="library__detail-row"><dt>Canais</dt><dd class="mono" id="libraryDetailChannels">—</dd></div>
@@ -603,10 +604,23 @@ SOFTWARE.
             <span class="mono" id="rDelta">Mesma duração</span>
             <button class="btn btn--outline" id="btnCompare" type="button" title="Segure para ouvir sem os ajustes (O)" disabled>Ouvir original</button>
           </div>
-          <div class="reverb">
-            <label class="lbl" for="reverb">Reverb</label>
-            <input class="slider" id="reverb" type="range" min="0" max="100" step="5" value="0" />
-            <span class="kv__v mono" id="reverbTag">0%</span>
+          <div class="presets styles" id="styles" role="group" aria-label="Estilos prontos de velocidade e efeitos"></div>
+          <div class="effects">
+            <div class="effect" title="Eco de uma sala">
+              <label class="lbl" for="reverb">Reverb</label>
+              <input class="slider" id="reverb" type="range" min="0" max="100" step="5" value="0" />
+              <span class="kv__v mono">0%</span>
+            </div>
+            <div class="effect" title="Reforça o som abaixo de 110 Hz">
+              <label class="lbl" for="bass">Graves</label>
+              <input class="slider" id="bass" type="range" min="0" max="100" step="5" value="0" />
+              <span class="kv__v mono">0%</span>
+            </div>
+            <div class="effect" title="O som dá voltas de um ouvido ao outro. Use fones.">
+              <label class="lbl" for="spin">8D</label>
+              <input class="slider" id="spin" type="range" min="0" max="100" step="5" value="0" />
+              <span class="kv__v mono">0%</span>
+            </div>
           </div>
         </div>
         <p class="field-error" id="rateError" role="alert" hidden></p>
@@ -696,6 +710,8 @@ SOFTWARE.
       <span class="ui-slot" id="fRateDownSlot"></span>
       <span class="mono focus__rate" id="fRate">100.0%</span>
       <span class="ui-slot" id="fRateUpSlot"></span>
+      <span class="focus__sep" aria-hidden="true"></span>
+      <span class="ui-slot" id="fVolumeSlot"></span>
     </div>
     <button class="btn btn--ghost btn--icon focus__exit" id="fExit" type="button" title="Sair (Esc)" aria-label="Sair do modo foco">
       <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg>

@@ -276,6 +276,8 @@
       channels: Math.max(0, finite(data.channels)),
       rate: finite(data.rate, 100),
       reverb: Math.min(100, Math.max(0, finite(data.reverb))),
+      bass: Math.min(100, Math.max(0, finite(data.bass))),
+      spin: Math.min(100, Math.max(0, finite(data.spin))),
       position: Math.max(0, finite(data.position)),
       createdAt: finite(data.createdAt, now()),
       lastOpenedAt: finite(data.lastOpenedAt, now()),
@@ -1024,6 +1026,9 @@
     const rateLabel = `${window.VarispeedCore.rateText(item.rate, 'pct')}%`;
     el.detailRate.textContent = rateLabel;
     el.detailDuration.textContent = formatTime(item.duration);
+    const effects = [['reverb', 'Reverb'], ['bass', 'Graves'], ['spin', '8D']].filter(([key]) => item[key] > 0);
+    el.detailEffects.textContent = effects.map(([key, name]) => `${name} ${item[key]}%`).join(', ');
+    el.detailEffects.parentElement.hidden = !effects.length;
     el.detailOutputLabel.textContent = `Duração a ${rateLabel}`;
     el.detailOutputDuration.textContent = item.rate > 0 ? formatTime(item.duration / (item.rate / 100)) : '—';
     el.detailChannels.textContent = item.channels === 1 ? 'Mono' : item.channels > 1 ? 'Estéreo' : 'Áudio';
@@ -1471,7 +1476,7 @@
       empty: $('libraryEmpty'),
       details: $('libraryDetails'),
       detailTitle: $('libraryDetailTitle'), detailSource: $('libraryDetailSource'),
-      detailDuration: $('libraryDetailDuration'), detailRate: $('libraryDetailRate'),
+      detailDuration: $('libraryDetailDuration'), detailRate: $('libraryDetailRate'), detailEffects: $('libraryDetailEffects'),
       detailChannels: $('libraryDetailChannels'), detailOrigin: $('libraryDetailOrigin'),
       detailClose: $('libraryDetailClose'),
       detailByline: $('libraryDetailByline'), detailOutputLabel: $('libraryDetailOutputLabel'),

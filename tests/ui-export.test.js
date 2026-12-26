@@ -20,7 +20,7 @@ function harness() {
   let finishRender;
   const calls={encodes:[],downloads:[],plans:[]};
   const state={loaded:true,exporting:false,rate:125,playing:false,meta:{name:'ensaio.wav',title:'ensaio',sampleRate:44100,channels:1,duration:10},buffer:{duration:10,numberOfChannels:1}};
-  const context={Core,el,state,renderOutput:(src,plan,sr,reverb)=>{calls.plans.push({plan,sr,reverb});return new Promise(resolve=>{finishRender=resolve});},outTimeText:(t)=>Core.fmtTime(t),cfg:k=>values[k],scope:{},performance:{now:()=>0},motionSweep:()=>false,syncStatusPriority(){},status(){},dot(){},repaintScope(){},announceExport(){},celebrateExport(){},setTimeout(){},window:{Motion:{cancel(){}}},URL:{createObjectURL:()=>'blob:fixture',revokeObjectURL(){}},document:{createElement:()=>({click(){calls.downloads.push(this.download)}})},encodeWav:async(chans,sr,depth,opts)=>{calls.encodes.push({depth,opts});return {size:100};}};
+  const context={Core,el,state,effectValues:()=>({reverb:state.reverb||0,bass:state.bass||0,spin:state.spin||0}),hasEffects:()=>Core.EFFECTS.some(k=>state[k]>0),renderOutput:(src,plan,sr,values)=>{calls.plans.push({plan,sr,values});return new Promise(resolve=>{finishRender=resolve});},outTimeText:(t)=>Core.fmtTime(t),cfg:k=>values[k],scope:{},performance:{now:()=>0},motionSweep:()=>false,syncStatusPriority(){},status(){},dot(){},repaintScope(){},announceExport(){},celebrateExport(){},setTimeout(){},window:{Motion:{cancel(){}}},URL:{createObjectURL:()=>'blob:fixture',revokeObjectURL(){}},document:{createElement:()=>({click(){calls.downloads.push(this.download)}})},encodeWav:async(chans,sr,depth,opts)=>{calls.encodes.push({depth,opts});return {size:100};}};
   vm.runInNewContext(app.slice(start,end)+'\nglobalThis.renderSummary=renderExportSummary;', context);
   return {values,el,state,calls,render:context.renderSummary,click:()=>click(),finish:()=>finishRender([])};
 }
@@ -60,7 +60,7 @@ test('Trecho marcado exporta só o trecho, com nome e resumo próprios', async()
   const h=harness();h.state.region={start:2,end:7};h.render();
   assert.equal(h.el.exportLabel.textContent,'Exportar trecho');
   assert.equal(h.el.exportName.textContent,'ensaio trecho_125-0pct.wav');
-  assert.equal(h.el.exportProcessing.textContent,'Trecho de 0:02.00 a 0:07.00. Pico normalizado a -1.0 dBFS');
+  assert.equal(h.el.exportProcessing.textContent,'Trecho de 0:02.00 a 0:07.00, com 0:05.00. Pico normalizado a -1.0 dBFS');
   const pending=h.click();h.finish();await pending;
   assert.equal(h.calls.plans[0].plan.from,88200);
   assert.equal(h.calls.plans[0].plan.frames,192000);
@@ -71,8 +71,18 @@ test('Reverb sai em estéreo, com espaço para o eco terminar e sem estourar', a
   assert.match(h.el.exportFormat.textContent,/2 canais$/);
   assert.equal(h.el.exportProcessing.textContent,'Reverb a 40%');
   const pending=h.click();h.finish();await pending;
-  assert.equal(h.calls.plans[0].reverb,40);
+  assert.equal(h.calls.plans[0].values.reverb,40);
   assert.equal(h.calls.plans[0].plan.channels,2);
+  assert.equal(h.calls.encodes[0].opts.protect,true);
+});
+
+test('Graves e 8D entram no resumo e no arquivo', async()=>{
+  const h=harness();h.state.bass=30;h.state.spin=75;h.values['export.normalize']=false;h.render();
+  assert.match(h.el.exportFormat.textContent,/2 canais$/);
+  assert.match(h.el.exportProcessing.textContent,/Graves a 30%/);
+  assert.match(h.el.exportProcessing.textContent,/8D a 75%/);
+  const pending=h.click();h.finish();await pending;
+  assert.deepEqual({...h.calls.plans[0].values},{reverb:0,bass:30,spin:75});
   assert.equal(h.calls.encodes[0].opts.protect,true);
 });
 
