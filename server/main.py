@@ -458,6 +458,25 @@ class ExtractionLogger(QuietLogger):
         self._track(msg)
 
 
+# O yt-dlp responde em inglês técnico. Cada par é o que ele diz e o que a pessoa lê.
+FRIENDLY_ERRORS = (
+    (r"getaddrinfo failed|name or service not known|temporary failure in name resolution|network is unreachable",
+     "Sem conexão com a internet, ou o site está fora do ar. Confira a rede e tente de novo."),
+    (r"not available in your country|geo[- ]?restrict|not made this video available in your country",
+     "O site não libera esta mídia no seu país."),
+    (r"unsupported url", "Este site não é compatível com a importação por link."),
+    (r"video unavailable|has been removed|no longer available|account .*terminated|http error 404",
+     "Esta mídia não existe mais ou foi removida."),
+    (r"http error 403", "O site recusou o download. Atualize o yt-dlp em Configurações, Sistema, e tente de novo."),
+    (r"http error 429|too many requests", "O site pediu uma pausa por excesso de acessos. Tente de novo em alguns minutos."),
+    (r"http error 5\d\d", "O site está com problemas. Tente de novo em alguns minutos."),
+    (r"timed out|timeout", "O site demorou demais para responder. Tente de novo."),
+    (r"fragment .*not found|unable to continue|giving up after",
+     "O download falhou no meio. Confira a rede e tente de novo."),
+    (r"drm protected|drm protection", "Esta mídia tem proteção contra cópia e não pode ser importada."),
+)
+
+
 def _clean_error(exc: Exception) -> str:
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(exc)).strip()
     text = re.sub(r"^ERROR:\s*", "", text, flags=re.I)
@@ -483,6 +502,9 @@ def _clean_error(exc: Exception) -> str:
             "Não foi possível ler a sessão do navegador escolhido. Confirme que o YouTube está "
             "conectado nesse navegador; se necessário, feche-o completamente e tente novamente."
         )
+    for pattern, message in FRIENDLY_ERRORS:
+        if re.search(pattern, text, re.I):
+            return message
     return text[-1000:] or "O yt-dlp não conseguiu processar esse endereço."
 
 
@@ -508,7 +530,19 @@ def _authentication_error_code(exc: Exception, auth_browser: str = "") -> str:
     return "authentication_required"
 
 
-def _authentication_error(exc: Exception, auth_browser: str = "") -> HTTPException:
+def _is_youtube(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower().rstrip(".")
+    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+
+
+def _authentication_error(exc: Exception, auth_browser: str = "", url: str = "") -> HTTPException:
+    if url and not _is_youtube(url):
+        # A janela de login é só do YouTube; nos outros sites ela nunca resolveria.
+        return HTTPException(status_code=401, detail={
+            "code": "site_login_required",
+            "message": "Este site pede login. Escolha um navegador já conectado ou um arquivo de cookies "
+            "em Configurações, Biblioteca, Opções avançadas.",
+        })
     code = _authentication_error_code(exc, auth_browser)
     message = SESSION_EXPIRED_MESSAGE if code == "youtube_session_expired" else _clean_error(exc)
     return HTTPException(status_code=401, detail={"code": code, "message": message})
@@ -560,6 +594,10 @@ def _validate_url(raw: str) -> str:
     return value
 
 
+def _retry_wait(n: int) -> float:
+    return min(4.0, 0.5 * 2**n)
+
+
 def _common_opts(auth_browser: str = "", auth_profile: str = "", *, allow_account: bool = True) -> dict[str, Any]:
     """Opções comuns do yt-dlp.
 
@@ -574,6 +612,12 @@ def _common_opts(auth_browser: str = "", auth_profile: str = "", *, allow_accoun
         "socket_timeout": 25,
         "retries": 3,
         "fragment_retries": 3,
+        # Sem isto, um pedaço que falha some da música e a importação parece certa.
+        "skip_unavailable_fragments": False,
+        "retry_sleep_functions": {"http": _retry_wait, "fragment": _retry_wait},
+        # De uma playlist basta saber que é uma: ela é recusada em seguida.
+        "extract_flat": "in_playlist",
+        "playlist_items": "1",
         "cachedir": False,
     }
     if not allow_account:
@@ -657,10 +701,7 @@ def _single_media(info: Any) -> dict[str, Any]:
 def _auth_mode_for_url(url: str, auth_browser: str) -> str:
     if auth_browser not in {"auto", "dedicated"}:
         return auth_browser
-    host = (urlparse(url).hostname or "").lower().rstrip(".")
-    if host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com"):
-        return auth_browser
-    return ""
+    return auth_browser if _is_youtube(url) else ""
 
 
 def _extract_info_once(
@@ -748,7 +789,7 @@ def _extract_info_sync(
     except yt_dlp.utils.DownloadError as exc:
         _mark_dedicated_result(exc, auth_browser)
         if _requires_authentication(exc):
-            raise _authentication_error(exc, auth_browser) from exc
+            raise _authentication_error(exc, auth_browser, url) from exc
         raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
@@ -782,7 +823,7 @@ def _download_refusal(info: dict[str, Any]) -> str:
 class _DownloadWatch:
     """Acompanha os bytes baixados e interrompe o que não deve continuar.
 
-    O max_filesize do yt-dlp só age quando o site informa o tamanho. Aqui o
+    O max_filesize do yt-dlp só age quando o site informa o tamanho, e desiste sem dizer por quê. Aqui o
     limite vale para o que já chegou, e um stream sem tamanho nem duração tem
     também um tempo máximo.
     """
@@ -797,6 +838,8 @@ class _DownloadWatch:
         self.started = self.started or time.monotonic()
         info = progress.get("info_dict") or {}
         size_known = progress.get("total_bytes") or progress.get("total_bytes_estimate") or info.get("duration")
+        if MAX_FILESIZE_MB > 0 and (progress.get("total_bytes") or 0) > MAX_FILESIZE_MB * 1024 * 1024:
+            self.refuse(f"O arquivo passa do limite de {MAX_FILESIZE_MB} MB.")
         if MAX_FILESIZE_MB > 0 and (progress.get("downloaded_bytes") or 0) > MAX_FILESIZE_MB * 1024 * 1024:
             self.refuse(f"O download passou do limite de {MAX_FILESIZE_MB} MB e foi interrompido.")
         if not size_known and time.monotonic() - self.started > UNKNOWN_LENGTH_SECONDS:
@@ -833,7 +876,8 @@ def _download_sync(
             # M4A e WebM são preferidos por terem bom suporte nos navegadores
             # atuais e evitarem uma transcodificação desnecessária no servidor.
             "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
-            "outtmpl": str(temp_dir / "%(id)s.%(ext)s"),
+            # Nome fixo: um id longo ou reservado no Windows impediria gravar.
+            "outtmpl": str(temp_dir / "audio.%(ext)s"),
             "overwrites": True,
             # Lives, mídias longas e arquivos grandes são recusados antes de
             # baixar (antes, a checagem só vinha depois do download inteiro).
@@ -842,7 +886,6 @@ def _download_sync(
         })
         if MAX_FILESIZE_MB > 0:
             limit = MAX_FILESIZE_MB * 1024 * 1024
-            opts["max_filesize"] = limit
             # O FFmpeg baixa num processo à parte, que não passa por watch.
             opts["external_downloader_args"] = {"ffmpeg_o": ["-fs", str(limit)]}
         return opts
@@ -932,7 +975,7 @@ def _download_sync(
         _discard_download_dir(temp_dir)
         _mark_dedicated_result(exc, auth_browser)
         if _requires_authentication(exc):
-            raise _authentication_error(exc, auth_browser) from exc
+            raise _authentication_error(exc, auth_browser, url) from exc
         raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
     except Exception as exc:
         _discard_download_dir(temp_dir)

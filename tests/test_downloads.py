@@ -47,6 +47,20 @@ class SlowRadio(EndlessRadio):
     pause = 0.02
 
 
+class BigFile(EndlessRadio):
+    """Diz o tamanho só na hora do download, como um link direto comum."""
+
+    def do_GET(self) -> None:  # noqa: N802
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Content-Length", str(50 * 1024 * 1024))
+        self.end_headers()
+        try:
+            self.wfile.write(self.chunk)
+        except OSError:
+            pass
+
+
 def request_from(host: str = "127.0.0.1", origin: str = "", gone: threading.Event | None = None) -> Request:
     async def receive() -> dict[str, object]:
         while not (gone and gone.is_set()):
@@ -101,6 +115,13 @@ class LimitTests(DownloadCase):
     def test_stream_without_size_stops_at_the_byte_limit(self) -> None:
         with mock.patch.object(main, "MAX_FILESIZE_MB", 2):
             self.assertIn("2 MB", self.refused(self.radio()).detail)
+
+    def test_file_over_the_limit_says_so(self) -> None:
+        with mock.patch.object(main, "MAX_FILESIZE_MB", 2):
+            self.assertIn("limite de 2 MB", self.refused(self.radio(BigFile)).detail)
+
+    def test_missing_fragment_fails_the_import(self) -> None:
+        self.assertIs(main._common_opts()["skip_unavailable_fragments"], False)
 
     def test_stream_without_size_or_duration_stops_at_the_time_limit(self) -> None:
         with mock.patch.object(main, "UNKNOWN_LENGTH_SECONDS", 0.5):

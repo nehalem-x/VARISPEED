@@ -15,6 +15,7 @@ from starlette.requests import Request
 from server.main import (
     DEDICATED_AUTH,
     _auth_mode_for_url,
+    _authentication_error,
     _authentication_error_code,
     _clean_error,
     _common_opts,
@@ -94,6 +95,18 @@ class YtDlpAuthTests(unittest.TestCase):
         # O botão "Entrar no YouTube" fica na própria barra de link.
         self.assertEqual(message, "Este vídeo precisa de login no YouTube.")
         self.assertNotIn("--cookies", message)
+
+    def test_login_de_outro_site_nao_manda_entrar_no_youtube(self) -> None:
+        error = Exception("ERROR: login required. Use --cookies")
+        detail = _authentication_error(error, "", "https://www.instagram.com/reel/x/").detail
+        self.assertEqual(detail["code"], "site_login_required")
+        self.assertNotIn("YouTube", detail["message"])
+        self.assertEqual(_authentication_error(error, "", "https://youtu.be/x").detail["code"], "authentication_required")
+
+    def test_erros_comuns_saem_em_portugues(self) -> None:
+        for raw in ("ERROR: [youtube] x: Video unavailable", "HTTP Error 403: Forbidden",
+                    "<urlopen error [Errno 11001] getaddrinfo failed>", "ERROR: Unsupported URL: https://x"):
+            self.assertNotIn("rror", _clean_error(Exception(raw)), raw)
 
     def test_conta_reconhecida_com_provider_pronto_nao_finge_cookie_invalido(self) -> None:
         error = Exception("This video is age-restricted")
