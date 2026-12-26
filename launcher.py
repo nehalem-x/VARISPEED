@@ -20,6 +20,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -42,7 +43,20 @@ APP_PORT = port_choice.saved_port()
 STARTUP_URL = f"http://{STARTUP_HOST}:{STARTUP_PORT}/"
 APP_URL = f"http://{APP_HOST}:{APP_PORT}/"
 HEALTH_URL = f"http://{APP_HOST}:{APP_PORT}/api/health"
-LOG_DIR = ROOT / "logs"
+
+
+def _log_dir() -> Path:
+    """logs/ na pasta do app ou, se ela só permite leitura, na pasta do usuário."""
+    folder = ROOT / "logs"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            return folder
+    except OSError:
+        return ytdlp_update.storage_root() / "logs"
+
+
+LOG_DIR = _log_dir()
 LOG_FILE = LOG_DIR / "startup.log"
 VENV_DIR = ROOT / ".venv"
 # O download pronto traz o Python e o Node em runtime/, já com as
@@ -129,8 +143,8 @@ class StartupState:
         with self.lock:
             self.logs.append(line)
             self.logs = self.logs[-80:]
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
         try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
             with LOG_FILE.open("a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
         except OSError:
@@ -377,17 +391,25 @@ def _auto_update_ytdlp(current: str) -> str:
     """Atualiza o yt-dlp no máximo uma vez por dia. Sem rede ou com falha, segue
     com a versão instalada: abrir o app é mais importante que atualizar."""
     prefs = ytdlp_update.load_prefs()
-    if not ytdlp_update.auto_check_due(prefs):
+    # As Configurações também consultam a versão e guardam o resultado. Se já se
+    # sabe que há uma mais nova, não é preciso esperar a próxima consulta.
+    latest = prefs["latest"] if prefs["auto"] and ytdlp_update.is_newer(prefs["latest"], current) else ""
+    if not latest:
+        if not ytdlp_update.auto_check_due(prefs):
+            return current
+        STATE.set_step("ytdlp", "active", "Procurando atualização")
+        try:
+            latest = ytdlp_update.latest_version(prefs["channel"], timeout=4)
+        except Exception as exc:  # noqa: BLE001 - offline ou PyPI fora do ar
+            STATE.log(f"Consulta de versão do yt-dlp falhou: {exc}")
+            return current
+        ytdlp_update.save_latest(prefs["channel"], latest)
+    if not ytdlp_update.is_newer(latest, current) or not ytdlp_update.may_retry(prefs):
         return current
-    STATE.set_step("ytdlp", "active", "Procurando atualização")
     try:
-        latest = ytdlp_update.latest_version(prefs["channel"], timeout=4)
-    except Exception as exc:  # noqa: BLE001 - offline ou PyPI fora do ar
-        STATE.log(f"Consulta de versão do yt-dlp falhou: {exc}")
-        return current
-    ytdlp_update.save_latest(prefs["channel"], latest)
-    if not ytdlp_update.is_newer(latest, current):
-        return current
+        ytdlp_update.save_prefs(tried_at=time.time())
+    except OSError as exc:
+        STATE.log(f"Não foi possível guardar a tentativa de atualização: {exc}")
 
     STATE.set_stage("ATUALIZANDO YT-DLP", f"Instalando yt-dlp {latest}...")
     STATE.set_step("ytdlp", "active", f"Atualizando para {latest}")
@@ -806,8 +828,6 @@ def _open_running_app() -> bool:
 
 
 def main() -> int:
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-
     server, status = _claim_startup_screen()
     if server is None:
         _join_running_launcher(status or {})

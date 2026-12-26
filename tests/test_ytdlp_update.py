@@ -262,6 +262,23 @@ class LauncherAutoUpdateTests(unittest.TestCase):
             self.assertEqual(self.launcher._auto_update_ytdlp("2026.10.10"), "2026.10.10")
             upgrade.assert_called_once()
 
+    def test_known_newer_version_is_installed_without_waiting_a_day(self):
+        # A tela de Configurações acabou de consultar e guardar a versão nova.
+        ytdlp_update.save_latest("stable", "2026.10.10")
+        with (
+            mock.patch.object(ytdlp_update, "latest_version") as query,
+            mock.patch.object(ytdlp_update, "run_upgrade", return_value=(False, "erro")) as upgrade,
+        ):
+            self.launcher._auto_update_ytdlp("2026.8.19")
+            query.assert_not_called()
+            upgrade.assert_called_once()
+            # Falhou: não tenta de novo a cada abertura.
+            self.launcher._auto_update_ytdlp("2026.8.19")
+            upgrade.assert_called_once()
+            ytdlp_update.save_prefs(tried_at=0.0, auto=False)
+            self.launcher._auto_update_ytdlp("2026.8.19")
+            upgrade.assert_called_once()
+
     def test_offline_or_disabled_keeps_the_installed_version(self):
         with mock.patch.object(ytdlp_update, "latest_version", side_effect=OSError("offline")):
             self.assertEqual(self.launcher._auto_update_ytdlp("2026.8.19"), "2026.8.19")

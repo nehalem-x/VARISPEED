@@ -26,7 +26,8 @@ PYPI_URL = "https://pypi.org/pypi/yt-dlp/json"
 PACKAGE_SPEC = "yt-dlp[default]"
 CHANNELS = ("stable", "nightly")
 AUTO_CHECK_INTERVAL = 24 * 60 * 60
-DEFAULT_PREFS: dict[str, Any] = {"auto": True, "channel": "stable", "checked_at": 0.0, "latest": ""}
+RETRY_INTERVAL = 60 * 60
+DEFAULT_PREFS: dict[str, Any] = {"auto": True, "channel": "stable", "checked_at": 0.0, "latest": "", "tried_at": 0.0}
 # Ler, mudar e gravar é um passo só. No Windows, trocar o arquivo falha se
 # outra thread estiver com ele aberto, por isso a leitura também espera.
 _PREFS_LOCK = threading.RLock()
@@ -55,8 +56,9 @@ def load_prefs() -> dict[str, Any]:
             prefs["auto"] = saved["auto"]
         if saved.get("channel") in CHANNELS:
             prefs["channel"] = saved["channel"]
-        if isinstance(saved.get("checked_at"), (int, float)):
-            prefs["checked_at"] = float(saved["checked_at"])
+        for key in ("checked_at", "tried_at"):
+            if isinstance(saved.get(key), (int, float)):
+                prefs[key] = float(saved[key])
         if isinstance(saved.get("latest"), str):
             prefs["latest"] = saved["latest"][:64]
     return prefs
@@ -175,6 +177,12 @@ def auto_check_due(prefs: dict[str, Any], now: float | None = None) -> bool:
         return False
     now = time.time() if now is None else now
     return now - float(prefs.get("checked_at") or 0) >= AUTO_CHECK_INTERVAL
+
+
+def may_retry(prefs: dict[str, Any], now: float | None = None) -> bool:
+    """Depois de uma instalação que falhou, espera um pouco antes de tentar de novo."""
+    now = time.time() if now is None else now
+    return now - float(prefs.get("tried_at") or 0) >= RETRY_INTERVAL
 
 
 def _hidden_window() -> dict[str, Any]:
