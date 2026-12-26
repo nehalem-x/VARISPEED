@@ -2889,6 +2889,7 @@
   lyrics = window.LyricsView.create({
     song: () => (state.loaded ? state.meta : null),
     time: () => state.audio.currentTime || 0,
+    duration: () => state.audio.duration || 0,
     rate: () => state.rate / 100,
     playing: () => state.playing,
     seek: (t) => seek(t),

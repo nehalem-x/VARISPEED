@@ -3696,6 +3696,49 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   .lyrics__cover { width: min(60%, 30vh); }
   .lyrics__side { gap: var(--space-3); }
 }
+/* desfecho: a última linha fica acesa até a música acabar. Na linha única, o brilho é
+   uma cópia de cada letra com a sombra pronta, e só a opacidade dela anda. Na coluna, a
+   sombra é do próprio texto, que continua corrido: quebra, direção e leitura não mudam. */
+.lyrics__shown.is-final [data-glow] {
+  position: relative;
+  display: inline-block;
+  opacity: 0.84;
+  filter: none;
+  transition: opacity 1.6s ease-out;
+  animation: lyricsLift 6s ease-in-out var(--glow-at, 0ms) infinite;
+}
+.lyrics__shown.is-final [data-glow]::after {
+  content: attr(data-glow);
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  text-shadow: 0 0 0.12em rgb(255 255 255 / 0.9), 0 0 0.42em rgb(255 255 255 / 0.75), 0 0 1em rgb(255 255 255 / 0.5);
+  opacity: 0;
+  pointer-events: none;
+  animation: lyricsGlow 6s ease-in-out var(--glow-at, 0ms) infinite, lyricsHalo 1.6s ease-out both;
+  animation-composition: add;
+}
+@keyframes lyricsLift { 0%, 34%, 100% { translate: 0 0; } 12% { translate: 0 -0.05em; opacity: 1; } }
+@keyframes lyricsGlow { 0%, 40%, 100% { opacity: 0; } 12% { opacity: 0.75; } }
+@keyframes lyricsHalo { from { opacity: 0; } to { opacity: 0.25; } }
+.lyrics__row.is-final [data-glow] {
+  opacity: 0.84;
+  text-shadow: 0 0 0.12em rgb(255 255 255 / 0.22), 0 0 0.45em rgb(255 255 255 / 0.18);
+  transition: opacity 1.6s ease-out, text-shadow 1.6s ease-out;
+  animation: lyricsShine 6s ease-in-out var(--glow-at, 0ms) infinite;
+}
+@keyframes lyricsShine {
+  12% { opacity: 1; text-shadow: 0 0 0.12em rgb(255 255 255 / 0.9), 0 0 0.45em rgb(255 255 255 / 0.8); }
+  38% { opacity: 0.84; text-shadow: 0 0 0.12em rgb(255 255 255 / 0.22), 0 0 0.45em rgb(255 255 255 / 0.18); }
+}
+.lyrics__shown { transition: scale 600ms ease-out; }
+.lyrics__shown.is-final { scale: 1.05; transition: scale 12s cubic-bezier(0.2, 0.6, 0.3, 1); }
+.lyrics__row.is-final > span { scale: 1.05; transition-duration: 200ms, 200ms, 12s; }
+.lyrics[data-final]:not([data-free]) .lyrics__row:not(.is-on, :focus-visible) { pointer-events: none; }
+.lyrics[data-final]:not([data-free]) .lyrics__row:not(.is-on, :focus-visible) > span { opacity: 0; transition-duration: 1800ms; }
+[data-motion='reduced'] .lyrics .is-final [data-glow] { animation: none; }
+[data-motion='reduced'] .lyrics .is-final [data-glow]::after { animation: none; opacity: 0.4; }
+
 /* uma linha por vez: só a linha atual, no centro. Música e controles aparecem
    com o mouse, o toque ou o teclado e somem depois. */
 .lyrics__line { position: relative; grid-area: 1 / 1; min-width: 0; min-height: 0; padding: 0 var(--lyrics-pad); }
@@ -3751,7 +3794,8 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
 }
 @media (prefers-contrast: more) {
   .lyrics__art { display: none; }
-  .lyrics__row > span { opacity: 0.78; filter: none; }
+  .lyrics__row > span,
+  .lyrics[data-final]:not([data-free]) .lyrics__row:not(.is-on, :focus-visible) > span { opacity: 0.78; filter: none; }
 }
 
 /* ═══ responsive v2 — degradação estrutural previsível ════

@@ -184,7 +184,7 @@ window.LyricsView = (() => {
   }
 
   /* host: song() → { name, title, byline, duration, thumbnail } | null,
-           time(), rate(), playing(), seek(t), view(), setView(v), onOpen(), onClose() */
+           time(), duration(), rate(), playing(), seek(t), view(), setView(v), onOpen(), onClose() */
   function create(host) {
     const el = {
       root: $('lyrics'), art: $('lyricsArt'), cover: $('lyricsCover'), coverImage: $('lyricsCoverImage'),
@@ -226,6 +226,7 @@ window.LyricsView = (() => {
       clearTimeout(freeTimer);
       delete el.root.dataset.free;
       clearLine();
+      unlight();
       const parsed = record ? Model.parse(record.text) : { synced: false, lines: [] };
       synced = parsed.synced;
       list = synced ? Model.rows(parsed.lines) : parsed.lines;
@@ -340,7 +341,7 @@ window.LyricsView = (() => {
       lastFrame = now;
       art.draw(ts, reduced());
       if (!synced || !nodes.length || el.root.dataset.mode !== 'text') return;
-      if (lineView()) { paintLine(now); return; }
+      if (lineView()) { paintLine(now); paintFinale(now); return; }
       const next = Model.activeRow(list, clock() + LEAD * host.rate());
       if (next !== active) {
         const left = nodes[active];
@@ -350,6 +351,48 @@ window.LyricsView = (() => {
       }
       step(performance.now() / 1000, dt);
       paintGap(nodes[active], list[active], now);
+      paintFinale(now);
+    }
+
+    /* ── desfecho ──
+       Depois da última palavra, a linha fica acesa até a música acabar: uma luz
+       passa por ela de tempos em tempos. Na coluna, as outras linhas se apagam. */
+    let lit = null;
+    function unlight() {
+      if (!lit) return;
+      lit.el.classList.remove('is-final');
+      if (lit.text != null) lit.inner.textContent = lit.text;
+      delete el.root.dataset.final;
+      lit = null;
+    }
+    // A luz anda por pedaços: letras na linha única, palavras na coluna.
+    function light(node, inner) {
+      const text = inner ? inner.textContent : null;
+      if (inner) {
+        inner.replaceChildren(...text.split('\n').flatMap((part, i) => [i ? '\n' : '', ...Model.linePieces(part).groups.flatMap((group) => {
+          const piece = document.createElement('span');
+          piece.textContent = group.join('').trim();
+          return [piece, group[group.length - 1] === ' ' ? ' ' : ''];
+        })]));
+      }
+      const pieces = inner ? Array.from(inner.children) : Array.from(node.querySelectorAll('.eph:not(.eph--space)'));
+      pieces.forEach((piece, i) => {
+        piece.dataset.glow = piece.textContent;
+        piece.style.setProperty('--glow-at', `${Math.round(i * Math.min(inner ? 190 : 70, 2400 / pieces.length))}ms`);
+      });
+      void node.offsetWidth;
+      node.classList.add('is-final');
+      el.root.dataset.final = '1';
+      lit = { el: node, inner, text };
+    }
+    function paintFinale(now) {
+      const last = list.length - 1;
+      const { layer } = shown;
+      const node = lineView() ? (shown.row === last && !shown.out && now >= layer.ready ? layer.el : null)
+        : active === last ? nodes[last].el : null;
+      const on = node && clock() >= Model.finaleAt(list, host.duration() + (record?.offset || 0), host.rate());
+      if (lit && lit.el !== (on ? node : null)) unlight();
+      if (on && !lit) light(node, lineView() ? null : nodes[last].inner);
     }
 
     /* ── uma linha por vez ──
@@ -368,6 +411,7 @@ window.LyricsView = (() => {
     function leaveLine(ms) {
       const { layer } = shown;
       shown.out = true;
+      unlight();
       if (!layer) return;
       if (layer.dots) {
         layer.inner.style.scale = '';
@@ -411,8 +455,8 @@ window.LyricsView = (() => {
         return;
       }
       node.style.setProperty('--fit', Model.lineFit(item.text).toFixed(3));
-      shown.layer = { el: node };
       const { enter, stretch } = Model.lineTiming(list, row, host.rate());
+      shown.layer = { el: node, ready: performance.now() / 1000 + (enter + 240 * stretch) / 1000 };
       for (const text of item.text.split('\n')) {
         const phrase = document.createElement('p');
         const { groups, tight } = Model.linePieces(text);
@@ -451,6 +495,7 @@ window.LyricsView = (() => {
       const before = el.root.dataset.view;
       layout();
       if (!isOpen || el.root.dataset.view === before) return;
+      unlight();
       clearLine();
       nodes.forEach(settle);
       following = true;
