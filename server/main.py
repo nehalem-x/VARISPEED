@@ -341,6 +341,7 @@ PUBLIC_FILES = {
     "lyrics-model.js",
     "lyrics.js",
     "video-model.js",
+    "lyrics-orbit.js",
     "lyrics-video.js",
     "app.js",
     "assets/cat-brand-light.png",

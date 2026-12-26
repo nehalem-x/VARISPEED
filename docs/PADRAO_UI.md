@@ -153,7 +153,7 @@ Quando a última palavra termina, a linha final vira o desfecho: acende, as letr
 
 "Criar vídeo" troca a letra por duas colunas: a prévia em pé e o painel do corte. Na barra, a onda da música inteira fica apagada e o trecho, claro, com uma ponta de 4 px em cada lado e área de toque de 28 px. O botão principal vira "Cancelar" enquanto gera, com a barra de progresso logo abaixo. O lugar da barra e do aviso já fica reservado, para o painel não pular.
 
-Os três pontos dos trechos sem voz são redondos, como os do indicador de espera. Os demais controles seguem os cantos retos.
+Os três pontos dos trechos sem voz são redondos, como os do indicador de espera. Em volta deles gira uma fita de treze fios finos e brancos, com uma luz que corre por ela. A batida acelera a volta e abre a fita um pouco, sempre com subida e descida graduais. Com movimento reduzido, ficam só os pontos. Os demais controles seguem os cantos retos.
 
 Os controles somem depois de três segundos sem mouse, toque ou teclado, só com a música tocando e a letra na tela. Com movimento reduzido, a troca de linha é imediata e o fundo fica parado.
 

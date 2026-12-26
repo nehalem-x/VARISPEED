@@ -85,6 +85,7 @@ Letra da música:
 - O botão do microfone ou `T` abre a letra em tela cheia, com a capa e as cores dela escorrendo no fundo.
 - A letra acompanha a música em qualquer velocidade, com movimento suave, e um clique numa linha leva até ela.
 - Também dá para ver uma linha por vez, sozinha no centro da tela, com a animação de texto do VARISPEED. `V` troca entre ela e a coluna.
+- Nos trechos sem voz, linhas finas giram em volta dos três pontos e aceleram nas batidas da música.
 - Quando a voz termina e a música continua, a última linha fica acesa na tela, com uma luz passando por ela.
 - "Criar vídeo" corta um trecho e gera um MP4 em pé com a música, a capa e a letra animada, pronto para o status do WhatsApp.
 - A busca no LRCLIB só acontece quando você pede. Também dá para abrir ou arrastar um arquivo `.lrc`.

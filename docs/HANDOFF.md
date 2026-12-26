@@ -142,6 +142,8 @@ Biblioteca persistente, projeções puras dos dados e a engine de física e câm
 
 Tela da letra, contas sem DOM e a busca no LRCLIB (seção 13.1).
 
+`lyrics-orbit.js` lê o ritmo da música e desenha as linhas em volta dos três pontos.
+
 `lyrics-video.js`, `video-model.js` e `server/cover.py` geram o vídeo de um trecho (seção 13.2).
 
 ### 2.11 `index.html` e `styles.css`
@@ -708,6 +710,10 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 - `lyrics.view` escolhe entre a coluna e uma linha por vez. No segundo modo, cada linha é uma camada em `#lyricsStage` e entra com `Motion.status()` (`persist`, `groups`, `fit`, `stretch`). `lineTiming()` reparte a duração da linha, no tempo de quem ouve, para entrada, assentamento e saída caberem nela; a saída termina antes da próxima linha. Pausada, a linha não some: `Motion.recall()` a traz de volta. `linePieces()` decide o que entra de cada vez: letra por letra, ou por palavra nas escritas em que as letras se ligam ou correm para a esquerda. `motion.status` não vale aqui, porque a animação é o próprio modo; `motion.level`, sim. O texto para leitores de tela fica em `#lyricsLineText`, fora dos glifos.
 - A última linha fica até a música acabar. `finaleAt()` diz quando ela acende: na linha vazia que fecha o LRC ou, sem ela, depois do tempo estimado de canto, e no mínimo 4 s antes do fim da música. `light()` acende e `unlight()` apaga a partir de onde a luz estiver. No desfecho, não anime escala nem opacidade da linha inteira: o navegador redesenha o texto em outra camada e as letras andam uma fração de pixel de uma vez. Por isso a última linha da coluna já nasce dividida em palavras, e nela a luz anima cor e sombra.
 - O fundo é a capa borrada uma vez. Quatro cópias giram e passeiam num canvas de 192 × 120 que o CSS amplia, e `bend()` entorta o conjunto em ondas, uma fileira e uma coluna por vez. Camadas grandes com `transform` no lugar dele derrubam os quadros em computadores sem placa de vídeo.
+- As linhas em volta dos três pontos saem do áudio decodificado, sem passar pelo analisador. `createTrack()` lê 1,5 s de música por quadro enquanto a tela está aberta e guarda 60 leituras por segundo. Cada instante da música tem sempre o mesmo desenho, e o vídeo usa a leitura direto. Como a leitura conhece o que vem depois, a subida da batida é suave e chega na hora.
+- `currentTime` avança em passos desiguais (medido: de metade a uma vez e meia por quadro). `createClock()` anda por conta própria e corrige a diferença aos poucos. Sem ele, a rotação treme.
+- Na tela, `createView()` fica entre a leitura e o desenho. Ao buscar uma posição, repetir um trecho ou mudar a velocidade, o giro continua de onde estava e o brilho muda aos poucos. Se a posição ainda não foi lida, a fita some, a leitura passa a 6 s de música por quadro e a fita volta quando chega lá.
+- As linhas somem 0,6 s antes da voz (`presence()`), porque os pontos saem logo depois. `point()` nunca encosta nos pontos; um teste confere isso na batida mais forte.
 - Os visualizadores não desenham enquanto a letra está aberta.
 - Testes usam texto inventado. Não guardar letra de música real no repositório.
 
@@ -898,7 +904,7 @@ WAV e MP3 locais; arrastar e soltar; play, pause, stop e loop; scrub; zoom; pres
 | waveform | `app.js` | alto |
 | exportação WAV | `app.js` | alto |
 | osciloscópio | `scope-*`, `app.js` | alto |
-| letra | `lyrics.js`, `lyrics-model.js`, `server/lyrics.py` | médio |
+| letra | `lyrics.js`, `lyrics-model.js`, `lyrics-orbit.js`, `server/lyrics.py` | médio |
 | vídeo da letra | `lyrics-video.js`, `video-model.js`, `server/cover.py` | médio |
 | publicação na internet | backend e infraestrutura | crítico |
 

@@ -3577,13 +3577,21 @@ button.lyrics__row:focus-visible { outline: none; }
 button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shadow: inset 0 calc(var(--focus-width) * -1) 0 #fff; }
 
 /* três pontos: a linha só ocupa espaço enquanto o intervalo toca */
-.lyrics__row--gap { height: 0; padding: 0; }
-.lyrics__row--gap.is-on { height: 1.7em; }
+/* A fita que gira em volta dos pontos precisa de espaço dos lados e em cima. */
+.lyrics__row--gap { --room: 2.7em; --inset: 0.85em; position: relative; height: 0; padding: 0; }
+.lyrics__row--gap.is-on { height: var(--room); }
+.lyrics__rings { position: absolute; top: 50%; left: 50%; width: 4.8em; height: 3.2em; translate: -50% -50%; opacity: 0; transition: opacity 180ms ease-in; pointer-events: none; }
+.is-on > .lyrics__rings { opacity: 1; transition: opacity 300ms ease-out; }
+.lyrics__row > .lyrics__rings { left: calc(var(--inset) + 0.75em); }
+.lyrics__row--gap.lyrics__shown { --inset: 0em; }
+[data-motion='reduced'] .lyrics__row--gap { --room: 1.7em; --inset: 0em; }
+[data-motion='reduced'] .lyrics__rings { display: none; }
 .lyrics__row--gap > span {
   display: flex;
   gap: 0.24em;
   width: max-content;
-  height: 1.7em;
+  height: var(--room);
+  margin-left: var(--inset);
   align-items: center;
   opacity: 0;
   filter: none;

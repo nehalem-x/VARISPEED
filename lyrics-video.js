@@ -10,6 +10,7 @@ window.LyricsVideo = (() => {
 
   const V = window.VideoModel;
   const Model = window.LyricsModel;
+  const Orbit = window.LyricsOrbit;
   const $ = (id) => document.getElementById(id);
   const WIDTH = 1080, HEIGHT = 1920, FPS = 30;
   const RATE = 48000;
@@ -25,7 +26,7 @@ window.LyricsVideo = (() => {
 
   /* ── cena ──
      Desenha num quadro de 1080 × 1920; o tamanho do canvas só muda a escala. */
-  function createScene({ canvas, art, cover, title, artist, list, offset }) {
+  function createScene({ canvas, art, cover, title, artist, list, offset, track }) {
     const c = canvas.getContext('2d', { alpha: false });
     const back = document.createElement('canvas');
     back.width = 108;
@@ -146,6 +147,8 @@ window.LyricsVideo = (() => {
       });
     }
     function drawGap(item, now, age, left, seconds) {
+      const sound = track?.at(now - offset);
+      if (sound) Orbit.draw(c, WIDTH / 2, 1010, 124, sound, Orbit.presence(age, left));
       const fill = Model.gapFill(item, now);
       const show = V.easeOut(age / 0.6) * (1 - V.easeOut(1 - left / 0.26));
       const size = (0.7 + 0.3 * show) * (1 + 0.07 * Math.sin(seconds * 1.6));
@@ -340,7 +343,7 @@ window.LyricsVideo = (() => {
     return createImageBitmap(await response.blob());
   }
 
-  /* host: o da tela da letra, mais list(), offset(), heading(), createArt, region(), regionStart(), setRegion(r, a),
+  /* host: o da tela da letra, mais list(), offset(), heading(), track(), createArt, region(), regionStart(), setRegion(r, a),
            holdable(botão, ação), play(), pause(), peaks(), timeText(t), fileName(título), sound(trecho, taxa), onBack() */
   function create(host) {
     const el = {
@@ -367,7 +370,7 @@ window.LyricsVideo = (() => {
     const cuts = (rows) => rows.map((row) => Math.max(0, row.t - host.offset() - EARLY * rate)).filter((t) => t < duration());
     const marks = () => cuts(host.list());
     const timing = () => ({ clip, rate, duration: duration() });
-    const makeScene = (canvas) => createScene({ canvas, art: host.createArt, cover, ...host.heading(), list: host.list(), offset: host.offset() });
+    const makeScene = (canvas) => createScene({ canvas, art: host.createArt, cover, ...host.heading(), list: host.list(), offset: host.offset(), track: host.track() });
 
     function paint() {
       const total = duration() || 1;
@@ -519,6 +522,7 @@ window.LyricsVideo = (() => {
         canvas.height = HEIGHT;
         const [sound] = await Promise.race([cancelled, Promise.all([host.sound(wanted.clip, RATE), document.fonts.load(`700 40px ${FONT()}`), coverReady])]);
         signal.throwIfAborted();
+        for (const track = host.track(); track && !track.done;) { track.work(20); await breathe(); signal.throwIfAborted(); }
         const film = makeScene(canvas);
         const shown = el.preview.getContext('2d');
         say('Gerando o vídeo…');

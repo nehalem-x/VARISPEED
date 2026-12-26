@@ -14,6 +14,7 @@ window.LyricsView = (() => {
 
   const Model = window.LyricsModel;
   const Motion = window.Motion;
+  const Orbit = window.LyricsOrbit;
   const $ = (id) => document.getElementById(id);
   const LEAD = 0.12;            // a cor começa a mudar um pouco antes da voz
   const FREE_MS = 4000;         // quem rolou a letra tem este tempo para ler
@@ -250,7 +251,7 @@ window.LyricsView = (() => {
         }
         node.append(inner);
         el.text.append(node);
-        return { el: node, inner, dots: row.gap ? Array.from(inner.children) : null, top: 0, d: 0, v: 0, goal: 0, release: 0 };
+        return { el: node, inner, ...(row.gap ? { dots: Array.from(inner.children), rings: addRings(node) } : {}), top: 0, d: 0, v: 0, goal: 0, release: 0 };
       });
       el.root.dataset.timed = synced ? 'yes' : 'no';
       el.text.scrollTop = 0;
@@ -333,8 +334,49 @@ window.LyricsView = (() => {
     }
 
     const clock = () => host.time() + (record?.offset || 0);
+    /* ── linhas em volta dos três pontos ──
+       A música é lida aos poucos, um pedaço por quadro, só se a letra tem trecho sem voz. */
+    let rhythm = null;        // { buffer, track }
+    let waiting = false;      // a posição atual ainda não foi lida
+    let ribbon = null;        // Orbit.createView do trecho na tela
+    function listen(seconds = 1.5) {
+      const buffer = host.buffer();
+      if (!synced || !buffer || !list.some((row) => row.gap)) return null;
+      if (rhythm?.buffer !== buffer) {
+        const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+        rhythm = { buffer, track: Orbit.createTrack({ length: buffer.length, sampleRate: buffer.sampleRate, channels }) };
+      }
+      if (!rhythm.track.done) rhythm.track.work(seconds);
+      return rhythm.track;
+    }
+    function addRings(node) {
+      const rings = document.createElement('canvas');
+      rings.className = 'lyrics__rings';
+      node.prepend(rings);
+      return rings;
+    }
+    function paintRings(n, row, now) {
+      if (reduced()) return;
+      ribbon ??= Orbit.createView();
+      waiting = false;
+      const { sound, show } = ribbon(now, { heard: host.time(), rate: host.rate(), playing: host.playing(), offset: record?.offset || 0, row }, (time) => {
+        const found = rhythm?.track.at(time) || null;
+        waiting = !found;
+        return found;
+      });
+      const box = { w: n.rings.clientWidth, h: n.rings.clientHeight };
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      const width = Math.round(box.w * dpr), height = Math.round(box.h * dpr);
+      if (!width || !height) return;
+      if (n.rings.width !== width || n.rings.height !== height) { n.rings.width = width; n.rings.height = height; }
+      const c = n.rings.getContext('2d');
+      c.clearRect(0, 0, width, height);
+      Orbit.draw(c, width / 2, height / 2, width / 2 / Orbit.REACH.x, sound, show);
+    }
+
     function paintGap(n, row, now) {
       if (!n?.dots) return;
+      paintRings(n, row, now);
       const fill = Model.gapFill(row, clock());
       n.dots.forEach((dot, i) => { dot.style.opacity = (0.25 + 0.75 * fill[i]).toFixed(3); });
       const breath = reduced() ? 1 : 1 + 0.07 * Math.sin(now * 1.6);
@@ -347,6 +389,8 @@ window.LyricsView = (() => {
       const dt = Math.min(0.05, Math.max(0, now - lastFrame));
       lastFrame = now;
       art.draw(ts, reduced());
+      // Com pressa, a leitura anda mais por quadro.
+      listen(waiting || el.root.dataset.mode === 'clip' ? 6 : 1.5);
       if (el.root.dataset.mode === 'clip') { video.frame(); return; }
       if (!synced || !nodes.length || el.root.dataset.mode !== 'text') return;
       if (lineView()) { paintLine(now); paintFinale(now); return; }
@@ -354,7 +398,8 @@ window.LyricsView = (() => {
       if (next !== active) {
         const left = nodes[active];
         // Sai do respiro pelo CSS: os pontos encolhem e somem.
-        if (left?.dots) left.inner.style.scale = '';
+        if (left?.dots) { left.inner.style.scale = ''; }
+        ribbon = null;
         moveTo(next, { cascade: next === active + 1 });
       }
       step(performance.now() / 1000, dt);
@@ -486,9 +531,11 @@ window.LyricsView = (() => {
         const inner = document.createElement('span');
         inner.append(...[0, 1, 2].map(() => document.createElement('i')));
         node.append(inner);
+        const rings = addRings(node);
+        ribbon = null;
         void node.offsetWidth;
         node.classList.add('is-on');
-        shown.layer = { el: node, inner, dots: Array.from(inner.children) };
+        shown.layer = { el: node, inner, rings, dots: Array.from(inner.children) };
         return;
       }
       node.style.setProperty('--fit', Model.lineFit(item.text).toFixed(3));
@@ -682,6 +729,7 @@ window.LyricsView = (() => {
       holdable,
       list: () => list,
       offset: () => record?.offset || 0,
+      track: () => listen(),
       heading: () => ({ title: el.title.textContent, artist: el.artist.textContent }),
       onBack: () => leaveVideo(),
     });
@@ -824,6 +872,7 @@ window.LyricsView = (() => {
       say();
       paintResults([]);
       record = null;
+      rhythm = null;
       build(); // a letra anterior sai já, sem esperar o banco responder
       if (!info) { song = null; close(); return; }
       const guess = Model.guessSong(info);

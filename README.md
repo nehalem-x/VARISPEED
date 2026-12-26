@@ -122,6 +122,7 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 ├── library-model.js        # projeções puras da Biblioteca
 ├── lyrics.js               # tela da letra: busca, animação e ajuste do tempo
 ├── lyrics-model.js         # leitura de LRC e contas da letra, sem DOM
+├── lyrics-orbit.js         # linhas em volta dos três pontos: ritmo e desenho, sem DOM
 ├── lyrics-video.js         # vídeo da letra: corte, cena e codificação
 ├── video-model.js          # contas do corte, das letras e montagem do MP4, sem DOM
 ├── assets/
@@ -405,6 +406,8 @@ O botão do microfone ou `T` abre a letra em tela cheia, com a capa ao lado. A l
 A busca só acontece quando você clica em "Buscar letra". O backend envia o título e o artista ao [LRCLIB](https://lrclib.net), um banco de letras aberto, e nada mais. Também dá para abrir ou arrastar um arquivo `.lrc` ou `.txt`. A letra e o ajuste de tempo ficam guardados neste navegador. Letras sem marcação de tempo aparecem como texto comum.
 
 Há duas formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. `V` ou o botão ao lado de "Trocar letra" alterna entre elas nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.
+
+Nos trechos sem voz, três pontos se enchem até a próxima linha, e uma fita de fios finos gira em volta deles. Ela acelera nas batidas e se abre com o som.
 
 Depois da última palavra, a linha final fica acesa na tela até a música acabar.
 

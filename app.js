@@ -2902,6 +2902,7 @@
     play: () => { if (!state.playing) toggle(); },
     pause: () => { if (state.playing) toggle(); },
     peaks: () => state.peaks,
+    buffer: () => (state.loaded ? state.buffer : null),
     timeText: (t) => outTimeText(t),
     fileName: (title) => `${Core.sanitizeStem(title, state.meta.title)}.mp4`,
     sound: clipSound,
