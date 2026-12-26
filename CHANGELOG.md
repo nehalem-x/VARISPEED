@@ -80,6 +80,13 @@ Novidades no editor:
 - No modo foco, o desenho cresce quando a música é baixa ou quase mono.
 - No celular, Exportar fica sempre visível.
 
+Letra da música:
+
+- O botão do microfone ou `T` abre a letra em tela cheia, com a capa e as cores dela no fundo.
+- A letra acompanha a música em qualquer velocidade, com movimento suave, e um clique numa linha leva até ela.
+- A busca no LRCLIB só acontece quando você pede. Também dá para abrir ou arrastar um arquivo `.lrc`.
+- Se a letra estiver adiantada ou atrasada, os botões de tempo corrigem, e o ajuste fica guardado.
+
 Novidades na Biblioteca:
 
 - `Ouvir aqui` e o clique na capa tocam a música sem sair da Biblioteca.

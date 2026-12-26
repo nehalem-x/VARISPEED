@@ -138,15 +138,19 @@ Osciloscópio, vectorscope, os seis desenhos de `visualizers.js` e a janela sepa
 
 Biblioteca persistente, projeções puras dos dados e a engine de física e câmera do grafo (seção 14).
 
-### 2.10 `index.html` e `styles.css`
+### 2.10 `lyrics.js`, `lyrics-model.js` e `server/lyrics.py`
+
+Tela da letra, contas sem DOM e a busca no LRCLIB (seção 13.1).
+
+### 2.11 `index.html` e `styles.css`
 
 `index.html` tem a interface principal; não colocar lógica de negócio em scripts inline. A forma de onda (`drawWave` em `app.js`) desenha barras de 2 px a cada 3 px, com o pico de cada fatia. Os carretéis (`spinTape`) giram a velocidade linear de fita constante: o carretel com menos fita gira mais rápido, e o raio de cada um conserva a área de fita. O mosaico de capas do mapa da Biblioteca é montado por `renderCoverMosaic` em `library.js`, a partir de `covers` em `library-model.js`. `styles.css` é o design system: fundo preto sólido no tema escuro, bordas mínimas, cantos retos (`--radius: 0`), nada de visual de dashboard, tipografia mono para valores técnicos e espaçamento por tokens. As media queries da responsividade ficam no fim do arquivo, como última camada.
 
-### 2.11 `tests/`
+### 2.12 `tests/`
 
 Não vai para o app nem para `PUBLIC_FILES`. Usa `node:test` no JavaScript e `unittest` no Python, sem framework externo (seção 16).
 
-### 2.12 `.github/`
+### 2.13 `.github/`
 
 `workflows/ci.yml` roda três jobs em push, pull request e acionamento manual:
 
@@ -690,6 +694,18 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 - Cabeçalho, modo foco e janela separada usam `compactHorizontal`, que gira a projeção para o eixo principal ocupar a largura; o osciloscópio clássico não passa por isso.
 - A miniatura do cabeçalho mede até `136 × 28 CSS px` no desktop e diminui por breakpoint. Ela é `flex:none` com `max-width` e `overflow:hidden`, e `.hdr__filename` tem `min-width:0`, para títulos longos não estourarem.
 
+### 13.1 Letra
+
+- A busca só parte do clique em "Buscar letra". Ela passa por `POST /api/lyrics/search`, porque a CSP não deixa a página falar com outro site. Vão só o título e o artista.
+- `server/lyrics.py` consulta um endereço fixo, não segue redirecionamento e limita tempo e tamanho da resposta.
+- O tempo da letra é o do arquivo original, por isso ela acompanha qualquer velocidade. O ajuste do tempo soma até 60 segundos para cada lado e fica guardado com a letra.
+- `guessSong()` separa título e artista e tira do nome do vídeo o que não faz parte da música. A letra só abre sozinha quando `sureMatch()` aceita título, artista e duração; nos outros casos a pessoa escolhe na lista.
+- As letras ficam no IndexedDB `varispeed-lyrics`, separado da Biblioteca. A chave vem de `songKey()`.
+- Na troca de linha, `scrollTop` vai direto ao destino e cada linha recebe a diferença como deslocamento, que uma mola própria (`springStep`) leva a zero. As linhas partem com 50 ms entre si. A mola é calculada pela fórmula exata: um quadro atrasado não muda a curva. Cor, borrão e tamanho ficam no CSS.
+- O fundo é a capa borrada uma vez, girando num canvas de 192 × 120 que o CSS amplia. Camadas grandes com `transform` no lugar dele derrubam os quadros em computadores sem placa de vídeo.
+- Os visualizadores não desenham enquanto a letra está aberta.
+- Testes usam texto inventado. Não guardar letra de música real no repositório.
+
 ## 14. Biblioteca e grafo
 
 ### 14.1 Dados
@@ -800,6 +816,7 @@ Os testes de Python precisam das dependências de `server/requirements.txt`.
 - `tests/legacy-snapshot.js` é uma cópia literal das funções que ficavam em `app.js`, com `cfg()`, `state` e `W` injetados por um objeto `CTX`. Serve de referência de equivalência: quando `core.js` muda de propósito, a diferença aparece ali primeiro, e aí se atualiza o snapshot e se registra a decisão.
 - `tests/core.test.js` tem dois blocos. Os testes de equivalência comparam `core.js` com o snapshot numa malha de entradas (três unidades, três formatos de tempo, DPR de 0.5 a 3 com larguras fracionárias e mais de mil combinações de nome, modelo e velocidade). Os testes de contrato continuam valendo sem o snapshot: ida e volta da velocidade entre texto e número, `100%` neutro nas três unidades, sinal U+2212 em semitons, `xToSrc` e `srcToX` inversos, janela nunca além do fim da mídia, erro do backing store de no máximo meio pixel físico, nome exportado sempre válido no Windows (sem caractere ilegal, ponto ou espaço final, nome reservado nem corte no meio de um caractere multibyte em 176 code points) e `NaN`, `Infinity` ou negativo nunca chegando à interface.
 - `tests/graph-engine.test.js` cobre os contratos da seção 14.4, e `tests/library-model.test.js` as projeções da Biblioteca.
+- `tests/lyrics-model.test.js` cobre a leitura de LRC, os intervalos, a escolha do resultado e a mola. `tests/test_lyrics.py` cobre a busca com a rede substituída e a rota.
 - `tests/ui-controls.test.js`, `tests/ui-export.test.js` e `tests/ui-policy.test.js` cobrem velocidade, exportação, navegação das Configurações, switches, ajudas e a regra de foco sem outline. `tests/cookie-exporter.test.js` cobre a extensão de cookies.
 - `tests/test_validate_url.py` cobre a barreira de SSRF: esquemas recusados, nomes locais, IP privado literal (inclusive `169.254.169.254` e CGNAT), domínio público que resolve para IP privado, vários registros DNS com um privado no meio, falha de resolução e porta padrão por esquema. `socket.getaddrinfo` é substituído e nada toca a rede. Um teste registra a limitação conhecida de DNS rebinding: a função devolve o nome, não o IP aprovado, e o `yt-dlp` resolve de novo. Portas inválidas devolvem `400`.
 - `tests/test_response_headers.py` fixa o `no-store` da API, a revalidação da interface, as políticas específicas de rota e os headers de segurança.
@@ -810,7 +827,7 @@ Outros comandos:
 
 ```bash
 node --check app.js            # e os demais scripts listados no CI
-python -m py_compile launcher.py server/main.py server/browser_auth.py server/dedicated_auth.py server/youtube_pot.py server/ytdlp_update.py server/relaunch.py server/port_choice.py server/serve.py
+python -m py_compile launcher.py server/main.py server/browser_auth.py server/dedicated_auth.py server/lyrics.py server/youtube_pot.py server/ytdlp_update.py server/relaunch.py server/port_choice.py server/serve.py
 python -m ruff check launcher.py server tests
 python -m server.serve
 ```
@@ -865,6 +882,7 @@ WAV e MP3 locais; arrastar e soltar; play, pause, stop e loop; scrub; zoom; pres
 | waveform | `app.js` | alto |
 | exportação WAV | `app.js` | alto |
 | osciloscópio | `scope-*`, `app.js` | alto |
+| letra | `lyrics.js`, `lyrics-model.js`, `server/lyrics.py` | médio |
 | publicação na internet | backend e infraestrutura | crítico |
 
 `app.js` é grande e concentra muita coisa. Ao mexer na importação remota, não alterar `ingest()` sem necessidade, a exportação WAV, o cálculo dos picos, o `playbackRate` nem o osciloscópio. Mudanças de rede ficam em `remote-import.js` e a interface do link na parte própria de `app.js`.

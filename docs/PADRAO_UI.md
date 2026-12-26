@@ -143,6 +143,14 @@ O indicador aparece em um lugar só por vez. Na importação por link ele fica n
 - A barra de baixo não tem linha separando-a da visualização. Na linha de posição, a parte já tocada fica clara e o resto apagado, como na forma de onda. A posição atual é mais clara que a duração total.
 - Tocando, a barra, o X e o cursor somem depois de 2,5 s sem mexer o mouse. Qualquer movimento, toque, rolagem ou tecla traz tudo de volta. Pausado, ou com o foco do teclado na barra, ela não some. Com "reduzir movimento" ela some sem transição.
 
+## Letra
+
+A tela da letra é a única com cor de fundo: as cores vêm da capa, borradas e escurecidas para o texto branco manter contraste. Ela usa sempre os tokens do tema escuro. Sem capa, o fundo é preto.
+
+Os três pontos dos trechos sem voz são redondos, como os do indicador de espera. Os demais controles seguem os cantos retos.
+
+Os controles somem depois de três segundos sem mouse, toque ou teclado, só com a música tocando e a letra na tela. Com movimento reduzido, a troca de linha é imediata e o fundo fica parado.
+
 ## Tarefas longas em botões
 
 Uma ação que leva mais que um instante (atualizar o yt-dlp, exportar) mostra no próprio botão o que está acontecendo: o nome da etapa com reticências e, a partir de 3 s, o tempo passando entre parênteses. A varredura de progresso corre na base do botão. Quando há etapas, a linha de ajuda embaixo diz qual é ("Etapa 2 de 3: ..."). No fim, um check com o resultado fica no botão por cerca de 3 s antes de ele voltar ao rótulo normal.

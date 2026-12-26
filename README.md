@@ -35,6 +35,7 @@ O `yt-dlp` só obtém a mídia e não participa da mudança de velocidade.
 - Reverb, graves e 8D ajustáveis, ouvidos na hora e incluídos no WAV, com estilos prontos (Slowed, Nightcore e 8D).
 - Botão para segurar e ouvir o original, no mesmo ponto da música.
 - Oito visualizações no cabeçalho, no modo foco e numa janela separada: vectorscope de partículas, osciloscópio, areia, disco em relevo, cordilheira, ferrofluido, lago e revoada.
+- Letra em tela cheia que acompanha a música em qualquer velocidade, buscada no LRCLIB ou lida de um arquivo `.lrc`.
 - Exportação WAV feita offline no navegador, na taxa de amostragem do arquivo.
 - Biblioteca persistente organizada como grafo de categorias, com reprodução direto da lista.
 - Tema claro/escuro, configurações persistentes e presets em JSON.
@@ -118,6 +119,8 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 ├── graph-engine.js         # física, câmera e interação do grafo
 ├── library.js              # histórico persistente e tela Biblioteca
 ├── library-model.js        # projeções puras da Biblioteca
+├── lyrics.js               # tela da letra: busca, animação e ajuste do tempo
+├── lyrics-model.js         # leitura de LRC e contas da letra, sem DOM
 ├── assets/
 │   ├── cat-brand-light.png # gato preto / olhos amarelos / fundo branco
 │   ├── cat-brand-dark.png  # gato branco / olhos amarelos / fundo preto
@@ -392,6 +395,12 @@ Os outros quatro seguem 48 faixas de frequência e um contador de batidas (`Core
 
 `app.js` cria um único `MediaElementSource`. O áudio passa pelo analisador principal até a saída e, em paralelo, um `ChannelSplitterNode` alimenta dois analisadores sem duplicar a reprodução. Cabeçalho, modo foco e janela separada recebem o mesmo quadro. O número de pontos cresce com a área do canvas, limitado por `Core.stereoVectorStride()`.
 
+### Letra
+
+O botão do microfone ou `T` abre a letra em tela cheia, com a capa ao lado. A linha cantada fica nítida e as outras, borradas; clicar numa linha leva a música até ela. Rolar a tela solta a letra por alguns segundos, e depois ela volta a acompanhar.
+
+A busca só acontece quando você clica em "Buscar letra". O backend envia o título e o artista ao [LRCLIB](https://lrclib.net), um banco de letras aberto, e nada mais. Também dá para abrir ou arrastar um arquivo `.lrc` ou `.txt`. A letra e o ajuste de tempo ficam guardados neste navegador. Letras sem marcação de tempo aparecem como texto comum.
+
 ### Exportação WAV
 
 A exportação é offline, no navegador, e sai sempre em WAV, mesmo que a entrada seja M4A, WebM ou MP3. Ela não depende do `yt-dlp`. Não fazer o backend converter tudo para WAV, porque isso aumentaria muito o tráfego, o espaço temporário e o tempo de processamento.
@@ -504,6 +513,7 @@ Atalhos:
 | `↑` / `↓` | volume |
 | `V` / `Shift` + `V` | próxima visualização / anterior |
 | `F` | modo foco |
+| `T` | letra da música |
 | `P` / `N` | música anterior ou próxima, na Biblioteca |
 | `Ctrl` e roda | zoom na timeline |
 | clique duplo num controle | voltar ao valor inicial |
@@ -613,7 +623,7 @@ O produto se chama VARISPEED 1.0. Os scripts continuam `start-tempo.bat` e `star
 JavaScript:
 
 ```bash
-for f in app.js core.js graph-engine.js library.js motion.js remote-import.js scope-view.js scope-win.js settings.js startup.js theme-boot.js visualizers.js; do node --check "$f"; done
+for f in app.js core.js graph-engine.js library.js lyrics-model.js lyrics.js motion.js remote-import.js scope-view.js scope-win.js settings.js startup.js theme-boot.js visualizers.js; do node --check "$f"; done
 node --test tests/*.test.js
 npx --yes html-validate@10.4.0 index.html startup.html scope.html
 ```
@@ -621,7 +631,7 @@ npx --yes html-validate@10.4.0 index.html startup.html scope.html
 Python:
 
 ```bash
-python -m py_compile launcher.py server/main.py server/browser_auth.py server/dedicated_auth.py server/youtube_pot.py server/ytdlp_update.py server/relaunch.py server/port_choice.py server/serve.py
+python -m py_compile launcher.py server/main.py server/browser_auth.py server/dedicated_auth.py server/lyrics.py server/youtube_pot.py server/ytdlp_update.py server/relaunch.py server/port_choice.py server/serve.py
 python -m unittest discover -s tests -p "test_*.py"
 python -m pip check
 python -m ruff check launcher.py server tests
