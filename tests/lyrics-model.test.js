@@ -146,6 +146,43 @@ test('cascata: a linha que sai anda primeiro e as de baixo esperam a vez', () =>
   assert.ok(delays[1] < delays[2] && delays[2] < delays[3] && delays[3] < delays[4]);
   assert.equal(L.rowDelay(400, 4), L.rowDelay(300, 4));
 });
+test('uma linha só: sai um pouco antes da próxima, no tempo de quem ouve', () => {
+  const rows = rowsOf('[00:02.00]Primeira frase\n[00:06.00]Segunda frase\n[00:06.40]Oi\n[00:09.00]Fim');
+  const at = (time, rate = 1) => { const { row, out } = L.lineCue(rows, time, rate); return [row, out]; };
+  assert.deepEqual(at(0), [-1, false]);
+  assert.deepEqual(at(2), [0, false]);
+  assert.deepEqual(at(5.5), [0, false]);
+  assert.deepEqual(at(5.8), [0, true]);
+  assert.deepEqual(at(5.5, 2), [0, true]);      // em dobro, meio segundo de letra passa em 0,25 s
+  assert.deepEqual(at(6.1), [1, false]);        // linha curta fica quase até o fim
+  assert.deepEqual(at(6.35), [1, true]);
+  assert.deepEqual(at(500), [3, false]);        // a última não some
+});
+test('uma linha só: entrar, assentar e sair cabem na linha, em qualquer velocidade', () => {
+  const rows = rowsOf('[00:02.00]Primeira frase\n[00:04.00]Segunda frase\n[00:04.30]Oi');
+  for (const [row, span] of [[0, 2000], [1, 300]]) for (const rate of [0.5, 1, 2, 4]) {
+    const { enter, stretch, leave } = L.lineTiming(rows, row, rate);
+    assert.ok(enter + 235 * stretch + leave <= span / rate, `${row} ${rate}`);
+  }
+  assert.deepEqual(L.lineTiming(rows, 2, 1), { enter: 1800, stretch: 2, leave: 0 });
+});
+test('uma linha só: as peças da animação respeitam cada escrita', () => {
+  const joined = (text) => L.linePieces(text).groups.map((group) => group.join(''));
+  assert.deepEqual(L.linePieces('Oi você'), { groups: [['O', 'i', ' '], ['v', 'o', 'c', 'ê']], tight: false });
+  // Acento solto e emoji composto não se separam da base.
+  assert.deepEqual(L.linePieces('e\u0301 👩‍🎤').groups, [['e\u0301', ' '], ['👩‍🎤']]);
+  // Japonês e chinês quebram em qualquer letra.
+  assert.deepEqual(L.linePieces('夜は明るい'), { groups: [['夜'], ['は'], ['明'], ['る'], ['い']], tight: true });
+  // Árabe, hebraico e devanágari entram por palavra: as letras se ligam ou correm para a esquerda.
+  assert.deepEqual(L.linePieces('ليلة صافية').groups, [['ليلة', ' '], ['صافية']]);
+  assert.deepEqual(L.linePieces('לילה בהיר').groups, [['לילה', ' '], ['בהיר']]);
+  for (const text of ['Uma frase  qualquer', 'ليلة 2', '夜 clara']) assert.equal(joined(text).join(''), text.replace(/\s+/g, ' '));
+});
+test('uma linha só: texto comprido diminui', () => {
+  const sizes = ['Oi', 'a'.repeat(60), 'a'.repeat(120), 'a'.repeat(400)].map(L.lineFit);
+  assert.equal(sizes[0], 1);
+  assert.ok(sizes[0] > sizes[1] && sizes[1] > sizes[2] && sizes[2] > sizes[3] && sizes[3] >= 0.4);
+});
 test('duração arredonda minutos e segundos juntos', () => {
   assert.deepEqual([119.7, 59.4, 200, 0].map(L.lengthText), ['2:00', '0:59', '3:20', '0:00']);
 });

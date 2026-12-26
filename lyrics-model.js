@@ -153,11 +153,49 @@
   }
   const rowDelay = (row, active) => 0.08 + 0.05 * clamp(row - active + 1, 0, 9);
 
+  /* ── uma linha só ──
+     A linha some um pouco antes da próxima, para uma não entrar por cima da outra.
+     Os prazos contam no relógio de quem ouve: a velocidade encurta ou alonga. */
+  const LINE_OUT = 340;
+  const GLYPH_MS = 235;         // o glifo mais lento de Motion.ephemeral
+  function lineTiming(list, i, rate = 1) {
+    const span = list[i + 1] ? (list[i + 1].t - list[i].t) / rate * 1000 : Infinity;
+    return {
+      enter: Math.min(1800, span * 0.4),
+      stretch: Math.min(2, span * 0.25 / GLYPH_MS),
+      leave: span === Infinity ? 0 : Math.min(LINE_OUT, span * 0.25),
+    };
+  }
+  function lineCue(list, time, rate = 1) {
+    const row = activeRow(list, time);
+    if (row < 0 || !list[row + 1]) return { row, out: false };
+    return { row, out: (list[row + 1].t - time) / rate * 1000 < lineTiming(list, row, rate).leave };
+  }
+
+  /* O que entra de cada vez. Letra por letra, menos onde separar estraga a escrita:
+     as que se ligam ou correm da direita para a esquerda entram por palavra. Cada
+     grupo fica junto na quebra de linha; sem espaços, cada letra é um grupo. */
+  const WHOLE = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Mongolian}]/u;
+  const LOOSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}]/u;
+  const letters = typeof Intl === 'object' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  const split = (word) => (letters ? Array.from(letters.segment(word), (piece) => piece.segment) : word.match(/\P{M}\p{M}*/gu) || [word]);
+  function linePieces(text) {
+    const groups = [];
+    const words = text.trim().split(/\s+/);
+    words.forEach((word, i) => {
+      if (LOOSE.test(word)) split(word).forEach((letter) => groups.push([letter]));
+      else groups.push(WHOLE.test(word) ? [word] : split(word));
+      if (i < words.length - 1) groups[groups.length - 1].push(' ');
+    });
+    return { groups, tight: LOOSE.test(text) };
+  }
+  const lineFit = (text) => clamp(Math.sqrt(34 / Math.max(1, text.length)), 0.4, 1);
+
   function lengthText(seconds) {
     const s = Math.round(seconds);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, parse, rows, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, parse, rows, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, lineFit, lengthText, offsetText };
 });
