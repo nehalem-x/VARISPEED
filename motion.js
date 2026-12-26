@@ -222,7 +222,7 @@ window.Motion = (() => {
     return base * j;
   }
 
-  function makeEphChar(c, k) {
+  function makeEphChar(c, k, stretch = 1) {
     const s = document.createElement('span');
     s.className = 'eph';
     if (c === ' ' || c === '\u00a0') {
@@ -236,8 +236,38 @@ window.Motion = (() => {
     s.style.setProperty('--rot', `${rand(-1.1, 1.1) * k}deg`);
     s.style.setProperty('--scl', (1 - rand(0.012, 0.038) * k).toFixed(3));
     s.style.setProperty('--blur', `${rand(0.5, 1.3) * k}px`);
-    s.style.setProperty('--dur', `${rand(150, 235)}ms`);
+    s.style.setProperty('--dur', `${rand(150, 235) * stretch}ms`);
     return s;
+  }
+
+  function dissolveNow(host, o) {
+    cancel(host);
+    const token = tokens.get(host) || 0;
+    const alive = () => (tokens.get(host) || 0) === token;
+    const chars = Array.from(host.querySelectorAll('.eph'));
+    const step = reduced() ? 0 : o.outStep;
+    host.querySelector('.caret')?.classList.add('caret--out');
+    chars.forEach((s, i) => {
+      s.style.setProperty('--out-dur', `${o.dissolve}ms`);
+      schedule(host, () => { if (alive()) s.classList.add('eph--out'); }, i * step);
+    });
+    host.querySelector('.sbar__lead')?.classList.add('is-fading');
+    schedule(host, () => {
+      if (!alive()) return;
+      host.textContent = '';
+      if (o.onDone) o.onDone();
+    }, chars.length * step + o.dissolve + 40);
+  }
+
+  /** Dissolve agora uma frase que entrou com persist. Os tempos valem como estão. */
+  function dissolve(host, { dissolve: ms = 420, outStep = 11, onDone = null } = {}) {
+    dissolveNow(host, { dissolve: ms, outStep, onDone });
+  }
+
+  /** Traz de volta, de onde estiver, uma frase que saía com dissolve(). */
+  function recall(host) {
+    cancel(host);
+    host.querySelectorAll('.eph').forEach((s) => { s.classList.remove('eph--out'); s.classList.add('eph--in'); });
   }
 
   function ephemeral(host, text, opts = {}) {
@@ -252,6 +282,9 @@ window.Motion = (() => {
       persist: false,
       lead: '',
       wrapWords: false,
+      groups: null,    // peças prontas, para escritas em que letra a letra não serve
+      stretch: 1,      // letra grande pede um assentamento mais lento
+      fit: 0,          // prazo da entrada em ms, acima de qualquer cadência
       onDone: null,
     }, opts);
 
@@ -276,17 +309,19 @@ window.Motion = (() => {
 
     const k = reduced() ? 0 : o.intensity;
     const chars = [];
+    const glyphs = [];
     const appendChars = (parent, value) => {
       for (const c of value) {
-        const char = makeEphChar(c, k);
+        glyphs.push(c);
+        const char = makeEphChar(c, k, o.stretch);
         chars.push(char);
         parent.appendChild(char);
       }
     };
-    if (o.wrapWords) {
+    if (o.wrapWords || o.groups) {
       // Mantém a primitiva e a cadência originais, agrupando apenas o fluxo
       // tipográfico para que o navegador nunca divida uma palavra ao meio.
-      const groups = text.match(/\S+\s*|\s+/gu) || [];
+      const groups = o.groups || text.match(/\S+\s*|\s+/gu) || [];
       groups.forEach((value) => {
         const word = document.createElement('span');
         word.className = 'eph-word';
@@ -307,20 +342,7 @@ window.Motion = (() => {
 
     /* dissolução: da esquerda para a direita, mais rápida que a entrada */
     const dissolveAll = () => {
-      if (!alive()) return;
-      if (caret) caret.classList.add('caret--out');
-      chars.forEach((s, i) => {
-        s.style.setProperty('--out-dur', `${o.dissolve}ms`);
-        schedule(host, () => { if (alive()) s.classList.add('eph--out'); }, i * (reduced() ? 0 : o.outStep));
-      });
-      const lead = phrase.querySelector('.sbar__lead');
-      if (lead) lead.classList.add('is-fading');
-      const total = chars.length * (reduced() ? 0 : o.outStep) + o.dissolve + 40;
-      schedule(host, () => {
-        if (!alive()) return;
-        host.textContent = '';
-        if (o.onDone) o.onDone();
-      }, total);
+      if (alive()) dissolveNow(host, o);
     };
 
     if (reduced()) {
@@ -333,6 +355,9 @@ window.Motion = (() => {
       return o.hold + o.dissolve;
     }
 
+    const waits = glyphs.map((c) => Math.max(6, letterDelay(c, o.speed) + rand(-o.jitter, o.jitter)));
+    const whole = waits.reduce((a, b) => a + b, 0);
+    const squeeze = o.fit > 0 && whole > o.fit ? o.fit / whole : 1;
     let t = 0;
     chars.forEach((s, i) => {
       schedule(host, () => {
@@ -340,7 +365,7 @@ window.Motion = (() => {
         s.classList.add('eph--in');
         if (caret) s.after(caret);
       }, t);
-      t += Math.max(6, letterDelay(text[i], o.speed) + rand(-o.jitter, o.jitter));
+      t += waits[i] * squeeze;
     });
 
     if (o.persist) {
@@ -531,5 +556,5 @@ window.Motion = (() => {
     };
   }
 
-  return { typeOut, ephemeral, status: statusFx, digitTick, swapLabel, marquee, cancel, reduced, configure, spring, T };
+  return { typeOut, ephemeral, status: statusFx, dissolve, recall, digitTick, swapLabel, marquee, cancel, reduced, configure, spring, T };
 })();
