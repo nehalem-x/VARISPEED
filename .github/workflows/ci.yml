@@ -48,6 +48,7 @@ jobs:
           server/main.py
           server/browser_auth.py
           server/dedicated_auth.py
+          server/lyrics.py
           server/youtube_pot.py
           server/ytdlp_update.py
           server/relaunch.py

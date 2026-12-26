@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse, Response
 
-from server import app_version, network_prefs, ytdlp_update
+from server import app_version, lyrics, network_prefs, ytdlp_update
 from server.browser_auth import BrowserAuthError, BrowserSessionResolver
 from server.dedicated_auth import DedicatedAuthError, DedicatedYouTubeSession, is_plain_directory
 from server.relaunch import detached_flags
@@ -412,6 +412,11 @@ async def response_policy(request: Request, call_next) -> Response:
 class MediaRequest(BaseModel):
     url: str = Field(min_length=4, max_length=8192)
     authenticated: bool = False
+
+
+class LyricsRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    artist: str = Field(default="", max_length=300)
 
 
 class BrowserAuthRequest(BaseModel):
@@ -1366,6 +1371,17 @@ async def media_audio(payload: MediaRequest, request: Request) -> FileResponse:
         background=BackgroundTask(_discard_download_dir, temp_dir),
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.post("/api/lyrics/search")
+async def lyrics_search(payload: LyricsRequest, request: Request) -> dict[str, Any]:
+    _require_own_origin(request)
+    if not payload.title.strip():
+        raise HTTPException(status_code=422, detail="Escreva o título da música.")
+    try:
+        return {"results": await asyncio.to_thread(lyrics.search, payload.title, payload.artist)}
+    except lyrics.LyricsError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @app.get("/")
