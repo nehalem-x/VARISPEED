@@ -149,7 +149,7 @@ A tela da letra é a única com cor de fundo: as cores vêm da capa, borradas e 
 
 No modo "Uma linha por vez", a tela fica só com a linha atual e o fundo. Título, posição, velocidade e volume aparecem ao mexer o mouse, tocar na tela ou usar o teclado. A linha entra e sai com a animação de texto do app, ampliada para o tamanho da letra.
 
-Quando a última palavra termina, a linha final vira o desfecho: cresce de leve e uma luz passa por ela de tempos em tempos, até a música acabar. Na coluna, as outras linhas somem e voltam ao rolar.
+Quando a última palavra termina, a linha final vira o desfecho: cresce de leve, as letras sobem numa onda uma única vez e depois só uma luz passa por ela de tempos em tempos, até a música acabar. Na coluna, as outras linhas somem e voltam ao rolar.
 
 Os três pontos dos trechos sem voz são redondos, como os do indicador de espera. Os demais controles seguem os cantos retos.
 

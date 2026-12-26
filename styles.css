@@ -3705,7 +3705,8 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   opacity: 0.84;
   filter: none;
   transition: opacity 1.6s ease-out;
-  animation: lyricsLift 6s ease-in-out var(--glow-at, 0ms) infinite;
+  /* as letras sobem numa onda só na primeira passada; depois, só a luz anda */
+  animation: lyricsLift 6s ease-in-out var(--glow-at, 0ms), lyricsLight 6s ease-in-out var(--glow-at, 0ms) infinite;
 }
 .lyrics__shown.is-final [data-glow]::after {
   content: attr(data-glow);
@@ -3718,7 +3719,8 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   animation: lyricsGlow 6s ease-in-out var(--glow-at, 0ms) infinite, lyricsHalo 1.6s ease-out both;
   animation-composition: add;
 }
-@keyframes lyricsLift { 0%, 34%, 100% { translate: 0 0; } 12% { translate: 0 -0.05em; opacity: 1; } }
+@keyframes lyricsLift { 12% { translate: 0 -0.05em; } 34% { translate: 0 0; } }
+@keyframes lyricsLight { 12% { opacity: 1; } 34% { opacity: 0.84; } }
 @keyframes lyricsGlow { 0%, 40%, 100% { opacity: 0; } 12% { opacity: 0.75; } }
 @keyframes lyricsHalo { from { opacity: 0; } to { opacity: 0.25; } }
 .lyrics__row.is-final [data-glow] {
