@@ -34,7 +34,7 @@ O `yt-dlp` só obtém a mídia e não participa da mudança de velocidade.
 - Trecho A-B para repetir e exportar só uma parte da música.
 - Reverb, graves e 8D ajustáveis, ouvidos na hora e incluídos no WAV, com estilos prontos (Slowed, Nightcore e 8D).
 - Botão para segurar e ouvir o original, no mesmo ponto da música.
-- Quatro visualizações no cabeçalho, no modo foco e numa janela separada: vectorscope de partículas, osciloscópio, areia e disco em relevo.
+- Oito visualizações no cabeçalho, no modo foco e numa janela separada: vectorscope de partículas, osciloscópio, areia, disco em relevo, cordilheira, ferrofluido, lago e revoada.
 - Exportação WAV feita offline no navegador, na taxa de amostragem do arquivo.
 - Biblioteca persistente organizada como grafo de categorias, com reprodução direto da lista.
 - Tema claro/escuro, configurações persistentes e presets em JSON.
@@ -111,7 +111,7 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 ├── settings.js             # preferências e configurações
 ├── motion.js               # microinterações e feedback textual
 ├── scope-view.js           # osciloscópio + vectorscope de partículas
-├── visualizers.js          # areia + disco em relevo
+├── visualizers.js          # areia, disco, cordilheira, ferrofluido, lago e revoada
 ├── scope-win.js            # comunicação com a janela externa
 ├── scope.html              # janela dedicada do osciloscópio
 ├── remote-import.js        # cliente HTTP da integração yt-dlp
@@ -386,7 +386,9 @@ A waveform vem do `AudioBuffer` decodificado, reduzido a `BUCKETS = 16384` para 
 
 O visualizador usa a reprodução real e aparece integrado, no modo foco e numa janela separada (`scope-view.js`, `visualizers.js`, `scope-win.js`, `scope.html`). Ele não depende do backend e funciona com áudio de qualquer origem.
 
-A mesma primitiva `ScopeView` tem quatro modos. O osciloscópio desenha o envelope no tempo, em colunas ou linha contínua. O vectorscope de partículas projeta L/R em Side/Mid, desenha pontos com composição aditiva e mantém parte dos quadros anteriores para formar o rastro. Na areia, os grãos andam até as linhas paradas de uma placa vibrando (figuras de Chladni), e o tom mais forte escolhe a figura. O disco em relevo grava os últimos segundos da música num sulco em espiral e gira na velocidade em que ela toca.
+A mesma primitiva `ScopeView` tem oito modos. O osciloscópio desenha o envelope no tempo, em colunas ou linha contínua. O vectorscope de partículas projeta L/R em Side/Mid, desenha pontos com composição aditiva e mantém parte dos quadros anteriores para formar o rastro. Na areia, os grãos andam até as linhas paradas de uma placa vibrando (figuras de Chladni), e o tom mais forte escolhe a figura. O disco em relevo grava os últimos segundos da música num sulco em espiral e gira na velocidade em que ela toca.
+
+Os outros quatro seguem 48 faixas de frequência e um contador de batidas (`Core.soundBands()` e `Core.createEar()`). Na cordilheira, cada instante do som vira uma linha de montanhas que se afasta até o horizonte. O ferrofluido é uma gota com espinhos puxados por três ímãs: grave, médio e agudo. No lago, cada batida é uma pedra que abre anéis na água. A revoada é um bando que se abre com o volume e leva um susto a cada batida.
 
 `app.js` cria um único `MediaElementSource`. O áudio passa pelo analisador principal até a saída e, em paralelo, um `ChannelSplitterNode` alimenta dois analisadores sem duplicar a reprodução. Cabeçalho, modo foco e janela separada recebem o mesmo quadro. O número de pontos cresce com a área do canvas, limitado por `Core.stereoVectorStride()`.
 
@@ -458,7 +460,7 @@ Numa medição sintética, a física por quadro caiu de cerca de `0,61 ms` para 
 - Exportação: WAV, normalização, nome e aviso ao sair durante uma exportação.
 - Biblioteca e Importação por link (inclusive a Conta do YouTube).
 - Timeline: régua, formato, passo de seek e zoom pela roda.
-- Visualização de áudio: vectorscope, osciloscópio, areia ou disco em relevo, ganho, janela, persistência, partículas e FPS. A cor segue o tema.
+- Visualização de áudio: uma das oito opções, ganho, janela, persistência, partículas e FPS. A cor segue o tema.
 - Animações: nível, escala, intensidade, status animado, sustentação da exportação, cursor nos status, microanimação numérica e varredura das operações.
 - Ao importar: tocar automaticamente, voltar a 100% e manter o zoom.
 - Sistema, Atalhos, Diagnóstico e Sobre o VARISPEED.
@@ -500,7 +502,7 @@ Atalhos:
 | `M` | silenciar |
 | `E` | exportar |
 | `↑` / `↓` | volume |
-| `V` | trocar a visualização |
+| `V` / `Shift` + `V` | próxima visualização / anterior |
 | `F` | modo foco |
 | `P` / `N` | música anterior ou próxima, na Biblioteca |
 | `Ctrl` e roda | zoom na timeline |

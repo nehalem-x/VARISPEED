@@ -137,8 +137,8 @@ O indicador aparece em um lugar só por vez. Na importação por link ele fica n
 
 ## Modo foco
 
-- No vectorscope, na areia e no disco, a visualização ocupa a tela inteira e a barra fica por cima, com um degradê. As partículas e os grãos nunca mostram o formato do limite: nada de corte seco, nem linha nas bordas, nem octógono; o que passa do quadro sai pela borda. A forma de onda mantém a margem em volta.
-- A barra traz também o volume e um botão discreto com o nome da visualização, que passa para a próxima.
+- Fora a forma de onda, toda visualização ocupa a tela inteira e a barra fica por cima, com um degradê. O desenho nunca mostra o formato do limite: nada de corte seco, nem linha nas bordas, nem octógono; o que passa do quadro sai pela borda. A forma de onda mantém a margem em volta.
+- A barra traz também o volume e uma lista com as visualizações. `V` passa para a próxima e `Shift` + `V` volta.
 
 - A barra de baixo não tem linha separando-a da visualização. Na linha de posição, a parte já tocada fica clara e o resto apagado, como na forma de onda. A posição atual é mais clara que a duração total.
 - Tocando, a barra, o X e o cursor somem depois de 2,5 s sem mexer o mouse. Qualquer movimento, toque, rolagem ou tecla traz tudo de volta. Pausado, ou com o foco do teclado na barra, ela não some. Com "reduzir movimento" ela some sem transição.

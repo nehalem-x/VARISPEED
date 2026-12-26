@@ -12,7 +12,11 @@ Novidades na visualização:
 
 - Areia: grãos se juntam nas figuras de uma placa vibrando, e cada tom tem a sua.
 - Disco em relevo: os últimos segundos da música viram o sulco de um disco, que desacelera junto com a pausa.
-- `V` troca a visualização e `F` abre o modo foco, que ganhou volume e um botão para trocar o desenho.
+- Cordilheira: cada instante do som vira uma linha de montanhas, que se afasta até o horizonte.
+- Ferrofluido: uma gota cria espinhos e salta nas batidas.
+- Lago: cada batida é uma pedra na água, e os anéis se cruzam.
+- Revoada: um bando se dobra no ar, abre com o volume e se assusta com as batidas.
+- `V` passa para a próxima visualização, `Shift` + `V` volta e `F` abre o modo foco, que ganhou volume e uma lista para escolher o desenho.
 
 Novidades na Biblioteca:
 

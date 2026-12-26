@@ -79,6 +79,7 @@ Lógica pura, sem DOM, sem `window` e sem estado. Reúne o que antes ficava solt
 - janela visível: `viewDuration`, `srcToX`, `xToSrc`, `clampView`;
 - vectorscope: `stereoVectorPoint`, `stereoVectorStride`;
 - areia e disco: `sandTone`, `plateHeight`, `grooveLevels`;
+- faixas e batidas: `soundBands`, `createEar`;
 - trecho e efeitos: `region`, `reverbMix`, `reverbImpulse`, `bassMix`, `spinDepth`, `STYLES`;
 - pausa: `tapeBrake`;
 - exportação: `fileSampleRate`, `exportPlan`, `resampleGen`.
@@ -131,7 +132,7 @@ Microinterações e o feedback textual padrão (seção 9).
 
 ### 2.8 `scope-view.js`, `visualizers.js`, `scope-win.js` e `scope.html`
 
-Osciloscópio, vectorscope, areia, disco em relevo e janela separada. Não dependem da origem do áudio (seção 13).
+Osciloscópio, vectorscope, os seis desenhos de `visualizers.js` e a janela separada. Não dependem da origem do áudio (seção 13).
 
 ### 2.9 `library.js`, `library-model.js` e `graph-engine.js`
 
@@ -676,10 +677,13 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 ## 13. Visualização de áudio
 
 - `app.js` cria um único `MediaElementSource`. Um `ChannelSplitterNode` alimenta analisadores L/R só para leitura visual.
-- `scope.visualizer='vectorscope'` é o modo inicial, `waveform` mantém o osciloscópio clássico, e `sand` e `disc` ficam em `visualizers.js`. A lista e os nomes estão em `VISUALIZERS`, em `app.js`.
+- `scope.visualizer='vectorscope'` é o modo inicial, `waveform` mantém o osciloscópio clássico, e os demais (`sand`, `disc`, `ridge`, `fluid`, `lake` e `flock`) ficam em `visualizers.js`. A lista e os nomes estão em `VISUALIZERS`, em `app.js`. Um teste confere se ela bate com as Configurações.
 - `scopeFrame()` monta o quadro único que o cabeçalho, o modo foco e a janela separada recebem. Um campo novo também precisa ser copiado em `scope-win.js`.
 - Durante a queda da pausa, `steady()` compensa o volume para a figura não encolher, e `drawState()` a congela perto do silêncio.
 - A areia guarda os grãos em posições de 0 a 1, então o resize não desfaz a figura. O disco calcula tudo a partir da posição na música: pausa, busca e velocidade mudam o desenho sem estado próprio.
+- `ridge`, `fluid`, `lake` e `flock` leem `frame.sound`, que `Core.createEar()` monta a partir de um analisador próprio (`scope.bandAn`), mais rápido que o principal. A batida chega como contador (`beats`), porque a janela separada pula quadros.
+- Esses quatro guardam estado entre quadros. Pausados, não avançam: um resize só redesenha o que já estava na tela, e o lago leva a água para a nova grade.
+- Abertos com a música já pausada, eles correm alguns quadros sem tela com o último som (`settled()`). Na parada de fita, `listen()` mantém o som guardado e `pace` desacelera o desenho.
 - `Core.stereoVectorPoint()` faz a rotação ortonormal L/R para Side/Mid: mono fica vertical e diferença de fase abre o eixo horizontal. `Core.stereoVectorStride()` limita os pontos por quadro conforme a área do canvas.
 - `ScopeView` usa `lighter` para as partículas e `destination-out` para o rastro, sem simular milhares de objetos. O último par de buffers fica congelado ao pausar e é redesenhado depois de um resize.
 - `scope.vectorTrail`, `scope.vectorSize` e `scope.vectorDensity` são só visuais. A cor vem de `--text`, sem configuração própria.
