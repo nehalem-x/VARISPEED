@@ -457,6 +457,67 @@
     return Math.cos(n * a) * Math.cos(m * b) - Math.cos(m * a) * Math.cos(n * b);
   }
 
+  /* ── som em faixas ─────────────────────────────────────
+     Do grave ao agudo, com a mesma distância musical entre as faixas. Cada valor
+     vai de 0 a 1. */
+  const BANDS = 48, BAND_LOW = 40, BAND_HIGH = 11000;
+  function soundBands(bins, sampleRate, count = BANDS) {
+    const out = new Float32Array(count);
+    const step = sampleRate / 2 / bins.length;
+    const edge = (i) => (BAND_LOW * (BAND_HIGH / BAND_LOW) ** (i / count)) / step;
+    for (let i = 0; i < count; i++) {
+      const from = edge(i), to = edge(i + 1);
+      let v = 0;
+      if (to - from < 1) {
+        // No grave uma faixa é mais fina que um ponto do espectro.
+        const mid = (from + to) / 2, k = Math.floor(mid);
+        v = (bins[k] || 0) + ((bins[k + 1] || 0) - (bins[k] || 0)) * (mid - k);
+      } else {
+        for (let k = Math.floor(from); k < to && k < bins.length; k++) v = Math.max(v, bins[k]);
+      }
+      // O agudo tem sempre menos energia; o peso deixa as pontas comparáveis.
+      out[i] = clamp((v / 255) ** 1.7 * (0.75 + 0.6 * (i / count)), 0, 1);
+    }
+    return out;
+  }
+
+  /* Ouvido dos visualizadores: faixas, nível por região e contagem de batidas. O
+     nível se ajusta devagar, para música gravada baixo também mover o desenho.
+     As batidas são um contador porque nem todo desenho recebe todos os quadros. */
+  function createEar() {
+    let peak = 0.5, usual = 0, lastBeat = -1e9, beats = 0, hit = 0, last = null;
+    let recent = []; // grave dos últimos 80 ms
+    const mean = (list, from, to) => {
+      let sum = 0;
+      for (let i = from; i < to; i++) sum += list[i];
+      return sum / (to - from);
+    };
+    return {
+      hear(bins, sampleRate, ts) {
+        const dt = last === null ? 1 : clamp((ts - last) / 16.7, 0, 6);
+        last = ts;
+        const bands = soundBands(bins, sampleRate);
+        let top = 0;
+        for (const v of bands) if (v > top) top = v;
+        peak = Math.max(top, 0.18, peak * 0.998 ** dt);
+        for (let i = 0; i < bands.length; i++) bands[i] = Math.min(1, bands[i] / peak);
+        const low = mean(bands, 0, 13), mid = mean(bands, 13, 32), high = mean(bands, 32, BANDS);
+        // Golpe é o grave que sobe depressa. A conta olha um intervalo de tempo, e
+        // não o quadro anterior, para dar o mesmo resultado a 30 ou a 144 quadros.
+        recent = recent.filter((past) => ts - past.ts <= 80 && past.ts <= ts);
+        const rise = recent.length ? low - Math.min(...recent.map((past) => past.low)) : 0;
+        recent.push({ ts, low });
+        if (rise > 0.07 && low > usual + 0.04 && Math.abs(ts - lastBeat) > 170) {
+          beats++;
+          lastBeat = ts;
+          hit = clamp(0.15 + rise * 2, 0.15, 1);
+        }
+        usual += (low - usual) * Math.min(1, 0.05 * dt);
+        return { bands, low, mid, high, level: mean(bands, 0, BANDS), beats, hit };
+      },
+    };
+  }
+
   /* ── disco em relevo ───────────────────────────────────
      Altura do sulco, do instante atual para trás: a posição 0 está embaixo da
      agulha e cada volta tem steps pontos. Sai da própria forma de onda, então
@@ -665,5 +726,6 @@
     BASS_HZ, bassMix, SPIN_SECONDS, spinDepth, EFFECTS, STYLES,
     tapeBrake,
     SAND_MODES, sandTone, plateHeight, TURN_SECONDS, grooveLevels,
+    soundBands, createEar,
   };
 });

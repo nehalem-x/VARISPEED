@@ -32,7 +32,7 @@
     if (d.type === 'tempo:frame') {
       lastMsg = performance.now();
       frame = {
-        state: d.state, samples: d.samples, stereo: d.stereo, tone: d.tone, groove: d.groove,
+        state: d.state, samples: d.samples, stereo: d.stereo, tone: d.tone, groove: d.groove, sound: d.sound,
         moved: d.moved || frame.moved, ts: d.ts, t0: d.t0, mediaKey: d.mediaKey,
       };
       opts = {

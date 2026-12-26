@@ -22,7 +22,7 @@
     let vectorLeft = null, vectorRight = null;
     let vectorNeedsRedraw = false;
     let vectorStyleKey = '';
-    /* areia e disco: criados só quando escolhidos (visualizers.js) */
+    /* desenhos de visualizers.js, criados só quando escolhidos */
     const shapes = {};
     let shapeNeedsRedraw = true;
     let fitGain = 1;

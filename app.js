@@ -697,9 +697,15 @@
       const splitter = ac.createChannelSplitter(2);
       const leftAn = ac.createAnalyser();
       const rightAn = ac.createAnalyser();
+      const bandAn = ac.createAnalyser();
       an.fftSize = 2048;
       leftAn.fftSize = 2048;
       rightAn.fftSize = 2048;
+      // Mais ágil que o comum, para a batida não se perder na média.
+      bandAn.fftSize = 2048;
+      bandAn.smoothingTimeConstant = 0.55;
+      bandAn.minDecibels = -85;
+      bandAn.maxDecibels = -10;
       // O freio vem antes dos efeitos: na pausa, o eco do reverb termina sozinho.
       const brakeGain = ac.createGain();
       const nodes = effectNodes(ac);
@@ -712,12 +718,14 @@
       nodes.output.connect(splitter);
       splitter.connect(leftAn, 0);
       splitter.connect(rightAn, 1);
+      nodes.output.connect(bandAn);
       scope.ac = ac; scope.an = an;
       scope.buf = new Float32Array(an.fftSize);
       scope.splitter = splitter; scope.leftAn = leftAn; scope.rightAn = rightAn;
       scope.leftBuf = new Float32Array(leftAn.fftSize);
       scope.rightBuf = new Float32Array(rightAn.fftSize);
       scope.bins = new Uint8Array(an.frequencyBinCount);
+      scope.bandAn = bandAn;
       Object.assign(effects, { src, brake: brakeGain, nodes, out });
       applyEffects();
       applyVolume();
@@ -725,12 +733,21 @@
     } catch (e) { return false; }
   }
 
+  // Desenhos que seguem as faixas e as batidas (Core.createEar).
+  const HEARING = ['ridge', 'fluid', 'lake', 'flock'];
+  scope.ear = Core.createEar();
+  scope.sound = null;
+
   /* recorte da janela visível, alinhado por cruzamento de zero */
   function analyse() {
     if (!scope.an) return null;
+    listen();
     if (cfg('scope.visualizer') === 'sand') {
       scope.an.getByteFrequencyData(scope.bins);
       return remember({ tone: Core.sandTone(scope.bins, scope.ac.sampleRate) });
+    }
+    if (HEARING.includes(cfg('scope.visualizer'))) {
+      return remember({ sound: scope.sound });
     }
     if (cfg('scope.visualizer') === 'vectorscope' && scope.leftAn && scope.rightAn) {
       scope.leftAn.getFloatTimeDomainData(scope.leftBuf);
@@ -761,6 +778,16 @@
     const samples = buf.subarray(trig, trig + win);
     steady(samples);
     return remember({ samples, stereo: null });
+  }
+  /* Escuta em qualquer visualização: quem troca de desenho com a música pausada vê
+     o último som. Na parada de fita o som guardado fica, e só o passo diminui. */
+  function listen() {
+    if (brake.on && scope.sound) {
+      scope.sound = { ...scope.sound, pace: clamp(state.audio.playbackRate / (brake.from || 1), 0, 1) };
+      return;
+    }
+    scope.bandAn.getByteFrequencyData(scope.bins);
+    scope.sound = scope.ear.hear(scope.bins, scope.ac.sampleRate, performance.now());
   }
   /* Na pausa o volume cai a zero. A figura mantém o tamanho que tinha, fica
      lenta junto com o som e congela, em vez de encolher até virar um ponto. */
@@ -795,6 +822,7 @@
       stereo: analysed ? analysed.stereo || null
         : (cfg('scope.visualizer') === 'vectorscope' ? scope.lastStereo : null),
       tone: analysed?.tone || null,
+      sound: HEARING.includes(cfg('scope.visualizer')) ? scope.sound : null,
       groove: grooveNow(),
       moved: st !== 'live',
     };
@@ -2228,6 +2256,8 @@
       state.url = nextUrl;
       scope.lastStereo = null;
       scope.lastAnalysed = null;
+      scope.ear = Core.createEar();
+      scope.sound = null;
       state.audio.src = state.url;
       state.audio.load();
 
@@ -2841,6 +2871,7 @@
   /* ── troca de visualizador ─────────────────────────────── */
   const VISUALIZERS = [
     ['vectorscope', 'Vectorscope'], ['waveform', 'Osciloscópio'], ['sand', 'Areia'], ['disc', 'Disco em relevo'],
+    ['ridge', 'Cordilheira'], ['fluid', 'Ferrofluido'], ['lake', 'Lago'], ['flock', 'Revoada'],
   ];
   function visualizerName() {
     return VISUALIZERS.find(([id]) => id === cfg('scope.visualizer'))[1];
