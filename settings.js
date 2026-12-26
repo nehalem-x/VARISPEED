@@ -875,6 +875,7 @@ window.Settings = (() => {
       const result = await response.json();
       if (result.restarting) {
         const back = await waitServerBack();
+        if (back) document.dispatchEvent(new CustomEvent('varispeed:server-back'));
         panelFeedback(back
           ? (next ? 'Acesso pela rede ligado' : 'Acesso pela rede desligado')
           : 'O servidor não voltou. Abra o VARISPEED de novo', { kind: back ? '' : 'err', hold: 4200 });
@@ -941,7 +942,6 @@ window.Settings = (() => {
     systemShutdownBtn.setAttribute('aria-busy', 'true');
     systemShutdownBtn.textContent = 'Desligando...';
     panelFeedback('Desligando VARISPEED...', { persist: true });
-    document.dispatchEvent(new CustomEvent('varispeed:shutdown'));
     try {
       const response = await fetch('/api/system/shutdown', { method: 'POST', cache: 'no-store' });
       if (!response.ok) {
@@ -949,6 +949,8 @@ window.Settings = (() => {
         try { const body = await response.json(); message = body.detail || message; } catch (_) {}
         throw new Error(message);
       }
+      // Só depois de aceito: isto encerra o áudio da página.
+      document.dispatchEvent(new CustomEvent('varispeed:shutdown'));
       close();
       setTimeout(showShutdownScreen, 180);
     } catch (err) {
@@ -965,8 +967,11 @@ window.Settings = (() => {
   function buildSystemGroup(sec) {
     const lanRow = h('div', 'cfg__row cfg__row--inline cfg__row--switch');
     const lanLine = h('div', 'cfg__label-line');
-    lanLine.appendChild(h('label', 'cfg__label', 'Permitir acesso de outros aparelhos da rede'));
+    const lanLabel = h('label', 'cfg__label', 'Permitir acesso de outros aparelhos da rede');
+    lanLabel.htmlFor = 'cfg-lan';
+    lanLine.appendChild(lanLabel);
     systemLanSwitch = h('button', 'sw');
+    systemLanSwitch.id = 'cfg-lan';
     systemLanSwitch.type = 'button';
     systemLanSwitch.setAttribute('role', 'switch');
     systemLanSwitch.setAttribute('aria-label', 'Permitir acesso de outros aparelhos da rede');
@@ -1032,8 +1037,11 @@ window.Settings = (() => {
 
     const autoRow = h('div', 'cfg__row cfg__row--inline cfg__row--switch');
     const autoLine = h('div', 'cfg__label-line');
-    autoLine.appendChild(h('label', 'cfg__label', 'Atualizar ao abrir'));
+    const autoLabel = h('label', 'cfg__label', 'Atualizar ao abrir');
+    autoLabel.htmlFor = 'cfg-ytdlp-auto';
+    autoLine.appendChild(autoLabel);
     ytdlp.auto = h('button', 'sw');
+    ytdlp.auto.id = 'cfg-ytdlp-auto';
     ytdlp.auto.type = 'button';
     ytdlp.auto.setAttribute('role', 'switch');
     ytdlp.auto.setAttribute('aria-label', 'Atualizar o yt-dlp ao abrir o VARISPEED');
@@ -1237,6 +1245,7 @@ window.Settings = (() => {
       if (result.restarting) {
         setYtDlpStage('restart');
         const back = await waitForYtDlp(result.version);
+        if (back) document.dispatchEvent(new CustomEvent('varispeed:server-back'));
         if (back) doneText = `Atualizado para ${versionText(result.version)}`;
         panelFeedback(back
           ? `yt-dlp atualizado para ${versionText(result.version)}`
@@ -1327,7 +1336,12 @@ window.Settings = (() => {
     account.status.dataset.state = view.st;
     account.status.querySelector('span:last-child').textContent = view.label;
     account.hint.textContent = view.hint;
-    account.actions.replaceChildren(...view.buttons.map(([cls, label, onClick]) => accountButton(cls, label, onClick)));
+    // Enquanto o login espera, isto roda a cada segundo; refazer os botões iguais tiraria o foco deles.
+    const shown = JSON.stringify([account.busy, view.buttons.map(([cls, label]) => [cls, label])]);
+    if (account.shown !== shown) {
+      account.shown = shown;
+      account.actions.replaceChildren(...view.buttons.map(([cls, label, onClick]) => accountButton(cls, label, onClick)));
+    }
     account.actions.hidden = !view.buttons.length;
     const manual = Boolean(state && state.manual_cookies);
     account.cookiesLabel.textContent = manual ? 'Arquivo carregado' : 'Arquivo de cookies';

@@ -151,6 +151,8 @@
 
   /* Desligamento solicitado em Configurações: encerra também a reprodução e
      o AudioContext antes de o backend local finalizar. */
+  // O servidor que reiniciou não lembra a sessão escolhida nas Configurações.
+  document.addEventListener('varispeed:server-back', () => syncRemoteAuth());
   document.addEventListener('varispeed:shutdown', () => {
     try { state.audio.pause(); } catch (_) {}
     state.playing = false;
@@ -2951,7 +2953,7 @@
     } catch (error) {
       if (!linkIsCurrent(op)) return;
       linkFail(error?.name === 'AbortError' ? 'Login cancelado.' : netFail(error), false, op);
-      if (error?.name === 'AbortError') linkAuthAction({ code: 'authentication_required' });
+      linkAuthAction({ code: 'authentication_required' });
     }
   }
 
