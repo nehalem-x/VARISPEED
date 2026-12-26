@@ -2670,6 +2670,28 @@
   let focusIdleTimer = 0;
   const FOCUS_IDLE_MS = 2500;
   const focusBackground = new Map();
+  const OPEN_SELECTOR = !!window.CSS && CSS.supports('selector(select:open)');
+  let listByPointer = false;
+  const listOpen = () => OPEN_SELECTOR && el.fVisualizer.matches(':open');
+  let listPressedAt = 0;
+  el.fVisualizer.addEventListener('pointerdown', () => { listByPointer = true; listPressedAt = performance.now(); });
+  el.fVisualizer.addEventListener('keydown', (e) => {
+    listByPointer = false;
+    // Fechada, a lista leria a letra como busca: F escolheria Ferrofluido.
+    if (listOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key !== 'v' && key !== 'f') return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (key === 'v') stepVisualizer(e.shiftKey ? -1 : 1);
+    else toggleFocus();
+  });
+  // Aberta com o mouse e fechada sem escolher: solta o foco, e Espaço volta a pausar.
+  el.focus.addEventListener('pointermove', () => {
+    if (!listByPointer || !OPEN_SELECTOR || listOpen() || performance.now() - listPressedAt < 300) return;
+    listByPointer = false;
+    el.fVisualizer.blur();
+  }, { passive: true });
 
   /* Tocando, a barra some depois de alguns segundos sem mexer o mouse.
      Pausado, ou com o foco do teclado na barra, ela fica visível. */
@@ -2678,6 +2700,9 @@
     delete el.focus.dataset.idle;
     if (!state.focus || !state.playing) return;
     focusIdleTimer = setTimeout(() => {
+      // Com a lista de visualizações aberta o mouse não chega à página: a barra espera.
+      if (listOpen()) { focusWake(); return; }
+      if (listByPointer) el.fVisualizer.blur();
       const keyboardInBar = el.focus.querySelector(':focus-visible') !== null;
       if (state.focus && state.playing && !keyboardInBar && !state.fScrubbing) el.focus.dataset.idle = '1';
     }, FOCUS_IDLE_MS);
@@ -2851,7 +2876,7 @@
   el.fExit.addEventListener('click', focusOff);
   el.focus.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || !state.focus) return;
-    const controls = Array.from(el.focus.querySelectorAll('button:not(:disabled), input:not(:disabled)'));
+    const controls = Array.from(el.focus.querySelectorAll('button:not(:disabled), input:not(:disabled), select'));
     const first = controls[0], last = controls[controls.length - 1];
     if (!controls.includes(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
       e.preventDefault();
@@ -2876,13 +2901,21 @@
   function visualizerName() {
     return VISUALIZERS.find(([id]) => id === cfg('scope.visualizer'))[1];
   }
-  function nextVisualizer() {
-    if (!cfg('scope.on')) { flash('A visualização está desligada nas Configurações'); return; }
-    const at = VISUALIZERS.findIndex(([id]) => id === cfg('scope.visualizer'));
-    window.Settings.set('scope.visualizer', VISUALIZERS[(at + 1) % VISUALIZERS.length][0]);
+  function setVisualizer(id) {
+    window.Settings.set('scope.visualizer', id);
     flash(`Visualização: ${visualizerName()}`);
   }
-  el.fVisualizer.addEventListener('click', nextVisualizer);
+  function stepVisualizer(by) {
+    if (!cfg('scope.on')) { flash('A visualização está desligada nas Configurações'); return; }
+    const at = VISUALIZERS.findIndex(([id]) => id === cfg('scope.visualizer'));
+    setVisualizer(VISUALIZERS[(at + by + VISUALIZERS.length) % VISUALIZERS.length][0]);
+  }
+  el.fVisualizer.replaceChildren(...VISUALIZERS.map(([id, name]) => new Option(name, id)));
+  el.fVisualizer.addEventListener('change', () => {
+    setVisualizer(el.fVisualizer.value);
+    // Escolhida com o mouse, a lista solta o foco: Espaço volta a pausar e a barra some sozinha.
+    if (listByPointer) el.fVisualizer.blur();
+  });
 
   /* ═══ janela independente ════════════════════════════════
      Espelho visual da mesma sessão: sem timeline, sem
@@ -3721,7 +3754,7 @@
         nudgeVolume(e.key === 'ArrowUp' ? 5 : -5);
         break;
       case 'f': case 'F': if (!e.repeat) toggleFocus(); break;
-      case 'v': case 'V': if (!e.repeat) nextVisualizer(); break;
+      case 'v': case 'V': if (!e.repeat) stepVisualizer(e.shiftKey ? -1 : 1); break;
       case 'n': case 'N': if (!e.repeat && libraryViewOpen) nextTrack(); break;
       case 'p': case 'P': if (!e.repeat && libraryViewOpen) previousTrack(); break;
       case '[': case '{': setRate(state.rate - rateStep(e.shiftKey), { step: true }); break;
@@ -3795,7 +3828,7 @@
     // No modo foco, só o osciloscópio deixa margem (styles.css).
     el.focus.dataset.visualizer = cfg('scope.visualizer');
     const scopeName = visualizerName().toLowerCase();
-    el.fVisualizer.textContent = visualizerName();
+    el.fVisualizer.value = cfg('scope.visualizer');
     el.scopeWrap.title = `Ampliar ${scopeName} (V troca a visualização)`;
     el.scopeWrap.setAttribute('aria-label', `Ampliar ${scopeName}`);
     popState(!!(pop.win && !pop.win.closed));

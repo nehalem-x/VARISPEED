@@ -3400,7 +3400,7 @@ kbd {
   background: var(--divider);
   flex: none;
 }
-.focus__visualizer { min-width: 13ch; }
+.focus__visualizer { flex: none; width: auto; max-width: 20ch; }
 .focus__rate {
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
@@ -3450,7 +3450,7 @@ kbd {
 [data-focus='1'] .app > .sbar,
 [data-focus='1'] .app > .linkbar { visibility: hidden; }
 
-@media (max-width: 720px) {
+@media (max-width: 960px) {
   .focus__bar { flex-wrap: wrap; }
   .focus__sep { display: none; }
   .scrub--focus { flex: 1 1 100%; order: 3; }
