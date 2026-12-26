@@ -178,6 +178,19 @@ test('uma linha só: as peças da animação respeitam cada escrita', () => {
   assert.deepEqual(L.linePieces('לילה בהיר').groups, [['לילה', ' '], ['בהיר']]);
   for (const text of ['Uma frase  qualquer', 'ليلة 2', '夜 clara']) assert.equal(joined(text).join(''), text.replace(/\s+/g, ' '));
 });
+test('desfecho: a última linha acende quando a voz termina', () => {
+  const at = (lrc, duration, rate = 1) => L.finaleAt(rowsOf(lrc), duration, rate);
+  // A linha vazia do LRC diz onde a voz termina; sem ela, vale o tempo estimado de canto.
+  assert.equal(at('[00:02.00]Um\n[01:00.00]Fim\n[01:05.00]', 200), 65);
+  assert.equal(at('[00:02.00]Um\n[01:00.00]Fim', 200), 62.5);
+  // Perto do fim da música, acende antes, para dar tempo de ver.
+  assert.equal(at('[01:00.00]Fim\n[01:05.00]', 66), 62);
+  assert.equal(at('[01:00.00]Fim\n[01:05.00]', 66, 0.5), 64);
+  assert.equal(at('[01:00.00]Fim\n[01:05.00]', 61), 60);
+  // Sem duração conhecida, só a voz conta. Sem linhas, não há desfecho.
+  for (const unknown of [0, NaN, Infinity]) assert.equal(at('[01:00.00]Fim\n[01:05.00]', unknown), 65);
+  assert.equal(L.finaleAt([], 100, 1), Infinity);
+});
 test('uma linha só: texto comprido diminui', () => {
   const sizes = ['Oi', 'a'.repeat(60), 'a'.repeat(120), 'a'.repeat(400)].map(L.lineFit);
   assert.equal(sizes[0], 1);

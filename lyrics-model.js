@@ -61,6 +61,7 @@
   function rows(lines) {
     const out = [];
     const sung = lines.filter((line) => line.text);
+    const guess = (line) => line.t + clamp(1 + line.text.length * 0.09, 2.5, 7);
     if (sung.length && sung[0].t >= GAP_MIN) out.push({ gap: true, t: 0, end: sung[0].t });
     sung.forEach((line, i) => {
       const next = sung[i + 1] ? sung[i + 1].t : Infinity;
@@ -68,12 +69,14 @@
       if (next !== Infinity) {
         const blank = lines.find((other) => !other.text && other.t > line.t && other.t < next);
         const voiced = blank ? blank.t
-          : next - line.t >= GAP_GUESS ? line.t + clamp(1 + line.text.length * 0.09, 2.5, 7) : next;
+          : next - line.t >= GAP_GUESS ? guess(line) : next;
         if (next - voiced >= GAP_MIN) end = voiced;
       }
       out.push({ t: line.t, end, text: line.text });
       if (end < next) out.push({ gap: true, t: end, end: next });
     });
+    const last = sung[sung.length - 1];
+    if (last) out[out.length - 1].voiced = lines.find((line) => !line.text && line.t > last.t)?.t ?? guess(last);
     return out;
   }
 
@@ -172,6 +175,17 @@
     return { row, out: (list[row + 1].t - time) / rate * 1000 < lineTiming(list, row, rate).leave };
   }
 
+  /* ── desfecho ──
+     A última linha fica na tela até a música acabar e acende quando a voz termina.
+     Se a música acaba logo depois, acende antes, para dar tempo de ver. */
+  const FINALE_MIN = 4;
+  function finaleAt(list, duration, rate = 1) {
+    const last = list[list.length - 1];
+    if (!last) return Infinity;
+    const end = duration > 0 ? duration : Infinity;
+    return Math.max(last.t, Math.min(last.voiced, end - FINALE_MIN * rate));
+  }
+
   /* O que entra de cada vez. Letra por letra, menos onde separar estraga a escrita:
      as que se ligam ou correm da direita para a esquerda entram por palavra. Cada
      grupo fica junto na quebra de linha; sem espaços, cada letra é um grupo. */
@@ -197,5 +211,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, parse, rows, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, lineFit, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, parse, rows, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, lineFit, finaleAt, lengthText, offsetText };
 });
