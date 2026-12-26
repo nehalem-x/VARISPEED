@@ -151,6 +151,8 @@ No modo "Uma linha por vez", a tela fica só com a linha atual e o fundo. Títul
 
 Quando a última palavra termina, a linha final vira o desfecho: acende, as letras sobem numa onda uma única vez e depois só uma luz passa por ela de tempos em tempos, até a música acabar. Na coluna, as outras linhas somem e voltam ao rolar.
 
+"Criar vídeo" troca a letra por duas colunas: a prévia em pé e o painel do corte. Na barra, a onda da música inteira fica apagada e o trecho, claro, com uma ponta de 4 px em cada lado e área de toque de 28 px. O botão principal vira "Cancelar" enquanto gera, com a barra de progresso logo abaixo. O lugar da barra e do aviso já fica reservado, para o painel não pular.
+
 Os três pontos dos trechos sem voz são redondos, como os do indicador de espera. Os demais controles seguem os cantos retos.
 
 Os controles somem depois de três segundos sem mouse, toque ou teclado, só com a música tocando e a letra na tela. Com movimento reduzido, a troca de linha é imediata e o fundo fica parado.

@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse, Response
 
-from server import app_version, lyrics, network_prefs, ytdlp_update
+from server import app_version, cover, lyrics, network_prefs, ytdlp_update
 from server.browser_auth import BrowserAuthError, BrowserSessionResolver
 from server.dedicated_auth import DedicatedAuthError, DedicatedYouTubeSession, is_plain_directory
 from server.relaunch import detached_flags
@@ -340,6 +340,8 @@ PUBLIC_FILES = {
     "library-model.js",
     "lyrics-model.js",
     "lyrics.js",
+    "video-model.js",
+    "lyrics-video.js",
     "app.js",
     "assets/cat-brand-light.png",
     "assets/cat-brand-dark.png",
@@ -419,6 +421,10 @@ class MediaRequest(BaseModel):
 class LyricsRequest(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     artist: str = Field(default="", max_length=300)
+
+
+class CoverRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=4096)
 
 
 class BrowserAuthRequest(BaseModel):
@@ -1373,6 +1379,18 @@ async def media_audio(payload: MediaRequest, request: Request) -> FileResponse:
         background=BackgroundTask(_discard_download_dir, temp_dir),
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.post("/api/media/cover")
+async def media_cover(payload: CoverRequest, request: Request) -> Response:
+    """A capa para o vídeo da letra: a página não pode ler imagens de outro site."""
+    _require_own_origin(request)
+    url = await asyncio.to_thread(_validate_url, payload.url)
+    try:
+        data, media_type = await asyncio.to_thread(_guarded, cover.fetch, url)
+    except cover.CoverError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return Response(data, media_type=media_type, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/lyrics/search")

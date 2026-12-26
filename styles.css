@@ -3696,6 +3696,51 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   .lyrics__cover { width: min(60%, 30vh); }
   .lyrics__side { gap: var(--space-3); }
 }
+/* vídeo de um trecho: a prévia ao lado do corte */
+.clip {
+  position: relative;
+  grid-area: 1 / 1 / -1 / -1;
+  display: grid;
+  grid-template: minmax(0, 1fr) / auto minmax(0, 560px);
+  place-content: center;
+  align-items: center;
+  gap: clamp(var(--space-6), 6vw, 96px);
+  min-height: 0;
+  padding: calc(var(--ctl-h) + var(--space-5)) var(--lyrics-pad) var(--space-6);
+}
+.lyrics[data-mode='clip'] .lyrics__side { display: none; }
+.clip__preview { display: block; width: auto; height: min(100%, 860px, 72vw); max-width: 100%; min-height: 0; aspect-ratio: 9 / 16; background: #000; box-shadow: 0 18px 60px rgb(0 0 0 / 0.38); }
+.clip__panel { display: grid; gap: var(--space-4); min-width: 0; max-height: 100%; overflow-y: auto; padding: 0 var(--space-3); }
+.clip__bar { position: relative; height: 72px; touch-action: none; cursor: grab; }
+.clip__bar:active { cursor: grabbing; }
+.clip__wave { display: block; width: 100%; height: 100%; opacity: 0.5; }
+.clip__range { position: absolute; inset-block: 0; box-sizing: border-box; background: rgb(255 255 255 / 0.18); box-shadow: inset 0 1px #fff, inset 0 -1px #fff; }
+/* A ponta tem 4 px; a área de toque, 28. */
+.clip__edge { position: absolute; inset-block: 0; left: -14px; width: 28px; cursor: ew-resize; outline: none; }
+.clip__edge--end { left: auto; right: -14px; }
+.clip__edge::before { content: ''; position: absolute; inset-block: 0; left: 12px; width: 4px; background: #fff; }
+.clip__edge:focus-visible::before { box-shadow: 0 0 0 4px rgb(255 255 255 / 0.4); }
+.clip__now { position: absolute; inset-block: 0; width: 1px; background: #fff; opacity: 0.8; pointer-events: none; }
+.clip__times { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.clip__time { display: flex; align-items: center; color: var(--text-2); font-size: var(--text-sm); }
+.clip__time .btn { --btn-text: var(--text-2); }
+.clip__time > span:first-child { margin-right: var(--space-1); }
+.clip__time .mono { min-width: 72px; color: var(--text); text-align: center; }
+.clip__lengths { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.clip__lengths [aria-pressed='true'] { --btn-bg: #fff; --btn-text: #000; }
+.clip__progress { display: block; height: 2px; overflow: hidden; background: rgb(255 255 255 / 0.2); }
+.clip__progress i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; scale: 0 1; }
+.clip.is-working [aria-pressed='true'] { color: #000; }
+/* O lugar da barra e do aviso fica guardado, para o painel não pular. */
+.clip__status { display: grid; align-content: start; gap: var(--space-3); min-height: 48px; }
+.clip.is-working :is(.clip__bar, .clip__times, .clip__lengths) { opacity: 0.4; pointer-events: none; }
+.clip[hidden] { display: none; }
+@media (max-width: 760px) {
+  .clip { grid-template: auto auto / minmax(0, 1fr); place-content: start stretch; justify-items: center; gap: var(--space-4); overflow-y: auto; }
+  .clip__preview { height: min(42vh, 120vw); min-height: 240px; }
+  .clip__panel { width: 100%; max-height: none; overflow: visible; }
+}
+
 /* desfecho: a última linha fica acesa até a música acabar. Na linha única, o brilho é
    uma cópia de cada letra com a sombra pronta, e só a opacidade dela anda. Na coluna, a
    sombra é do próprio texto, que continua corrido: quebra, direção e leitura não mudam. */

@@ -36,6 +36,7 @@ O `yt-dlp` só obtém a mídia e não participa da mudança de velocidade.
 - Botão para segurar e ouvir o original, no mesmo ponto da música.
 - Oito visualizações no cabeçalho, no modo foco e numa janela separada: vectorscope de partículas, osciloscópio, areia, disco em relevo, cordilheira, ferrofluido, lago e revoada.
 - Letra em tela cheia que acompanha a música em qualquer velocidade, buscada no LRCLIB ou lida de um arquivo `.lrc`.
+- Vídeo vertical em MP4 de um trecho com a letra, para status e stories, gerado no próprio navegador.
 - Exportação WAV feita offline no navegador, na taxa de amostragem do arquivo.
 - Biblioteca persistente organizada como grafo de categorias, com reprodução direto da lista.
 - Tema claro/escuro, configurações persistentes e presets em JSON.
@@ -121,6 +122,8 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 ├── library-model.js        # projeções puras da Biblioteca
 ├── lyrics.js               # tela da letra: busca, animação e ajuste do tempo
 ├── lyrics-model.js         # leitura de LRC e contas da letra, sem DOM
+├── lyrics-video.js         # vídeo da letra: corte, cena e codificação
+├── video-model.js          # contas do corte, das letras e montagem do MP4, sem DOM
 ├── assets/
 │   ├── cat-brand-light.png # gato preto / olhos amarelos / fundo branco
 │   ├── cat-brand-dark.png  # gato branco / olhos amarelos / fundo preto
@@ -404,6 +407,12 @@ A busca só acontece quando você clica em "Buscar letra". O backend envia o tí
 Há duas formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. `V` ou o botão ao lado de "Trocar letra" alterna entre elas nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.
 
 Depois da última palavra, a linha final fica acesa na tela até a música acabar.
+
+### Vídeo da letra
+
+Numa letra com marcação de tempo, "Criar vídeo" abre o corte: arraste as pontas do trecho, escolha 15, 30, 60 ou 90 segundos ou ajuste de 0,1 em 0,1 segundo. As pontas grudam no começo das linhas. A prévia ao lado mostra o vídeo como ele vai sair, e o trecho toca em repetição. Se já houver um trecho A-B no editor, com até 90 segundos, o corte começa por ele.
+
+"Gerar vídeo" salva um MP4 em pé (1080 × 1920, 30 quadros por segundo, H.264 e AAC) com o som na velocidade e com os efeitos do momento, a capa e a letra. O navegador faz tudo; nem a música nem o vídeo saem do computador. Funciona no Chrome e no Edge no Windows e no macOS, aberto no computador em que o VARISPEED roda. Pelo endereço da rede (`http://192.168...`) o navegador não libera o codificador. No Linux e no Firefox falta o codificador de AAC. Nesses casos a tela avisa e o botão fica desabilitado.
 
 ### Exportação WAV
 

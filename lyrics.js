@@ -72,8 +72,9 @@ window.LyricsView = (() => {
     const flat = document.createElement('canvas');
     flat.width = flat.height = BLOB;
     const c = flat.getContext('2d');
-    const side = Math.min(image.naturalWidth, image.naturalHeight);
-    const crop = [(image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side];
+    const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
+    const side = Math.min(width, height);
+    const crop = [(width - side) / 2, (height - side) / 2, side, side];
     if ('filter' in c) {
       c.filter = 'blur(16px) saturate(1.7)';
       c.drawImage(image, ...crop, -24, -24, BLOB + 48, BLOB + 48);
@@ -96,12 +97,13 @@ window.LyricsView = (() => {
     r.fillRect(0, 0, BLOB, BLOB);
     r.globalCompositeOperation = 'source-in';
     r.drawImage(flat, 0, 0);
-    return { flat, round, alpha: 0 };
+    return { flat, round };
   }
 
   function createArt(canvas) {
     const screen = canvas.getContext('2d');
     const w = canvas.width + WAVE * 2, h = canvas.height + WAVE * 2;
+    const wide = Math.max(w, h);
     const layer = () => Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
     const c = layer(), bent = layer();
     let blobs = [];       // a capa atual por último; as antigas somem embaixo dela
@@ -128,32 +130,37 @@ window.LyricsView = (() => {
       if (drawn && ts - drawn < ART_MS) return;
       drawn = ts;
       if (!still) turn += dt;
+      for (const blob of blobs) blob.alpha = still ? (blob.leaving ? 0 : 1) : Math.max(0, Math.min(1, blob.alpha + (blob.leaving ? -dt : dt) / 1.2));
+      blobs = blobs.filter((blob) => !blob.leaving || blob.alpha > 0);
+      paint(turn);
+    }
+    // O fundo num instante. O vídeo da letra pede cada quadro por aqui.
+    function paint(t) {
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1;
       c.fillStyle = '#000';
       c.fillRect(0, 0, w, h);
       for (const blob of blobs) {
-        blob.alpha = still ? (blob.leaving ? 0 : 1) : Math.max(0, Math.min(1, blob.alpha + (blob.leaving ? -dt : dt) / 1.2));
         c.globalAlpha = blob.alpha;
-        const a = turn * Math.PI * 2;
-        spin(blob.flat, w / 2, h / 2, w * 1.5, a / 48);
-        spin(blob.round, w * (0.7 + 0.24 * Math.sin(a / 19)), h * (0.36 + 0.28 * Math.cos(a / 15)), w * 0.9, -a / 26);
-        spin(blob.round, w * (0.28 + 0.24 * Math.cos(a / 17)), h * (0.68 + 0.28 * Math.sin(a / 21)), w * 0.9, a / 31);
-        spin(blob.round, w * (0.5 + 0.34 * Math.sin(a / 23 + 2)), h * (0.5 + 0.34 * Math.cos(a / 18 + 1)), w * 0.6, -a / 22);
+        const a = t * Math.PI * 2;
+        spin(blob.flat, w / 2, h / 2, wide * 1.5, a / 48);
+        spin(blob.round, w * (0.7 + 0.24 * Math.sin(a / 19)), h * (0.36 + 0.28 * Math.cos(a / 15)), wide * 0.9, -a / 26);
+        spin(blob.round, w * (0.28 + 0.24 * Math.cos(a / 17)), h * (0.68 + 0.28 * Math.sin(a / 21)), wide * 0.9, a / 31);
+        spin(blob.round, w * (0.5 + 0.34 * Math.sin(a / 23 + 2)), h * (0.5 + 0.34 * Math.cos(a / 18 + 1)), wide * 0.6, -a / 22);
       }
-      blobs = blobs.filter((blob) => !blob.leaving || blob.alpha > 0);
       // Branco sobre a capa mais clara ainda precisa de contraste.
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1;
       c.fillStyle = 'rgb(0 0 0 / 0.58)';
       c.fillRect(0, 0, w, h);
-      bend(turn);
+      bend(t);
     }
     return {
       draw,
-      set(image) {
+      paint,
+      set(image, alpha = 0) {
         blobs.forEach((blob) => { blob.leaving = true; });
-        if (image) blobs.push(paintBlob(image));
+        if (image) blobs.push({ ...paintBlob(image), alpha });
         drawn = 0;
       },
     };
@@ -194,7 +201,7 @@ window.LyricsView = (() => {
       exit: $('lyricsExit'), form: $('lyricsForm'), formTitle: $('lyricsFormTitle'),
       askTitle: $('lyricsAskTitle'), askArtist: $('lyricsAskArtist'), search: $('lyricsSearch'), open: $('lyricsOpenFile'),
       back: $('lyricsBack'), remove: $('lyricsRemove'), file: $('lyricsFile'), message: $('lyricsMessage'),
-      busy: $('lyricsBusy'), results: $('lyricsResults'),
+      busy: $('lyricsBusy'), results: $('lyricsResults'), makeVideo: $('lyricsMakeVideo'),
     };
     const dots = window.Dots.mount(el.busy);
     const art = createArt(el.art);
@@ -340,6 +347,7 @@ window.LyricsView = (() => {
       const dt = Math.min(0.05, Math.max(0, now - lastFrame));
       lastFrame = now;
       art.draw(ts, reduced());
+      if (el.root.dataset.mode === 'clip') { video.frame(); return; }
       if (!synced || !nodes.length || el.root.dataset.mode !== 'text') return;
       if (lineView()) { paintLine(now); paintFinale(now); return; }
       const next = Model.activeRow(list, clock() + LEAD * host.rate());
@@ -511,12 +519,14 @@ window.LyricsView = (() => {
     }
     function layout() {
       const form = el.root.dataset.mode === 'form';
-      const line = !form && synced && host.view() === 'line';
+      const clip = el.root.dataset.mode === 'clip';
+      const line = !form && !clip && synced && host.view() === 'line';
       const lost = line && el.text.contains(document.activeElement);
       el.root.dataset.view = line ? 'line' : 'column';
-      el.text.hidden = form || line;
+      el.text.hidden = form || clip || line;
       el.line.hidden = !line;
-      el.view.hidden = form || !synced;
+      el.view.hidden = form || clip || !synced;
+      el.makeVideo.hidden = form || clip || !synced;
       el.view.setAttribute('aria-pressed', String(line));
       if (lost) playButton().focus({ preventScroll: true, focusVisible: false });
     }
@@ -608,29 +618,31 @@ window.LyricsView = (() => {
       if (!record) return;
       record.offset = Math.max(-OFFSET_MAX, Math.min(OFFSET_MAX, Math.round((record.offset + by) * 100) / 100));
       paintOffset();
+      video.refresh();
       store.put(record).catch(() => {});
     }
     // Segurar repete: uma introdução longa pede vários segundos de ajuste.
-    function holdable(button, by) {
+    function holdable(button, act) {
       let timer = 0;
       let held = false;
       const stop = () => { clearTimeout(timer); timer = 0; };
-      const again = () => { held = true; nudge(by); timer = setTimeout(again, 70); };
+      const again = () => { held = true; act(); timer = setTimeout(again, 70); };
       button.addEventListener('pointerdown', (e) => { if (e.button === 0) { held = false; stop(); timer = setTimeout(again, 420); } });
       ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach((type) => button.addEventListener(type, stop));
       // No teclado (detail 0) não há como segurar.
-      button.addEventListener('click', (e) => { if (!held || !e.detail) nudge(by); held = false; });
+      button.addEventListener('click', (e) => { if (!held || !e.detail) act(); held = false; });
     }
-    holdable(el.later, -OFFSET_STEP);
-    holdable(el.earlier, OFFSET_STEP);
+    holdable(el.later, () => nudge(-OFFSET_STEP));
+    holdable(el.earlier, () => nudge(OFFSET_STEP));
 
     /* ── letra e formulário ── */
     const say = (text = '') => { el.message.textContent = text; el.message.hidden = !text; };
     function setMode(mode) {
+      if (mode !== 'clip') video.close();
       el.root.dataset.mode = mode;
       const form = mode === 'form';
       el.form.hidden = !form;
-      el.change.hidden = form;
+      el.change.hidden = form || mode === 'clip';
       el.back.hidden = !record;
       el.remove.hidden = !record;
       el.formTitle.textContent = record ? 'Trocar letra' : 'Buscar letra';
@@ -662,6 +674,31 @@ window.LyricsView = (() => {
         place(n);
       });
     }
+
+    /* ── vídeo de um trecho ── */
+    const video = window.LyricsVideo.create({
+      ...host,
+      createArt,
+      holdable,
+      list: () => list,
+      offset: () => record?.offset || 0,
+      heading: () => ({ title: el.title.textContent, artist: el.artist.textContent }),
+      onBack: () => leaveVideo(),
+    });
+    function openVideo() {
+      if (el.root.dataset.mode !== 'text' || !synced) return;
+      unlight();
+      clearLine();
+      setMode('clip');
+      video.open();
+    }
+    function leaveVideo() {
+      setMode('text');
+      following = true;
+      enter();
+      el.makeVideo.focus({ preventScroll: true, focusVisible: false });
+    }
+    el.makeVideo.addEventListener('click', openVideo);
 
     async function use(text, source) {
       const parsed = Model.parse(text);
@@ -750,7 +787,7 @@ window.LyricsView = (() => {
     el.file.addEventListener('change', () => { if (el.file.files[0]) openFile(el.file.files[0]); });
 
     async function openFile(file) {
-      if (!song) return false;
+      if (!song || video.refuse()) return false;
       const asked = song;
       let text = '';
       if (file.size <= 1024 * 1024) { try { text = await readText(file); } catch (_) { /* ilegível */ } }
@@ -782,6 +819,7 @@ window.LyricsView = (() => {
     async function songChanged() {
       const info = host.song();
       const token = ++loadToken;
+      video.close(); // já, antes que um quadro aplique o corte na música nova
       cancelSearch();
       say();
       paintResults([]);
@@ -859,6 +897,7 @@ window.LyricsView = (() => {
     function close({ restoreFocus = true } = {}) {
       if (!isOpen) return;
       isOpen = false;
+      video.close();
       cancelAnimationFrame(raf);
       clearTimeout(idleTimer);
       clearTimeout(freeTimer);
@@ -880,7 +919,7 @@ window.LyricsView = (() => {
     el.exit.addEventListener('click', () => close());
     el.root.addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
-      const stops = Array.from(el.root.querySelectorAll('button:not(:disabled), input:not(:disabled)'))
+      const stops = Array.from(el.root.querySelectorAll('button:not(:disabled), input:not(:disabled), [role="slider"]'))
         .filter((node) => node.tabIndex >= 0 && node.getClientRects().length);
       const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
       if (stops.includes(document.activeElement) && document.activeElement !== edge) return;
@@ -899,7 +938,11 @@ window.LyricsView = (() => {
       el.text.scrollTop = target();
     }).observe(el.text);
 
-    return { open, close, viewChanged, toggleView, songChanged, openFile, playbackChanged: wake, get isOpen() { return isOpen; }, get hasSong() { return Boolean(song); } };
+    // Esc sai do vídeo antes de fechar a letra.
+    function back() {
+      if (isOpen && el.root.dataset.mode === 'clip') video.back(); else close();
+    }
+    return { open, close, back, viewChanged, toggleView, songChanged, openFile, playbackChanged: wake, get isOpen() { return isOpen; }, get busy() { return video.busy; }, get hasSong() { return Boolean(song); } };
   }
 
   return { create };

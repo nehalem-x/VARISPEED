@@ -2895,12 +2895,32 @@
     seek: (t) => seek(t),
     view: () => cfg('lyrics.view'),
     setView: (view) => window.Settings.set('lyrics.view', view),
+    // O vídeo usa o trecho A-B: ele já repete tocando e já sabe ser exportado.
+    region: () => state.region,
+    regionStart: () => state.regionStart,
+    setRegion: (region, start) => setRegion(region, start),
+    play: () => { if (!state.playing) toggle(); },
+    pause: () => { if (state.playing) toggle(); },
+    peaks: () => state.peaks,
+    timeText: (t) => outTimeText(t),
+    fileName: (title) => `${Core.sanitizeStem(title, state.meta.title)}.mp4`,
+    sound: clipSound,
     onOpen: () => {
       if (window.Settings.isOpen()) window.Settings.close({ restoreFocus: false });
       importMenuOpen(false);
       if (state.focus) focusOff();
     },
   });
+  /* O som do trecho com a velocidade e os efeitos de agora, sem a cauda do reverb:
+     o vídeo acaba junto com o trecho. */
+  function clipSound(region, sampleRate) {
+    const plan = Core.exportPlan({
+      duration: state.buffer.duration, sourceRate: state.buffer.sampleRate, channels: state.buffer.numberOfChannels,
+      rate: state.rate, sampleRate, reverb: state.reverb, spin: state.spin, region,
+    });
+    return renderOutput(state.buffer, plan, sampleRate, effectValues())
+      .then((chans) => chans.map((data) => data.subarray(0, plan.body)));
+  }
   function toggleLyrics() {
     if (lyrics.isOpen) lyrics.close();
     else if (state.loaded) lyrics.open();
@@ -3781,7 +3801,7 @@
       // Uma camada por vez: preventDefault avisa a Biblioteca que o Esc já foi usado.
       if (importIsOpen()) { e.preventDefault(); importMenuOpen(false, { restoreFocus: true }); return; }
       if (window.Settings.isOpen()) { e.preventDefault(); window.Settings.close(); return; }
-      if (lyrics.isOpen) { e.preventDefault(); lyrics.close(); return; }
+      if (lyrics.isOpen) { e.preventDefault(); lyrics.back(); return; }
       if (state.focus) { e.preventDefault(); focusOff(); return; }
       if (!el.linkbar.hidden) { e.preventDefault(); linkOpen(false); return; }
     }
@@ -3797,7 +3817,9 @@
     const slider = target?.matches?.('input[type="range"]') && !target.closest('#cfg');
     if (shortcut || (slider ? /^(Arrow|Page|Home|End)/.test(e.key) : interactive)) return;
     // Exportar, trecho e presets mexem em algo que a Biblioteca e a letra não mostram.
-    if ((libraryViewOpen || lyrics.isOpen) && /^[eab1-8]$/i.test(e.key)) return;
+    if ((libraryViewOpen || lyrics.isOpen) && /^[eabx1-8]$/i.test(e.key)) return;
+    // Gerando um vídeo, só o Esc vale: fechar a letra sem querer jogaria tudo fora.
+    if (lyrics.busy) return;
     const sk = (seconds = cfg('tl.seek')) => Math.max(0.1, seconds) * (state.rate / 100);
     switch (e.key) {
       case ' ': e.preventDefault(); if (!e.repeat && state.loaded) toggle(); break;

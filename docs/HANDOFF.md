@@ -142,6 +142,8 @@ Biblioteca persistente, projeções puras dos dados e a engine de física e câm
 
 Tela da letra, contas sem DOM e a busca no LRCLIB (seção 13.1).
 
+`lyrics-video.js`, `video-model.js` e `server/cover.py` geram o vídeo de um trecho (seção 13.2).
+
 ### 2.11 `index.html` e `styles.css`
 
 `index.html` tem a interface principal; não colocar lógica de negócio em scripts inline. A forma de onda (`drawWave` em `app.js`) desenha barras de 2 px a cada 3 px, com o pico de cada fatia. Os carretéis (`spinTape`) giram a velocidade linear de fita constante: o carretel com menos fita gira mais rápido, e o raio de cada um conserva a área de fita. O mosaico de capas do mapa da Biblioteca é montado por `renderCoverMosaic` em `library.js`, a partir de `covers` em `library-model.js`. `styles.css` é o design system: fundo preto sólido no tema escuro, bordas mínimas, cantos retos (`--radius: 0`), nada de visual de dashboard, tipografia mono para valores técnicos e espaçamento por tokens. As media queries da responsividade ficam no fim do arquivo, como última camada.
@@ -709,6 +711,17 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 - Os visualizadores não desenham enquanto a letra está aberta.
 - Testes usam texto inventado. Não guardar letra de música real no repositório.
 
+### 13.2 Vídeo da letra
+
+- O corte é um modo da tela da letra (`data-mode="clip"`). Ele usa o trecho A-B do editor (`setRegion()`), que já repete tocando, e ao sair devolve o trecho que havia antes. Se a música mudou nesse tempo, não devolve nada.
+- `createScene().draw(segundos, ...)` desenha um quadro só a partir do tempo. A prévia e o arquivo usam a mesma função, e o sorteio do movimento das letras tem semente fixa. Não use `Date`, `performance.now()` nem `Math.random()` ali, porque o arquivo deixaria de ser igual à prévia.
+- `glyphPlan()` e `glyphPose()` repetem em números a animação de `Motion.status()` e das classes `.eph`. Mudou lá, mude aqui.
+- Borrão e brilho são desenhados como sombra de uma letra fora do quadro. O `ctx.filter` redesenha o quadro inteiro a cada letra: sem placa de vídeo, levava cinco vezes mais tempo para gerar.
+- O corte cai 0,15 s antes da linha, para não comer a primeira sílaba. A linha que está na tela no começo aparece pronta, porque esse quadro vira a miniatura. Uma linha que só apareceria nos últimos 0,4 s não entra.
+- `mp4()` monta o arquivo com o índice na frente e sem reordenar quadros. Se um codificador passar a mandar pacotes fora de ordem, `collect()` recusa; seria preciso escrever a caixa `ctts`.
+- No Chrome e no Edge do Windows, o AAC sai sem atraso no começo (medido com cliques de 1 em 1 segundo, em 100% e 80%). Se outro sistema atrasar o som, o valor vai em `skip`.
+- A página não pode ler os pixels de uma imagem de outro site. `POST /api/media/cover` baixa a capa pelo servidor com a mesma conferência de endereço e a mesma trava de rede da importação, sem seguir redirecionamento, e só aceita imagens comuns de até 10 MB. SVG fica de fora.
+
 ## 14. Biblioteca e grafo
 
 ### 14.1 Dados
@@ -886,6 +899,7 @@ WAV e MP3 locais; arrastar e soltar; play, pause, stop e loop; scrub; zoom; pres
 | exportação WAV | `app.js` | alto |
 | osciloscópio | `scope-*`, `app.js` | alto |
 | letra | `lyrics.js`, `lyrics-model.js`, `server/lyrics.py` | médio |
+| vídeo da letra | `lyrics-video.js`, `video-model.js`, `server/cover.py` | médio |
 | publicação na internet | backend e infraestrutura | crítico |
 
 `app.js` é grande e concentra muita coisa. Ao mexer na importação remota, não alterar `ingest()` sem necessidade, a exportação WAV, o cálculo dos picos, o `playbackRate` nem o osciloscópio. Mudanças de rede ficam em `remote-import.js` e a interface do link na parte própria de `app.js`.
