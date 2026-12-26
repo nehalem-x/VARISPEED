@@ -78,7 +78,9 @@ Lógica pura, sem DOM, sem `window` e sem estado. Reúne o que antes ficava solt
 - geometria: `dprClamp`, `sizeChanged`, `dprChanged`, `backingSize`, `canvasScale`, `snapToDevice`, `pointerToLogical`;
 - janela visível: `viewDuration`, `srcToX`, `xToSrc`, `clampView`;
 - vectorscope: `stereoVectorPoint`, `stereoVectorStride`;
-- trecho e reverb: `region`, `reverbMix`, `reverbImpulse`;
+- areia e disco: `sandTone`, `plateHeight`, `grooveLevels`;
+- trecho e efeitos: `region`, `reverbMix`, `reverbImpulse`, `bassMix`, `spinDepth`, `STYLES`;
+- pausa: `tapeBrake`;
 - exportação: `fileSampleRate`, `exportPlan`, `resampleGen`.
 
 Regras:
@@ -101,7 +103,11 @@ Núcleo do frontend: estado de áudio, `load()`, `ingest()`, `decodeAudioData()`
 
 O slider `#rateSlider` guarda uma posição de 0 a 100, e `rateToTrack`/`trackToRate` convertem para velocidade. Os 100% ficam no meio, cada lado é logarítmico e o entorno de 100% ocupa mais espaço. O `aria-valuetext` diz a velocidade.
 
-O trecho A-B vive em `state.region`, em segundos do arquivo original, e vale para a repetição e para a exportação. O reverb é somado depois da velocidade, na reprodução e na exportação, e o WAV termina quando a cauda acaba. Segurar `#btnCompare` ou `O` toca a 100% e sem reverb, sem mudar o que está salvo; se a música estava pausada, ela volta a pausar ao soltar.
+O trecho A-B vive em `state.region`, em segundos do arquivo original, e vale para a repetição e para a exportação. Os efeitos entram depois da velocidade, e o WAV termina quando a cauda do reverb acaba. `effectNodes()` e `tuneEffects()` montam o mesmo caminho na reprodução e na exportação: graves, reverb e 8D, nesta ordem. Um efeito novo entra em `Core.EFFECTS` e nessas duas funções. Segurar `#btnCompare` ou `O` toca a 100% e sem efeitos, sem mudar o que está salvo; se a música estava pausada, ela volta a pausar ao soltar.
+
+Na reprodução, o caminho é fonte, freio, efeitos, analisador, volume e saída. O freio (`effects.brake`) vem antes dos efeitos, para o eco terminar sozinho na pausa. O volume (`effects.out`) vem depois do analisador, para baixar o som não encolher o desenho; o volume do elemento `<audio>` fica em 1 depois que o grafo existe.
+
+Ao pausar, `startBrake()` agenda a queda do volume no próprio Web Audio e baixa a velocidade a cada quadro, seguindo `Core.tapeBrake()`. O navegador recusa velocidades abaixo de 0,0625, então o silêncio precisa chegar antes desse ponto: sem a queda do volume, o corte final fica audível. `state.playing` já é falso durante a queda, e `brake.on` diz que ainda há som. Toda saída da queda passa por `releaseBrake()`.
 
 A exportação usa a taxa de amostragem lida do cabeçalho do arquivo, mesmo quando o contexto de áudio roda em outra. A mudança de velocidade é feita por `Core.resampleGen`, com filtro contra aliasing ao acelerar.
 
@@ -123,9 +129,9 @@ Configurações e persistência (seção 8). Parâmetros do backend ficam em var
 
 Microinterações e o feedback textual padrão (seção 9).
 
-### 2.8 `scope-view.js`, `scope-win.js` e `scope.html`
+### 2.8 `scope-view.js`, `visualizers.js`, `scope-win.js` e `scope.html`
 
-Osciloscópio, vectorscope e janela separada. Não dependem da origem do áudio (seção 13).
+Osciloscópio, vectorscope, areia, disco em relevo e janela separada. Não dependem da origem do áudio (seção 13).
 
 ### 2.9 `library.js`, `library-model.js` e `graph-engine.js`
 
@@ -186,7 +192,7 @@ Regras:
 - Se uma tentativa criou o backend mas falhou antes de terminar, o launcher encerra só o processo daquela tentativa antes do retry. Nunca mata uma instância que já existia.
 - O backend sobrevive ao fim do launcher; no Windows ele nasce sem console e num novo process group.
 - O launcher e os scripts conferem `yt-dlp-ejs` e `yt-dlp-getpot-wpc`, então uma `.venv` antiga recebe as dependências novas no próximo início.
-- `_auto_update_ytdlp()` consulta o PyPI no máximo uma vez a cada 24 h (preferência "Atualizar ao abrir", ligada por padrão) e instala a versão nova antes de subir o servidor. Rede fora, PyPI fora ou pip com erro nunca bloqueiam a abertura: o launcher registra no log e segue com a versão instalada. `server/ytdlp_update.py` usa só a biblioteca padrão justamente para o launcher poder importá-lo.
+- `_auto_update_ytdlp()` consulta o PyPI no máximo uma vez a cada 24 h (preferência "Atualizar ao abrir", ligada por padrão) e instala a versão nova antes de subir o servidor. `latest` também é gravado pelas Configurações, então uma versão nova já conhecida é instalada sem esperar as 24 h; `tried_at` segura por 1 h a repetição de um pip que falhou. Rede fora, PyPI fora ou pip com erro nunca bloqueiam a abertura: o launcher registra no log e segue com a versão instalada. `server/ytdlp_update.py` usa só a biblioteca padrão justamente para o launcher poder importá-lo.
 - O backend iniciado pelo launcher recebe `VARISPEED_MANAGED=1` e `VARISPEED_BIND_HOST`. Só esse processo se reinicia sozinho depois de `POST /api/system/ytdlp/update`: dispara `python -m server.relaunch`, que espera a porta liberar e sobe o Uvicorn com os mesmos parâmetros, e então encerra. Sem a marca (start-tempo, execução manual), a resposta traz `restart_required` e a interface pede o reinício.
 - O yt-dlp se apresenta como `2026.08.19` e o pip registra `2026.8.19`; as nightlies vêm do PyPI como `….dev0` e se apresentam sem o sufixo. Comparar versões sempre com `ytdlp_update.same_version()`/`version_key()` (e `sameVersion()` em `settings.js`), nunca como texto.
 
@@ -256,7 +262,7 @@ POST /api/media/audio -> yt-dlp download -> FileResponse -> Blob no navegador ->
 
 O formato segue `bestaudio[ext=m4a] / bestaudio[ext=webm] / bestaudio / best`, para preferir o que os navegadores tocam sem transcodificar. Não converter tudo para WAV no backend.
 
-`_download_sync()` escolhe o maior arquivo final no diretório temporário. Isso funciona porque o `outtmpl` usa o ID e não há arquivos auxiliares. Se um dia forem salvos thumbnails, legendas, info JSON, capítulos ou vários formatos, essa escolha precisa ser revista.
+`_download_sync()` escolhe o maior arquivo final no diretório temporário. Isso funciona porque o `outtmpl` tem nome fixo (`audio.<ext>`) e não há arquivos auxiliares. Se um dia forem salvos thumbnails, legendas, info JSON, capítulos ou vários formatos, essa escolha precisa ser revista.
 
 ### 4.3 Estados e progresso
 
@@ -346,7 +352,7 @@ Publicar o backend deixa de ser uma mudança simples. Antes, seriam necessários
 - Para o usuário existe só a **Conta do YouTube**, conectada ou não. Quando há conta conectada e nenhum navegador escolhido nas opções avançadas, `_configured_auth_source()` usa a sessão dedicada sozinha; ninguém escolhe um modo.
 - `remote.authBrowser` (Opções avançadas) guarda só `off`, `auto`, `chrome`, `edge`, `firefox`, `brave` ou `vivaldi`, e `app.js` envia a escolha por `POST /api/auth/browser`. O valor antigo `dedicated` saiu da lista e vira `off` ao carregar, sem perder a conta. Entrar no YouTube (pela barra ou pelas Configurações) volta a escolha para `off`.
 - Ordem das tentativas: sem login; com a fonte configurada (cookies manuais, navegador escolhido ou conta conectada); e, se o YouTube pedir verificação de reprodução, PO Token.
-- Códigos de erro que a barra de link entende: `authentication_required` (botão Entrar no YouTube), `youtube_session_expired` (a conta foi usada e o YouTube não a reconheceu; botão Entrar de novo), `browser_locked`, `youtube_session_not_found` e os de PO Token (botão Tentar novamente). Mensagens: "Este vídeo precisa de login no YouTube." e "Sua sessão do YouTube expirou.".
+- Códigos de erro que a barra de link entende: `authentication_required` (botão Entrar no YouTube; só para links do YouTube, os outros sites recebem `site_login_required`, sem botão), `youtube_session_expired` (a conta foi usada e o YouTube não a reconheceu; botão Entrar de novo), `browser_locked`, `youtube_session_not_found` e os de PO Token (botão Tentar novamente). Mensagens: "Este vídeo precisa de login no YouTube." e "Sua sessão do YouTube expirou.".
 - Configuração e status de autenticação só aceitam loopback; os POSTs também validam a origem local.
 - `_extract_info_sync()` tenta sem sessão e só repete com `cookiesfrombrowser` diante de erro explícito de autenticação. `auth_required` acompanha a prévia até o download, sem levar cookies nem segredos.
 - Dispositivos da rede local nunca recebem `_AUTH_BROWSER` nas opções do `yt-dlp`.
@@ -670,7 +676,10 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 ## 13. Visualização de áudio
 
 - `app.js` cria um único `MediaElementSource`. Um `ChannelSplitterNode` alimenta analisadores L/R só para leitura visual.
-- `scope.visualizer='vectorscope'` é o modo inicial e `waveform` mantém o osciloscópio clássico.
+- `scope.visualizer='vectorscope'` é o modo inicial, `waveform` mantém o osciloscópio clássico, e `sand` e `disc` ficam em `visualizers.js`. A lista e os nomes estão em `VISUALIZERS`, em `app.js`.
+- `scopeFrame()` monta o quadro único que o cabeçalho, o modo foco e a janela separada recebem. Um campo novo também precisa ser copiado em `scope-win.js`.
+- Durante a queda da pausa, `steady()` compensa o volume para a figura não encolher, e `drawState()` a congela perto do silêncio.
+- A areia guarda os grãos em posições de 0 a 1, então o resize não desfaz a figura. O disco calcula tudo a partir da posição na música: pausa, busca e velocidade mudam o desenho sem estado próprio.
 - `Core.stereoVectorPoint()` faz a rotação ortonormal L/R para Side/Mid: mono fica vertical e diferença de fase abre o eixo horizontal. `Core.stereoVectorStride()` limita os pontos por quadro conforme a área do canvas.
 - `ScopeView` usa `lighter` para as partículas e `destination-out` para o rastro, sem simular milhares de objetos. O último par de buffers fica congelado ao pausar e é redesenhado depois de um resize.
 - `scope.vectorTrail`, `scope.vectorSize` e `scope.vectorDensity` são só visuais. A cor vem de `--text`, sem configuração própria.
@@ -705,10 +714,13 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 - A engine pausa fora da Biblioteca e volta ao entrar. O `ResizeObserver` nunca troca `W/H` válidos por zero com o host oculto; na reabertura, `library.js` chama `resize()` antes de retomar e reconstruir.
 - Posições antigas só são reaproveitadas com `x/y` finitos; nós sem viewport esperam uma medição visível, e a câmera tem uma última barreira contra `NaN`.
 - `Motion.marquee()` cuida de títulos longos no cabeçalho, no detalhe e em `#sName` (Fonte), por overflow real; `GraphEngine` usa `nodeLabelMaxWidth` com clip SVG no texto dos nós. O marquee não entra na física, o título continua clicável, nomes curtos não animam e `reduceMotion` desliga o movimento.
-- O atalho global de teclado de `app.js` ignora controles interativos: Espaço continua digitável em `#librarySearch` e não toca o áudio ao acionar um nó ou botão. Depois de um clique com ponteiro, Play/Pause prevalece e o clique nativo por Espaço é cancelado; com navegação por `Tab`, o botão focado mantém a ativação normal. A exceção não vale para inputs, selects, menus abertos nem Configurações. Nos sliders do editor, só as teclas que movem o valor ficam com eles. `E`, `A`, `B`, `X` e `1` a `8` são ignorados com a Biblioteca aberta.
+- O atalho global de teclado de `app.js` ignora controles interativos: Espaço continua digitável em `#librarySearch` e não toca o áudio ao acionar um nó ou botão. Depois de um clique com ponteiro, Play/Pause prevalece e o clique nativo por Espaço é cancelado; com navegação por `Tab`, o botão focado mantém a ativação normal. A exceção não vale para inputs, selects, menus abertos nem Configurações. Nos sliders do editor, só as teclas que movem o valor ficam com eles, e um botão em foco fica só com Espaço e Enter: os outros atalhos seguem valendo na lista da Biblioteca e no modo foco. `E`, `A`, `B` e `1` a `8` são ignorados com a Biblioteca aberta; `X` vale, porque um trecho marcado continua repetindo ali.
 - Estado da música no editor: a linha recebe `.is-active` e, tocando, `.is-playing`. `.library__track-indicator` fica sobre a capa com barras (`.library__track-eq`) ou pausa (`.library__track-paused`), e a etiqueta diz `TOCANDO` ou `PAUSADO`, com a estrela de favorita ao lado. No mapa, `isNodeLoaded` marca a categoria com a classe `loaded` (anel parado) e `isNodePlaying` com `playing` (anel pulsando); `loaded` só vale quando não está tocando.
 - `#libraryTransport` é só uma segunda interface para o áudio carregado: é a barra de baixo da Biblioteca, na mesma posição e com a mesma aparência da barra do editor, e aparece só com áudio carregado; compartilha play/pause, stop, loop, posição e duração com o editor e nunca cria nem reinicia uma fonte. Play, Stop, Loop e o scrub são clonados dos controles oficiais para os respectivos `.ui-slot`; não manter cópias manuais de marcação ou SVG.
 - `bindScrub()` é o binder único dos scrubs do editor, da Biblioteca e do modo foco, e `syncScrubPosition()` atualiza o progresso de todos. Os passos de velocidade do modo foco são clones de `#rateDown` e `#rateUp` e usam `bindRateStep()`.
+- O volume da Biblioteca e do modo foco é um clone do grupo do editor, e `syncVolume()` mantém os três iguais.
+- `playNext()` e `playPrevious()` seguem `queue`, a lista que estava na tela quando a música foi escolhida. Ler `currentTracks()` a cada passo não serve: em "Últimas abertas", a música que acabou de tocar sobe para o topo e a fila voltaria para ela. Músicas sem o áudio guardado são puladas, e um pedido feito enquanto outra abre fica em `pending`.
+- Com a Biblioteca aberta e `library.autoNext` ligado, o fim de uma música chama a próxima. No editor, ela só para.
 - `Ouvir aqui` (`#libraryListen`) e o clique na capa da linha chamam `openSelected({ stay: true })`: a música vai para o editor e toca, com a Biblioteca aberta. O botão vira `Pausar` só enquanto a música selecionada toca.
 - Sem músicas nem categorias criadas, o mapa some e a tela mostra `Importar áudio`.
 - O detalhe usa `item.thumbnail` direto, sem novo cache, e `byline` como subtítulo abaixo do título, sem mensagem de disponibilidade. A duração na velocidade salva é `duration / (rate / 100)`. Em `<=520px` ou altura `<=680px`, a capa some para priorizar os controles.

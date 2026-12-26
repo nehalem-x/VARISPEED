@@ -137,7 +137,8 @@ O indicador aparece em um lugar só por vez. Na importação por link ele fica n
 
 ## Modo foco
 
-- No vectorscope, a visualização ocupa a tela inteira e a barra fica por cima, com um degradê. As partículas nunca mostram o formato do limite: nada de corte seco, nem linha nas bordas, nem octógono; o que passa do quadro sai pela borda. A forma de onda mantém a margem em volta.
+- No vectorscope, na areia e no disco, a visualização ocupa a tela inteira e a barra fica por cima, com um degradê. As partículas e os grãos nunca mostram o formato do limite: nada de corte seco, nem linha nas bordas, nem octógono; o que passa do quadro sai pela borda. A forma de onda mantém a margem em volta.
+- A barra traz também o volume e um botão discreto com o nome da visualização, que passa para a próxima.
 
 - A barra de baixo não tem linha separando-a da visualização. Na linha de posição, a parte já tocada fica clara e o resto apagado, como na forma de onda. A posição atual é mais clara que a duração total.
 - Tocando, a barra, o X e o cursor somem depois de 2,5 s sem mexer o mouse. Qualquer movimento, toque, rolagem ou tecla traz tudo de volta. Pausado, ou com o foco do teclado na barra, ela não some. Com "reduzir movimento" ela some sem transição.
@@ -207,7 +208,7 @@ A ajuda Sobre cada item é um painel contextual, com título e explicação. O p
 
 ## Painel do editor
 
-A ordem do painel é Velocidade, Arquivo original e o rodapé de exportação. Velocidade é a leitura principal e reúne slider, presets, duração original, duração de saída, tom, reverb e o botão de ouvir o original. A duração de saída tem o maior contraste entre os quatro valores. Usar tipografia e superfície para definir os grupos, sem numeração ou bordas completas em cada informação.
+A ordem do painel é Velocidade, Arquivo original e o rodapé de exportação. Velocidade é a leitura principal e reúne slider, presets, duração original, duração de saída, tom, o botão de ouvir o original, os estilos prontos e os efeitos (reverb, graves e 8D). Os estilos usam a mesma fileira de botões colados dos presets, e os trilhos dos três efeitos ficam alinhados. A duração de saída tem o maior contraste entre os quatro valores. Usar tipografia e superfície para definir os grupos, sem numeração ou bordas completas em cada informação.
 
 Arquivo original é um bloco sempre visível ao carregar áudio, com nome completo e metadados em duas colunas. A thumbnail conserva a proporção e ocupa a largura disponível, sem moldura ou recuo interno. O blur fica atrás de todo o bloco, com máscara vertical que o dissolve antes dos dados inferiores, seguindo a linguagem do detalhe da Biblioteca. A exportação permanece agrupada com o resumo do arquivo e acompanha o estado confirmado da operação. Os blocos do painel têm o mesmo fundo e são separados por uma divisória; acima de 900 px, o rodapé de exportação fica preso à base do painel, e até 640 px o botão Exportar fica preso acima da barra de status, para que esteja sempre visível.
 

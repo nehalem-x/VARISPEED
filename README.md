@@ -28,13 +28,13 @@ O `yt-dlp` só obtém a mídia e não participa da mudança de velocidade.
 
 ## Recursos
 
-- Importação de arquivo local, por seletor ou arrastando para a janela, e importação por link com prévia de título, autor/canal, duração, thumbnail e origem antes do download.
+- Importação de arquivo local, por seletor ou arrastando para a janela, e importação por link (colado ou arrastado para a janela) com prévia de título, autor/canal, duração, thumbnail e origem antes do download.
 - Waveform e timeline em Canvas, com zoom, scrub e playhead alinhado ao pixel físico.
 - Velocidade em porcentagem aplicada por `playbackRate`, com passos, presets e limites configuráveis. No slider, 100% fica no meio.
 - Trecho A-B para repetir e exportar só uma parte da música.
-- Reverb ajustável, ouvido na hora e incluído no WAV.
+- Reverb, graves e 8D ajustáveis, ouvidos na hora e incluídos no WAV, com estilos prontos (Slowed, Nightcore e 8D).
 - Botão para segurar e ouvir o original, no mesmo ponto da música.
-- Osciloscópio e vectorscope de partículas no cabeçalho, no modo foco e numa janela separada.
+- Quatro visualizações no cabeçalho, no modo foco e numa janela separada: vectorscope de partículas, osciloscópio, areia e disco em relevo.
 - Exportação WAV feita offline no navegador, na taxa de amostragem do arquivo.
 - Biblioteca persistente organizada como grafo de categorias, com reprodução direto da lista.
 - Tema claro/escuro, configurações persistentes e presets em JSON.
@@ -111,6 +111,7 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 ├── settings.js             # preferências e configurações
 ├── motion.js               # microinterações e feedback textual
 ├── scope-view.js           # osciloscópio + vectorscope de partículas
+├── visualizers.js          # areia + disco em relevo
 ├── scope-win.js            # comunicação com a janela externa
 ├── scope.html              # janela dedicada do osciloscópio
 ├── remote-import.js        # cliente HTTP da integração yt-dlp
@@ -314,7 +315,7 @@ Resposta esperada de `GET http://127.0.0.1:8765/api/health`:
 
 O YouTube muda com frequência, e um `yt-dlp` velho é a causa mais comum de links que param de abrir. Configurações → Sistema mostra a versão carregada e a mais recente, e tem um botão para atualizar.
 
-- **Ao abrir:** com "Atualizar ao abrir" ligado (padrão), o launcher consulta o PyPI no máximo uma vez a cada 24 h e instala a versão nova antes de subir o servidor. Sem internet ou com falha no pip, segue com a versão instalada.
+- **Ao abrir:** com "Atualizar ao abrir" ligado (padrão), o launcher consulta o PyPI no máximo uma vez a cada 24 h e instala a versão nova antes de subir o servidor. Se as Configurações já encontraram uma versão nova, ela é instalada sem outra consulta. Depois de uma instalação que falhou, espera 1 h para tentar de novo. Sem internet ou com falha no pip, segue com a versão instalada.
 - **Pelo botão:** o backend roda `pip install --upgrade "yt-dlp[default]"` na própria `.venv`. O `yt-dlp` fica carregado na memória, então o servidor se reinicia em seguida: dispara `server/relaunch.py`, que espera a porta liberar e sobe o Uvicorn de novo. A página espera `/api/health` voltar com a versão nova antes de confirmar.
 - **Canal:** Estável usa a versão publicada; Nightly inclui as pré-versões (`--pre`), que costumam trazer correções para o YouTube dias antes. Voltar para Estável não rebaixa a versão; a próxima atualização vem quando a estável passar da nightly instalada.
 - **Reinício automático** só acontece quando o servidor foi iniciado pelo launcher (`VARISPEED_MANAGED=1`). Em `start-tempo` ou na execução manual, o app instala e pede para reiniciar à mão.
@@ -383,9 +384,9 @@ A waveform vem do `AudioBuffer` decodificado, reduzido a `BUCKETS = 16384` para 
 
 ### Visualização
 
-O visualizador usa a reprodução real e aparece integrado, no modo foco e numa janela separada (`scope-view.js`, `scope-win.js`, `scope.html`). Ele não depende do backend e funciona com áudio de qualquer origem.
+O visualizador usa a reprodução real e aparece integrado, no modo foco e numa janela separada (`scope-view.js`, `visualizers.js`, `scope-win.js`, `scope.html`). Ele não depende do backend e funciona com áudio de qualquer origem.
 
-A mesma primitiva `ScopeView` tem dois modos. O osciloscópio desenha o envelope no tempo, em colunas ou linha contínua. O vectorscope de partículas projeta L/R em Side/Mid, desenha pontos com composição aditiva e mantém parte dos quadros anteriores para formar o rastro.
+A mesma primitiva `ScopeView` tem quatro modos. O osciloscópio desenha o envelope no tempo, em colunas ou linha contínua. O vectorscope de partículas projeta L/R em Side/Mid, desenha pontos com composição aditiva e mantém parte dos quadros anteriores para formar o rastro. Na areia, os grãos andam até as linhas paradas de uma placa vibrando (figuras de Chladni), e o tom mais forte escolhe a figura. O disco em relevo grava os últimos segundos da música num sulco em espiral e gira na velocidade em que ela toca.
 
 `app.js` cria um único `MediaElementSource`. O áudio passa pelo analisador principal até a saída e, em paralelo, um `ChannelSplitterNode` alimenta dois analisadores sem duplicar a reprodução. Cabeçalho, modo foco e janela separada recebem o mesmo quadro. O número de pontos cresce com a área do canvas, limitado por `Core.stereoVectorStride()`.
 
@@ -416,14 +417,14 @@ Mapa e lista:
 
 Interação:
 
-- Com uma faixa carregada, a Biblioteca mostra embaixo a mesma barra de reprodução do editor, no mesmo lugar (play/pause, parar, repetir, tempo, timeline e duração), sincronizada com o mesmo áudio. Sem faixa carregada, o mapa ocupa a altura toda. Play/Pause, Stop, Loop e o scrub são clonados dos controles oficiais na inicialização; o modo foco faz o mesmo com os passos de velocidade. Os três scrubs usam o mesmo binder de eventos.
+- Com uma faixa carregada, a Biblioteca mostra embaixo a mesma barra de reprodução do editor, no mesmo lugar (anterior, play/pause, próxima, parar, repetir, tempo, timeline, duração e volume), sincronizada com o mesmo áudio. Sem faixa carregada, o mapa ocupa a altura toda. Play/Pause, Stop, Loop e o scrub são clonados dos controles oficiais na inicialização; o modo foco faz o mesmo com os passos de velocidade. Os três scrubs usam o mesmo binder de eventos.
 - Nenhuma música começa selecionada. Clique, Enter ou Espaço selecionam o nó e abrem o painel lateral. A câmera usa `focusNode()`, aproxima até pelo menos `1.35×` e centraliza no espaço útil, descontando os blocos marcados com `data-graph-viewport-block`. Com o painel aberto, a câmera acompanha a flutuação do nó; clicar de novo no mesmo nó não reconstrói o painel, e fechar o painel volta ao enquadramento geral.
 - O painel de detalhes usa a thumbnail guardada das músicas remotas e mostra o autor/canal como subtítulo, logo abaixo do título. Os dados ficam numa lista única: velocidade salva, duração original, duração na velocidade salva e canais. Favoritar alterna o texto entre "Favoritar" e "Favorita". O painel `Fonte` usa a mesma thumbnail como capa e remove o espaço quando não há imagem ou ela falha.
 - A música que está no editor tem uma barra à esquerda na lista. A capa escurece e mostra barras de equalizador animadas quando ela toca e um ícone de pausa quando está pausada, com a etiqueta `TOCANDO` ou `PAUSADO`; a estrela de favorita continua visível. Com animações reduzidas, as barras ficam paradas. No mapa, a categoria dela tem um anel parado e pulsa só enquanto a música toca.
 - `Abrir no editor`/`Voltar à música` usa o mesmo estado ocupado, pulso e varredura de `Exportar WAV`.
 - `Ouvir aqui`, no painel de detalhes, e o clique na capa de uma linha tocam a música sem sair da Biblioteca. Na música que está tocando, os dois pausam.
 - Nomes longos rolam (marquee) só quando passam da largura disponível, no cabeçalho, no detalhe e em `Fonte → Arquivo`. O marquee espera, mostra o final e volta; hover pausa e o movimento reduzido é respeitado.
-- Depois de clicar num botão com mouse ou toque, `Espaço` continua sendo Play/Pause. Controles alcançados por `Tab`, campos, menus e Configurações mantêm o comportamento nativo, e os atalhos globais não capturam teclas desses controles. Nos sliders do editor, as setas, `Page Up`, `Page Down`, `Home` e `End` movem o valor, e as outras teclas seguem como atalhos. Com a Biblioteca aberta, `E`, `A`, `B`, `X` e `1` a `8` não fazem nada.
+- Depois de clicar num botão com mouse ou toque, `Espaço` continua sendo Play/Pause. Controles alcançados por `Tab`, campos, menus e Configurações mantêm o comportamento nativo. Um botão em foco fica com `Espaço` e `Enter`; em campos, menus e Configurações, os atalhos globais não valem. Nos sliders do editor, as setas, `Page Up`, `Page Down`, `Home` e `End` movem o valor, e as outras teclas seguem como atalhos. Com a Biblioteca aberta, `E`, `A`, `B` e `1` a `8` não fazem nada.
 - Ícones com o mesmo significado, como Fechar, usam o mesmo símbolo SVG, e um símbolo não é reaproveitado para outra função só por parecer.
 
 Na primeira entrada, `#libraryTutorial` apresenta a Biblioteca em quatro partes: memória local, categorias como pontos do mapa, organização e navegação até o editor. Cada parte reenquadra a mesma rede ilustrativa (um SVG que não toca nos dados reais), mostra rótulos nos nós e uma frase curta; a trilha segmentada mostra o avanço sem passar sozinha. `Explorar biblioteca` termina com uma transição curta que revela o grafo; pular, `Escape`, sair da Biblioteca ou movimento reduzido fecham na hora. Concluir, pular ou `Escape` grava `varispeed.library.tutorial.v1`; sair por outro caminho não grava. A opção `library.alwaysShowGuide` (Configurações → Biblioteca) mostra o guia em toda entrada. O tutorial tem voltar/avançar, setas, foco modal e uma versão sem transições.
@@ -457,7 +458,7 @@ Numa medição sintética, a física por quadro caiu de cerca de `0,61 ms` para 
 - Exportação: WAV, normalização, nome e aviso ao sair durante uma exportação.
 - Biblioteca e Importação por link (inclusive a Conta do YouTube).
 - Timeline: régua, formato, passo de seek e zoom pela roda.
-- Visualização de áudio: vectorscope ou osciloscópio, ganho, janela, persistência, partículas e FPS. A cor segue o tema.
+- Visualização de áudio: vectorscope, osciloscópio, areia ou disco em relevo, ganho, janela, persistência, partículas e FPS. A cor segue o tema.
 - Animações: nível, escala, intensidade, status animado, sustentação da exportação, cursor nos status, microanimação numérica e varredura das operações.
 - Ao importar: tocar automaticamente, voltar a 100% e manter o zoom.
 - Sistema, Atalhos, Diagnóstico e Sobre o VARISPEED.
@@ -498,7 +499,13 @@ Atalhos:
 | `L` | ligar ou desligar a repetição |
 | `M` | silenciar |
 | `E` | exportar |
+| `↑` / `↓` | volume |
+| `V` | trocar a visualização |
+| `F` | modo foco |
+| `P` / `N` | música anterior ou próxima, na Biblioteca |
 | `Ctrl` e roda | zoom na timeline |
+| clique duplo num controle | voltar ao valor inicial |
+| `Ctrl` + `V` | importar o link copiado |
 | `,` | abrir as Configurações |
 | `?` | ver esta lista no app |
 | `Esc` | fechar o que está aberto |
@@ -604,7 +611,7 @@ O produto se chama VARISPEED 1.0. Os scripts continuam `start-tempo.bat` e `star
 JavaScript:
 
 ```bash
-for f in app.js core.js graph-engine.js library.js motion.js remote-import.js scope-view.js scope-win.js settings.js startup.js theme-boot.js; do node --check "$f"; done
+for f in app.js core.js graph-engine.js library.js motion.js remote-import.js scope-view.js scope-win.js settings.js startup.js theme-boot.js visualizers.js; do node --check "$f"; done
 node --test tests/*.test.js
 npx --yes html-validate@10.4.0 index.html startup.html scope.html
 ```

@@ -1,5 +1,65 @@
 # Registro de mudanças
 
+## Dezembro de 2026: pausa suave, areia, disco e escuta na Biblioteca
+
+Novidades no som:
+
+- A pausa desce até o silêncio: velocidade e volume caem juntos, e o eco do reverb termina sozinho. Ao voltar, a música pega velocidade de novo. A duração fica em Configurações → Velocidade.
+- Dois efeitos novos ao lado do reverb: Graves e 8D, em que o som dá voltas entre os ouvidos (use fones). Os dois vão para o WAV e ficam salvos com a música.
+- Estilos prontos num clique: Original, Slowed, Nightcore e 8D.
+
+Novidades na visualização:
+
+- Areia: grãos se juntam nas figuras de uma placa vibrando, e cada tom tem a sua.
+- Disco em relevo: os últimos segundos da música viram o sulco de um disco, que desacelera junto com a pausa.
+- `V` troca a visualização e `F` abre o modo foco, que ganhou volume e um botão para trocar o desenho.
+
+Novidades na Biblioteca:
+
+- Volume, anterior e próxima na barra de baixo, com `P`, `N` e as teclas de mídia. Quando uma música termina, a seguinte da lista começa. Dá para desligar em Configurações → Biblioteca.
+- Clicar no nome da música na barra leva até ela na lista.
+- Na busca, `Enter` toca o primeiro resultado e a seta para baixo entra na lista. Sem resultado na categoria, um botão mostra o que existe no resto da Biblioteca.
+- `Espaço` numa linha toca aquela música.
+- Soltar um arquivo com a Biblioteca aberta salva a música.
+- A ordem escolhida para a lista fica guardada.
+- Mudar a categoria de uma música não tira você da lista em que está.
+
+Outras melhorias:
+
+- Colar um link com `Ctrl+V`, ou arrastar um do navegador para a janela, abre a barra já analisando. O link pode vir no meio de um texto.
+- Clique duplo em velocidade, volume ou efeito volta ao valor inicial.
+- Os erros mais comuns de links aparecem em português, com o que fazer.
+- Os detalhes da música mostram os efeitos salvos, e o resumo da exportação mostra a duração do trecho.
+- Em janelas estreitas no computador, o botão de silenciar continua na barra.
+- `↑` e `↓` mudam o volume, e a roda do mouse funciona sobre ele.
+- O zoom com a roda mantém parado o ponto sob o cursor.
+- Ouvir o original troca na hora e, com a música pausada, volta ao ponto de partida.
+- Com um trecho marcado, Parar volta ao início do trecho.
+
+Correções:
+
+- Marcar o fim do trecho com a música pausada, ou pausar perto do fim dele, não faz mais a repetição se perder.
+- Pausar no fim do arquivo com um trecho marcado não faz mais a música voltar a tocar sozinha.
+- Os atalhos funcionam no modo foco e logo depois de um clique na lista da Biblioteca.
+- Baixar o volume ou silenciar não encolhe mais o desenho da visualização.
+- Mudar o tamanho da janela com a música pausada não apaga nem corta o desenho do modo foco.
+- Áudio mono aparece centralizado no vectorscope.
+- Trocar de aba no meio de uma mudança de velocidade não deixa mais a música presa numa velocidade intermediária.
+- Arrastar a posição até o fim e voltar não para mais a música.
+- Uma música salva perto do fim abre do começo.
+- Abrir a Biblioteca não cancela mais um download de link em andamento.
+- O yt-dlp se atualiza ao abrir quando já se sabe que há versão nova. Antes, abrir o app todo dia adiava a atualização sem fim.
+- Links que pedem login em outros sites não mandam mais entrar no YouTube.
+- Uma falha no meio do download interrompe a importação. Antes, a música podia entrar com um pedaço faltando.
+- Um link de playlist é recusado logo, sem consultar todos os vídeos.
+- Um arquivo acima do limite de tamanho diz isso, e a falta de memória não aparece mais como formato não suportado.
+- Um nome de arquivo muito longo no link não impede mais o download.
+- Escolher outra música na Biblioteca desiste do download da anterior.
+- A sessão escolhida para links com login continua valendo depois que o servidor reinicia.
+- Se o desligamento falhar, a página continua com som.
+- O VARISPEED abre mesmo numa pasta sem permissão de escrita.
+- O mapa da Biblioteca para de verdade quando você volta ao editor, e deixa de gastar processamento.
+
 ## Dezembro de 2026: trecho, reverb e revisão geral
 
 Novidades no editor:
