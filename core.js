@@ -386,6 +386,96 @@
     return out;
   }
 
+  /* ── graves e 8D ───────────────────────────────────────
+     Graves: reforço de até 12 dB abaixo de BASS_HZ. O nível geral cai junto
+     para a soma não estourar. 8D: até onde o som vai para cada lado, numa volta
+     de SPIN_SECONDS; nunca some de um dos ouvidos. */
+  const BASS_HZ = 110;
+  const SPIN_SECONDS = 8;
+  const share = (amount) => clamp(Number(amount) || 0, 0, 100) / 100;
+  function bassMix(amount) {
+    const k = share(amount);
+    return { boost: 12 * k, trim: 10 ** ((-4 * k) / 20) };
+  }
+  const spinDepth = (amount) => 0.88 * share(amount);
+
+  /* Efeitos com intensidade de 0 a 100, na ordem da tela. */
+  const EFFECTS = ['reverb', 'bass', 'spin'];
+
+  /* Combinações prontas de velocidade e efeitos. */
+  const STYLES = [
+    { id: 'original', name: 'Original', rate: 100, reverb: 0, bass: 0, spin: 0 },
+    { id: 'slowed', name: 'Slowed', rate: 85, reverb: 40, bass: 30, spin: 0 },
+    { id: 'nightcore', name: 'Nightcore', rate: 125, reverb: 10, bass: 15, spin: 0 },
+    { id: 'spin', name: '8D', rate: 100, reverb: 25, bass: 10, spin: 75 },
+  ];
+
+  /* ── parada de fita ────────────────────────────────────
+     p vai de 0 a 1. A velocidade cai primeiro e o volume acompanha, chegando a
+     zero junto com ela: o navegador não toca abaixo de 0,0625, e sem a queda do
+     volume o som seria cortado ali. */
+  const TAPE_HOLD = 0.2;
+  function tapeBrake(p) {
+    const k = clamp(Number(p) || 0, 0, 1);
+    const fade = clamp((k - TAPE_HOLD) / (1 - TAPE_HOLD), 0, 1);
+    return {
+      rate: (1 - k) ** 1.4,
+      gain: k >= 1 ? 0 : Math.cos((fade * Math.PI) / 2) ** 2,
+    };
+  }
+
+  /* ── areia (figuras de Chladni) ────────────────────────
+     Numa placa que vibra, a areia para onde ela não se mexe. Cada tom tem a sua
+     figura: n e m contam as ondas em cada direção, e quanto mais agudo o som,
+     mais linhas. */
+  const SAND_MODES = (() => {
+    const out = [];
+    for (let n = 1; n <= 8; n++) for (let m = n + 1; m <= 9; m++) out.push([n, m]);
+    return out.sort((a, b) => (a[0] ** 2 + a[1] ** 2) - (b[0] ** 2 + b[1] ** 2) || a[0] - b[0]);
+  })();
+  const SAND_LOW = 70, SAND_HIGH = 3200;
+  /* bins: espectro em bytes (getByteFrequencyData). */
+  function sandTone(bins, sampleRate) {
+    const step = sampleRate / 2 / bins.length;
+    const from = Math.max(1, Math.floor(SAND_LOW / step));
+    const to = Math.min(bins.length - 1, Math.ceil(SAND_HIGH / step));
+    let best = 0, at = 0, sum = 0;
+    for (let i = from; i <= to; i++) {
+      const v = bins[i] / 255;
+      sum += v * v;
+      // Os graves têm sempre mais energia; sem o peso, a figura nunca mudaria.
+      const score = v * v * (i * step) ** 0.45;
+      if (score > best) { best = score; at = i; }
+    }
+    if (!at) return { n: 0, m: 0, level: 0 };
+    const place = Math.log((at * step) / SAND_LOW) / Math.log(SAND_HIGH / SAND_LOW);
+    const [n, m] = SAND_MODES[Math.round(clamp(place, 0, 1) * (SAND_MODES.length - 1))];
+    return { n, m, level: clamp(Math.sqrt(sum / (to - from + 1)) * 1.5, 0, 1) };
+  }
+  function plateHeight(x, y, n, m) {
+    const a = Math.PI * x, b = Math.PI * y;
+    return Math.cos(n * a) * Math.cos(m * b) - Math.cos(m * a) * Math.cos(n * b);
+  }
+
+  /* ── disco em relevo ───────────────────────────────────
+     Altura do sulco, do instante atual para trás: a posição 0 está embaixo da
+     agulha e cada volta tem steps pontos. Sai da própria forma de onda, então
+     buscar uma posição ou pausar mostra o sulco certo. */
+  const TURN_SECONDS = 1.8; // 33 rotações por minuto
+  function grooveLevels(peaks, time, duration, turns, steps) {
+    const out = new Float32Array(turns * steps);
+    const { min, max, n, gain } = peaks;
+    if (!(duration > 0)) return out;
+    const each = TURN_SECONDS / steps;
+    for (let i = 0; i < out.length; i++) {
+      const t = time - i * each;
+      if (t < 0) break;
+      const at = Math.min(n - 1, Math.floor((t / duration) * n));
+      out[i] = clamp(Math.max(-min[at], max[at]) * gain, 0, 1);
+    }
+    return out;
+  }
+
   /* ── taxa de amostragem do arquivo ───────────────────
      O navegador decodifica na taxa da placa de som, então a taxa original só
      existe no cabeçalho do arquivo. Devolve 0 quando não reconhece o formato ou
@@ -487,7 +577,7 @@
   /* ── exportação ────────────────────────────────────────
      O que será renderizado, em amostras. step é quanto se anda na fonte a cada
      amostra de saída: junta velocidade e troca de taxa. */
-  function exportPlan({ duration, sourceRate, channels, rate, sampleRate, reverb = 0, region: part = null }) {
+  function exportPlan({ duration, sourceRate, channels, rate, sampleRate, reverb = 0, spin = 0, region: part = null }) {
     const from = part ? part.start : 0;
     const length = part ? part.end - part.start : duration;
     const out = rate / 100;
@@ -498,7 +588,7 @@
       step: (out * sourceRate) / sampleRate,
       body,                 // amostras da música
       frames: body + tail,  // com o eco que continua depois do fim
-      channels: reverb > 0 ? Math.max(2, channels) : channels,
+      channels: reverb > 0 || spin > 0 ? Math.max(2, channels) : channels,
     };
   }
 
@@ -572,5 +662,8 @@
     stereoVectorPoint, stereoVectorStride,
     REGION_MIN, region,
     REVERB_SECONDS, reverbMix, reverbImpulse,
+    BASS_HZ, bassMix, SPIN_SECONDS, spinDepth, EFFECTS, STYLES,
+    tapeBrake,
+    SAND_MODES, sandTone, plateHeight, TURN_SECONDS, grooveLevels,
   };
 });
