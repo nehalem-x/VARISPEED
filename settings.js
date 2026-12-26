@@ -257,7 +257,7 @@ window.Settings = (() => {
     'scope.trigger': 'Começa cada quadro no ponto em que a onda cruza o zero, para o traço tremer menos.',
     'scope.vectorTrail': 'Por quanto tempo os pontos anteriores continuam visíveis, formando o rastro.',
     'scope.vectorSize': 'Tamanho dos pontos na tela. A análise do áudio não muda.',
-    'scope.vectorDensity': 'Quantos pontos são desenhados por quadro. O máximo cresce com o tamanho do visualizador.',
+    'scope.vectorDensity': 'Quantos pontos, grãos ou pássaros são desenhados. O máximo cresce com o tamanho do visualizador.',
     'scope.fps': 'Quantas vezes por segundo o visualizador é redesenhado. 30 fps usa menos processamento.',
     'motion.level': 'Liga, reduz ou desliga as animações. “Seguir sistema” respeita a preferência de movimento do dispositivo.',
     'motion.scale': 'Deixa as animações mais rápidas ou mais lentas, sem mudar o que elas mostram.',

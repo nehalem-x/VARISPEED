@@ -16,7 +16,7 @@
      ele salta mais; no silêncio, fica onde está. As posições não dependem do
      tamanho do quadro, então redimensionar não desmancha a figura. */
   function createSand() {
-    const MAX = 7000;
+    const MAX = 14000;
     const xs = new Float32Array(MAX), ys = new Float32Array(MAX);
     for (let i = 0; i < MAX; i++) { xs[i] = Math.random(); ys[i] = Math.random(); }
     let now = [2, 5], before = [2, 5], mix = 1;
@@ -67,7 +67,7 @@
         const ts = frame.ts || 0;
         const dt = last ? clamp((ts - last) / 16.7, 0.2, 3) : 1;
         last = ts;
-        const count = Math.round(clamp((w * h) / 150, 260, MAX) * clamp(opts.vectorDensity || 1, 0.5, 1));
+        const count = Math.round(clamp((w * h) / 150, 260, MAX / 2) * clamp(opts.vectorDensity || 1, 0.5, 2));
         const plate = Math.max(h, w * 0.55);
         if (live) {
           follow(frame.tone, ts);

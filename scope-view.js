@@ -249,6 +249,8 @@
       if (!w || !h) return;
       if (frame.mediaKey !== undefined && String(frame.mediaKey) !== mediaKey) {
         mediaKey = String(frame.mediaKey);
+        // Outra música começa do zero, sem a areia ou a água da anterior.
+        for (const name of Object.keys(shapes)) delete shapes[name];
         resetVisualState();
       }
       const shaped = Boolean(window.Visualizers?.[opts.visualizer]);

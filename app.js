@@ -2859,7 +2859,7 @@
      quadro por ciclo de vídeo e recebe o quadro corrente.   */
   const popState = (on) => {
     const name = visualizerName();
-    const label = on ? `Fechar a janela do ${name.toLowerCase()}` : `${name} em janela separada`;
+    const label = on ? `Fechar a janela: ${name}` : `${name} em janela separada`;
     el.btnPop.setAttribute('aria-pressed', String(on));
     el.btnPop.title = label;
     el.btnPop.setAttribute('aria-label', label);
