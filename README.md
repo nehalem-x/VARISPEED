@@ -401,6 +401,8 @@ O botão do microfone ou `T` abre a letra em tela cheia, com a capa ao lado. A l
 
 A busca só acontece quando você clica em "Buscar letra". O backend envia o título e o artista ao [LRCLIB](https://lrclib.net), um banco de letras aberto, e nada mais. Também dá para abrir ou arrastar um arquivo `.lrc` ou `.txt`. A letra e o ajuste de tempo ficam guardados neste navegador. Letras sem marcação de tempo aparecem como texto comum.
 
+Há duas formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. `V` ou o botão ao lado de "Trocar letra" alterna entre elas nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.
+
 ### Exportação WAV
 
 A exportação é offline, no navegador, e sai sempre em WAV, mesmo que a entrada seja M4A, WebM ou MP3. Ela não depende do `yt-dlp`. Não fazer o backend converter tudo para WAV, porque isso aumentaria muito o tráfego, o espaço temporário e o tempo de processamento.
@@ -511,7 +513,7 @@ Atalhos:
 | `M` | silenciar |
 | `E` | exportar |
 | `↑` / `↓` | volume |
-| `V` / `Shift` + `V` | próxima visualização / anterior |
+| `V` / `Shift` + `V` | próxima visualização / anterior; na letra, coluna ou uma linha por vez |
 | `F` | modo foco |
 | `T` | letra da música |
 | `P` / `N` | música anterior ou próxima, na Biblioteca |
