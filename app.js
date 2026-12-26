@@ -88,6 +88,7 @@
     focus: $('focus'), scopeFocus: $('scopeFocus'),
     fCur: $('fCur'), fTot: $('fTot'), fScrub: $('fScrub'), fRate: $('fRate'), fPlay: focusPlay,
     fRateUp: focusRateUp, fRateDown: focusRateDown, fExit: $('fExit'), fVisualizer: $('fVisualizer'),
+    libraryPrev: $('libraryPrev'), libraryNext: $('libraryNext'), libraryNow: $('libraryNow'),
     btnPop: $('btnPop'),
     /* importação por link */
     linkbar: $('linkbar'), url: $('url'),
@@ -268,6 +269,12 @@
     el.libraryStop.disabled = !state.loaded;
     el.libraryLoop.disabled = !state.loaded;
     el.libraryScrub.disabled = !state.loaded;
+    el.libraryNow.textContent = state.meta.title || '';
+    el.libraryNow.title = state.meta.title || '';
+    el.libraryNow.setAttribute('aria-label', `Mostrar na lista: ${state.meta.title || ''}`);
+    const canStep = visible && Boolean(window.MediaLibrary?.canStep);
+    el.libraryPrev.disabled = !state.loaded;
+    el.libraryNext.disabled = !canStep;
 
     const looping = state.loop;
     el.libraryLoop.setAttribute('aria-pressed', String(looping));
@@ -1446,7 +1453,7 @@
      O mesmo controle aparece no editor, na Biblioteca e no modo foco. */
   const VOLUME_KEY = 'tempo.volume';
   const volumeGroups = [document.querySelector('.transport > .transport__group--end')];
-  for (const [slot, prefix] of [['fVolumeSlot', 'f']]) {
+  for (const [slot, prefix] of [['libraryVolumeSlot', 'library'], ['fVolumeSlot', 'f']]) {
     const copy = volumeGroups[0].cloneNode(true);
     copy.querySelectorAll('[id]').forEach((node) => { node.id = `${prefix}-${node.id}`; });
     $(slot).replaceChildren(copy);
@@ -1709,10 +1716,25 @@
       play({ spinUp: false });
       return;
     }
+    const finished = state.playing;
     pause({ hard: true });
+    // Ouvindo pela Biblioteca, a próxima da lista começa sozinha.
+    if (finished && libraryViewOpen && cfg('library.autoNext')) window.MediaLibrary?.playNext({ auto: true });
   }
   state.audio.addEventListener('ended', songEnded);
 
+  /* Anterior e próxima: na Biblioteca e nas teclas de mídia. Depois de alguns
+     segundos de música, Anterior volta ao começo dela. */
+  const nextTrack = () => window.MediaLibrary?.playNext();
+  function previousTrack() {
+    if (!state.loaded) return;
+    const start = state.region ? state.region.start : 0;
+    if ((state.audio.currentTime - start) / (state.rate / 100) > 3 || !window.MediaLibrary?.canStep) seek(start);
+    else window.MediaLibrary.playPrevious();
+  }
+  el.libraryPrev.addEventListener('click', previousTrack);
+  el.libraryNext.addEventListener('click', nextTrack);
+  el.libraryNow.addEventListener('click', () => window.MediaLibrary?.reveal());
 
   /* ── trecho A-B ───────────────────────────────────────
      Com A e B marcados, o trecho se repete e é o que a exportação grava. Quem
@@ -2026,7 +2048,7 @@
     e.preventDefault(); dragDepth = 0; el.drop.hidden = true;
     if (!dragHasFiles(e)) { openLink(e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')); return; }
     const f = e.dataTransfer.files[0];
-    if (f) load(f);
+    if (f) load(f).then((done) => { if (done && libraryViewOpen) addCurrentToLibrary(); });
   });
 
   /* um arquivo local e um link resolvido chegam aqui do mesmo jeito:
@@ -3373,7 +3395,16 @@
   /* Reabertura a partir da biblioteca. Arquivos mantidos na sessão reutilizam
      o Blob; links são obtidos novamente pelo mesmo cliente remoto. A física e
      a apresentação do grafo não participam do motor de áudio. */
-  async function openLibraryMedia({ item, blob, relinked = false }) {
+  // Escolher outra música desiste do download da anterior.
+  let libraryDownload = null;
+  function cancelLibraryDownload() {
+    if (!libraryDownload) return false;
+    nextMediaIntent();
+    libraryDownload.abort();
+    return true;
+  }
+
+  async function openLibraryMedia({ item, blob, relinked = false, fromStart = false }) {
     if (!item) return false;
     if (linkUI.busy) linkAbort();
 
@@ -3386,9 +3417,12 @@
     try {
       if (!mediaBlob && item.sourceType === 'remote' && item.sourceUrl) {
         status(`Baixando: ${item.title}`);
+        const download = new AbortController();
+        libraryDownload = download;
         const result = await window.RemoteImport.audio(item.sourceUrl, {
+          signal: download.signal,
           authenticated: Boolean(item.sourceAuthRequired),
-        });
+        }).finally(() => { if (libraryDownload === download) libraryDownload = null; });
         if (intent !== mediaIntent) return false;
         mediaBlob = result.blob;
         fileName = result.filename || fileName;
@@ -3407,7 +3441,7 @@
           setRate(Number.isFinite(item.rate) ? item.rate : state.rate);
           setEffects({ reverb: item.reverb, bass: item.bass, spin: item.spin });
           const saved = Number(item.position) || 0;
-          restorePosition = saved > state.meta.duration - 1 ? 0 : saved;
+          restorePosition = fromStart || saved > state.meta.duration - 1 ? 0 : saved;
           if (restorePosition > 0) seek(restorePosition);
         },
       });
@@ -3441,6 +3475,7 @@
       status(`Aberto da Biblioteca: ${item.title}`);
       return true;
     } catch (err) {
+      if (intent !== mediaIntent) return false; // já é outra música
       status(err && err.message ? err.message : 'Não foi possível abrir esta música');
       return false;
     }
@@ -3643,7 +3678,7 @@
     const slider = target?.matches?.('input[type="range"]') && !target.closest('#cfg');
     if (shortcut || (slider ? /^(Arrow|Page|Home|End)/.test(e.key) : interactive)) return;
     // Exportar, trecho e presets mexem em algo que a Biblioteca não mostra.
-    if (libraryViewOpen && /^[eabx1-8]$/i.test(e.key)) return;
+    if (libraryViewOpen && /^[eab1-8]$/i.test(e.key)) return;
     const sk = (seconds = cfg('tl.seek')) => Math.max(0.1, seconds) * (state.rate / 100);
     switch (e.key) {
       case ' ': e.preventDefault(); if (!e.repeat && state.loaded) toggle(); break;
@@ -3656,6 +3691,8 @@
         break;
       case 'f': case 'F': if (!e.repeat) toggleFocus(); break;
       case 'v': case 'V': if (!e.repeat) nextVisualizer(); break;
+      case 'n': case 'N': if (!e.repeat && libraryViewOpen) nextTrack(); break;
+      case 'p': case 'P': if (!e.repeat && libraryViewOpen) previousTrack(); break;
       case '[': case '{': setRate(state.rate - rateStep(e.shiftKey), { step: true }); break;
       case ']': case '}': setRate(state.rate + rateStep(e.shiftKey), { step: true }); break;
       case '0': setRate(100, { step: true }); break;
@@ -3703,7 +3740,8 @@
       play: () => play(),
       pause: () => pause(),
       stop: () => stop(),
-      previoustrack: () => { if (state.loaded) seek(state.region ? state.region.start : 0); },
+      previoustrack: previousTrack,
+      nexttrack: nextTrack,
     };
     for (const [action, run] of Object.entries(handlers)) {
       try { navigator.mediaSession.setActionHandler(action, run); } catch (_) { /* ação sem suporte */ }
@@ -3811,6 +3849,7 @@
   });
   syncRemoteAuth();
   window.MediaLibrary?.mount({
+    onInterrupt: cancelLibraryDownload,
     captureState: () => ({
       rate: state.rate,
       ...effectValues(),

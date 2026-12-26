@@ -51,10 +51,10 @@
       signal: 'Nova categoria → detalhes da música',
     },
     {
-      kicker: 'No editor',
-      title: 'Abra uma música no editor.',
-      body: 'Busque ou ordene a lista, percorra com as setas e aperte Enter para abrir a música no editor. Escape volta um nível.',
-      signal: 'Mapa → música → editor',
+      kicker: 'Ouvir',
+      title: 'Ouça daqui ou abra no editor.',
+      body: 'A capa da música toca sem sair da Biblioteca, e a próxima da lista vem em seguida. Enter ou Abrir no editor leva a música para lá.',
+      signal: 'Capa → ouvir, Enter → editor',
     },
   ]);
   const cache = new Map();
@@ -62,6 +62,7 @@
   let items = [];
   let categories = [];
   let activeId = '';
+  const SORT_KEY = 'tempo.librarySort';
   let playbackPlaying = false;
   let selectedId = '';
   let browseCategoryId = '';
@@ -264,6 +265,7 @@
       fileName: text(data.fileName || data.title, 'audio'),
       sourceType: data.sourceType === 'remote' ? 'remote' : 'local',
       sourceUrl: text(data.sourceUrl),
+      sourceAuthRequired: data.sourceAuthRequired === true,
       sourceLabel: text(data.sourceLabel, data.sourceType === 'remote' ? 'LINK' : 'ARQUIVO LOCAL'),
       byline: text(data.byline),
       thumbnail: text(data.thumbnail),
@@ -396,6 +398,7 @@
     if (index < 0) return null;
     items[index] = normalize({ ...items[index], ...patch, id: activeId });
     write();
+    refreshBrowser();
     refreshDetails();
     return items[index];
   }
@@ -430,6 +433,8 @@
   function graphData() {
     return model.graph(items, categories, el.search?.value);
   }
+
+  const foundInAll = () => model.tracks(items, categories, { categoryId: ROOT_ID, query: el.search.value }).length;
 
   function currentTracks() {
     return model.tracks(items, categories, {
@@ -526,6 +531,19 @@
     browserLeaveTimer = setTimeout(finish, 260); // --dur-cine-exit
   }
 
+  /* Leva até a música carregada, esteja ela na lista aberta ou não. */
+  function reveal() {
+    if (!items.some((item) => item.id === activeId)) return;
+    if (!browseCategoryId || !currentTracks().some((item) => item.id === activeId)) {
+      el.search.value = '';
+      openCategory(ROOT_ID, { focus: false });
+    }
+    if (!compactList.matches) selectTrack(activeId);
+    const row = [...el.tracks.children].find((entry) => entry.dataset.id === activeId);
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.focus({ preventScroll: true });
+  }
+
   function selectTrack(id, { focus = false } = {}) {
     if (opening || !currentTracks().some((item) => item.id === id)) return;
     selectedId = id;
@@ -566,11 +584,12 @@
     el.listEmpty.hidden = rows.length > 0;
     const searching = Boolean(text(el.search.value));
     el.listEmptyTitle.textContent = searching ? 'Nenhuma música encontrada.' : 'Nenhuma música nesta categoria.';
-    el.listEmptyHint.textContent = searching ? 'Tente outro termo ou veja todas as músicas.'
+    el.listEmptyHint.textContent = searching ? 'Tente outro termo.'
       : category.id === FAVORITES_ID ? 'Marque a estrela nos detalhes de uma música para ela aparecer aqui.'
         : category.id === ROOT_ID ? 'Abra um áudio no editor e use Salvar na Biblioteca.'
           : 'Abra os detalhes de uma música em Biblioteca e escolha esta categoria.';
-    el.listEmptyAction.textContent = searching ? 'Limpar busca' : category.id === ROOT_ID ? 'Ir ao editor' : 'Ver todas as músicas';
+    const elsewhere = searching && category.id !== ROOT_ID && !rows.length ? foundInAll() : 0;
+    el.listEmptyAction.textContent = elsewhere ? `Ver ${elsewhere} em toda a Biblioteca` : searching ? 'Limpar busca' : category.id === ROOT_ID ? 'Ir ao editor' : 'Ver todas as músicas';
     const signature = JSON.stringify(rows.map((item) => [item.id, item.title, item.byline, item.sourceLabel, item.thumbnail, item.duration, item.rate, item.favorite]));
     if (signature !== listSignature) {
       const focusedId = document.activeElement?.dataset.id;
@@ -638,7 +657,6 @@
         row.addEventListener('click', (event) => {
           // A capa toca a música aqui mesmo; o resto da linha mostra os detalhes.
           if (!event.detail || !event.target.closest('.library__track-art')) { selectTrack(item.id); return; }
-          if (opening) return;
           // No celular o detalhe cobriria a lista, então a música só toca.
           if (!compactList.matches) selectTrack(item.id);
           openSelected({ stay: true, id: item.id });
@@ -689,7 +707,9 @@
     } else if (event.key === ' ') {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) options.onTogglePlay?.();
+      if (event.repeat) return;
+      if (rows[index].id === activeId) options.onTogglePlay?.();
+      else openSelected({ stay: true, id: rows[index].id });
     }
   }
 
@@ -977,10 +997,13 @@
     items[index] = normalize({ ...items[index], categoryId, id: items[index].id });
     const item = items[index];
     write();
-    browseCategoryId = categoryId || ROOT_ID;
+    // Quem organiza várias músicas continua na lista em que está.
+    if (!currentTracks().some((entry) => entry.id === item.id)) {
+      browseCategoryId = categoryId || ROOT_ID;
+      focusNodeInVisibleViewport(browseCategoryId);
+    }
     refresh();
     notifyChange();
-    focusNodeInVisibleViewport(browseCategoryId);
     const category = categories.find((entry) => entry.id === categoryId);
     document.dispatchEvent(new CustomEvent('varispeed:status', {
       detail: { text: category ? `Movida para ${category.name}: ${item.title}` : `Movida para Biblioteca: ${item.title}` },
@@ -1244,12 +1267,13 @@
     cancelGraphCameraTasks();
     closeTutorial({ remember: false, restoreFocus: false });
     closeCategoryDialog({ restoreFocus: false });
-    engine?.pause();
     selectedId = '';
     if (engine) engine.clearSelection();
-    refreshDetails();
     const wasOpen = !el.view.hidden;
+    // Escondida antes de atualizar: refreshDetails religaria o mapa.
     el.view.hidden = true;
+    refreshDetails();
+    engine?.pause();
     el.editor.hidden = false;
     // Só anima quando a Biblioteca estava aberta (hide() também é chamado à toa).
     if (wasOpen) arrive(el.editor);
@@ -1275,9 +1299,49 @@
     return engine.startPerformanceCapture({ durationMs });
   }
 
+  /* Fila de escuta: a lista que estava na tela quando a música foi escolhida.
+     Fica guardada porque a ordem muda ao tocar ("Últimas abertas") e a pessoa
+     pode abrir outra categoria sem interromper o que ouve. */
+  let queue = [];
+  let openingId = '', openingDropped = false;
+  let pending = null; // pedido feito enquanto outra música abria
+  function queueNow() {
+    const alive = new Set(items.map((item) => item.id));
+    const kept = queue.filter((id) => alive.has(id));
+    if (kept.includes(activeId)) return kept;
+    const shown = browseCategoryId ? currentTracks().map((item) => item.id) : [];
+    return shown.includes(activeId) ? shown : model.tracks(items, categories, { sort: el.sort?.value }).map((item) => item.id);
+  }
+  async function playStep(by, { auto = false } = {}) {
+    if (opening) { pending = () => playStep(by, { auto }); return false; }
+    if (!activeId) return false;
+    const ids = queueNow();
+    const from = activeId;
+    for (let at = ids.indexOf(from) + by; at >= 0 && at < ids.length; at += by) {
+      // Sem o áudio guardado seria preciso baixar ou localizar o arquivo: pula.
+      const ready = cache.has(ids[at]) || await loadMedia(ids[at]);
+      if (opening || activeId !== from) return false;
+      if (!ready) continue;
+      queue = ids;
+      await openSelected({ stay: true, id: ids[at], fromStart: true, queued: true });
+      return true;
+    }
+    const text = by > 0 ? 'Fim da lista' : 'Esta é a primeira da lista';
+    document.dispatchEvent(new CustomEvent('varispeed:status', { detail: { text: auto ? 'Fim da lista' : text } }));
+    return false;
+  }
+
   /* Com stay, a música toca e a Biblioteca continua aberta. */
-  async function openSelected({ stay = false, id = selectedId } = {}) {
-    if (opening) return;
+  async function openSelected({ stay = false, id = selectedId, fromStart = false, queued = false } = {}) {
+    if (opening) {
+      if (!stay) return;
+      // Voltar à que já está abrindo só desfaz a troca, a menos que o download dela tenha sido cancelado.
+      if (id === openingId && !openingDropped) { pending = null; return; }
+      if (options.onInterrupt?.()) openingDropped = true;
+      pending = () => openSelected({ stay, id, fromStart, queued });
+      return;
+    }
+    if (!queued) queue = currentTracks().map((entry) => entry.id);
     const item = items.find((entry) => entry.id === id);
     if (!item || typeof options.onOpen !== 'function') return;
 
@@ -1285,24 +1349,26 @@
     if (item.sourceType === 'local' && !cache.has(item.id)) {
       el.relink.value = '';
       el.relink.dataset.itemId = item.id;
+      el.relink.dataset.stay = String(stay);
       el.relink.click();
       return;
     }
 
-    if (stay && item.id === activeId) { options.onTogglePlay?.(); return; }
+    if (stay && item.id === activeId) { options.onTogglePlay?.(queued); return; }
 
     const busyAt = performance.now();
-    setOpenBusy(true, item.id === activeId ? 'Voltando…' : 'Abrindo…');
+    openingId = item.id;
+    setOpenBusy(true, item.id === activeId ? 'Voltando…' : 'Abrindo…', stay);
     try {
       if (item.id === activeId) {
         await holdBusyState(busyAt);
         hide();
         return;
       }
-      const opened = await options.onOpen({ item, blob: cache.get(item.id) || null });
-      await holdBusyState(busyAt);
+      const opened = await options.onOpen({ item, blob: cache.get(item.id) || null, fromStart });
+      if (!stay) await holdBusyState(busyAt); // ouvindo daqui, a música entra logo
       if (opened !== false) {
-        activeId = item.id;
+        if (items.some((entry) => entry.id === item.id)) activeId = item.id;
         items = items.map((entry) => entry.id === item.id ? { ...entry, lastOpenedAt: now() } : entry);
         write();
         if (stay) options.onTogglePlay?.(true);
@@ -1311,22 +1377,35 @@
     } catch (_) {
       document.dispatchEvent(new CustomEvent('varispeed:status', { detail: { text: 'Não foi possível abrir esta música. Tente de novo.' } }));
     } finally {
-      setOpenBusy(false);
+      finishOpening();
     }
   }
 
-  function setOpenBusy(on, label = '') {
+  function finishOpening() {
+    setOpenBusy(false);
+    const next = pending;
+    pending = null;
+    next?.();
+  }
+
+  function setOpenBusy(on, label = '', stay = false) {
     opening = Boolean(on);
+    openingDropped = false;
     el.tracks.setAttribute('aria-busy', String(opening));
-    el.open.disabled = on;
-    el.listen.disabled = on;
+    // Desativar o botão em foco jogaria o teclado para fora do painel.
+    for (const button of [el.open, el.listen]) {
+      if (on) button.setAttribute('aria-disabled', 'true');
+      else button.removeAttribute('aria-disabled');
+    }
     const sweep = window.Settings?.get('motion.sweep') !== false && !window.Motion?.reduced?.();
+    // Ouvindo daqui, nada sai da tela: o botão Abrir no editor fica como está.
+    on = on && !stay;
     el.open.classList.toggle('is-busy', on && sweep);
     if (on) el.open.setAttribute('aria-busy', 'true');
     else el.open.removeAttribute('aria-busy');
     el.openLabel.classList.toggle('is-working', on);
     if (on && label) el.openLabel.textContent = label;
-    if (!on) refreshDetails();
+    if (!opening) refreshDetails();
   }
 
   function holdBusyState(startedAt, minimum = 460) {
@@ -1336,6 +1415,7 @@
 
   async function onRelink(event) {
     const file = event.target.files && event.target.files[0];
+    const stay = event.target.dataset.stay === 'true';
     const item = items.find((entry) => entry.id === event.target.dataset.itemId);
     event.target.value = '';
     if (!file || !item || typeof options.onOpen !== 'function') return;
@@ -1354,6 +1434,7 @@
       categoryId: item.categoryId,
     });
     const busyAt = performance.now();
+    openingId = item.id;
     setOpenBusy(true, 'Abrindo…');
     try {
       const opened = await options.onOpen({ item: openingItem, blob: file, relinked: true });
@@ -1369,10 +1450,18 @@
           refreshGraph({ fit: true });
           notifyChange();
         }
-        activeId = openingItem.id;
-        hide();
+        // Um arquivo que já estava guardado mantém o próprio registro, e o app já o marcou.
+        if (items.some((entry) => entry.id === openingItem.id)) activeId = openingItem.id;
+        if (stay) { refresh(); options.onTogglePlay?.(true); } else hide();
       }
-    } finally { setOpenBusy(false); }
+    } finally { finishOpening(); }
+  }
+
+  /* A linha saiu da lista: o foco vai para a que ficou no lugar dela ou, sem
+     nenhuma, para o título. */
+  function focusRowAt(at) {
+    const rows = el.tracks.children;
+    (rows[Math.min(at, rows.length - 1)] || el.browserTitle).focus({ preventScroll: true });
   }
 
   async function removeSelected() {
@@ -1387,21 +1476,18 @@
     // A lista pode ter mudado enquanto o modal estava aberto.
     const item = ok && items.find((entry) => entry.id === found.id);
     if (!item) return;
+    const at = currentTracks().findIndex((entry) => entry.id === item.id);
     items = items.filter((entry) => entry.id !== item.id);
     removedIds.add(item.id);
     cache.delete(item.id);
     durable.delete(item.id);
     deleteStoredMedia(item.id).catch(() => {});
     if (activeId === item.id) activeId = '';
-    // O foco vai para a música que ficou no lugar; sem nenhuma, para o título.
-    const rows = currentTracks();
-    const at = rows.findIndex((entry) => entry.id === item.id);
-    const next = rows.filter((entry) => entry.id !== item.id)[Math.min(at, rows.length - 2)];
     selectedId = '';
     write();
     refresh({ fit: true });
     notifyChange();
-    (el.tracks.querySelector(`[data-id="${CSS.escape(next?.id || '')}"]`) || el.browserTitle).focus({ preventScroll: true });
+    focusRowAt(at);
     document.dispatchEvent(new CustomEvent('varispeed:status', {
       detail: { text: `Removida da Biblioteca: ${item.title}` },
     }));
@@ -1442,10 +1528,12 @@
     const index = items.findIndex((item) => item.id === selectedId);
     if (index < 0) return;
     const favorite = !items[index].favorite;
+    const at = currentTracks().findIndex((entry) => entry.id === selectedId);
     items[index] = normalize({ ...items[index], favorite, id: items[index].id });
     const item = items[index];
     write();
     refresh();
+    if (!selectedId) focusRowAt(at);
     notifyChange();
     document.dispatchEvent(new CustomEvent('varispeed:status', {
       detail: { text: favorite ? `Adicionada às Favoritas: ${item.title}` : `Removida das Favoritas: ${item.title}` },
@@ -1535,7 +1623,22 @@
     });
     el.categoryNav.addEventListener('change', () => el.categoryNav.value ? openCategory(el.categoryNav.value) : closeBrowser());
     el.browserClose.addEventListener('click', closeBrowser);
-    el.sort.addEventListener('change', () => { refreshBrowser(); refreshDetails(); });
+    try {
+      const sort = localStorage.getItem(SORT_KEY);
+      if ([...el.sort.options].some((option) => option.value === sort)) el.sort.value = sort;
+    } catch (_) { /* sem persistência */ }
+    el.sort.addEventListener('change', () => {
+      try { localStorage.setItem(SORT_KEY, el.sort.value); } catch (_) { /* sem persistência */ }
+      refreshBrowser(); refreshDetails();
+    });
+    // Da busca direto para a lista: seta para baixo entra nela, Enter toca a primeira.
+    el.search.addEventListener('keydown', (event) => {
+      const first = currentTracks()[0];
+      if (!first || !browseCategoryId || !['ArrowDown', 'Enter'].includes(event.key)) return;
+      event.preventDefault();
+      if (event.key === 'Enter') openSelected({ stay: true, id: first.id });
+      else el.tracks.firstElementChild?.focus();
+    });
     el.tracks.addEventListener('keydown', onTrackKey);
     compactList.addEventListener('change', () => {
       refreshDetails();
@@ -1543,6 +1646,7 @@
       engine?.resize();
     });
     el.listEmptyAction.addEventListener('click', () => {
+      if (text(el.search.value) && browseCategoryId !== ROOT_ID && foundInAll()) { openCategory(ROOT_ID); return; }
       if (text(el.search.value)) { el.search.value = ''; refresh({ fit: true }); setSearchExpanded(true); }
       else if (browseCategoryId === ROOT_ID) { hide(); el.trigger.focus({ preventScroll: true, focusVisible: false }); }
       else openCategory(ROOT_ID);
@@ -1661,6 +1765,11 @@
       refreshBrowser();
       if (mounted) syncListen();
     },
+    reveal,
+    playNext: (opts) => playStep(1, opts),
+    playPrevious: () => playStep(-1),
+    /* Há outra música para onde ir a partir da que está tocando. */
+    get canStep() { return Boolean(activeId) && items.length > 1; },
     get ready() { return readyPromise; },
     get activeId() { return activeId; },
     get items() { return items.map((item) => ({ ...item })); },

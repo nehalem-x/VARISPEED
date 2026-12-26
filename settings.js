@@ -126,6 +126,7 @@ window.Settings = (() => {
       id: 'library', title: 'Biblioteca',
       fields: [
         { k: 'library.autoAdd', t: 'bool', label: 'Adicionar importações automaticamente', d: false },
+        { k: 'library.autoNext', t: 'bool', label: 'Tocar a próxima da lista', d: true },
         { k: 'library.alwaysShowGuide', t: 'bool', label: 'Mostrar o guia sempre', d: false },
       ],
     },
@@ -174,6 +175,7 @@ window.Settings = (() => {
         [['↑', '↓'], 'volume'],
         [['V'], 'trocar a visualização'],
         [['F'], 'modo foco'],
+        [['P', 'N'], 'anterior / próxima, na Biblioteca'],
         [['A', 'B'], 'marcar início / fim do trecho'],
         [['⇧', 'arrastar'], 'selecionar trecho na onda'],
         [['X'], 'remover o trecho'],
@@ -239,6 +241,7 @@ window.Settings = (() => {
     'export.name': 'Modelo do nome do arquivo. Os códigos entre chaves, como {nome} e {rate}, viram os dados do áudio na hora de exportar.',
     'load.confirmExit': 'Pede confirmação se você tentar fechar ou recarregar a página durante uma exportação.',
     'library.autoAdd': 'Salva na Biblioteca todo áudio importado. Desligado, o áudio fica só no editor até você usar “Salvar na Biblioteca”.',
+    'library.autoNext': 'Quando uma música termina com a Biblioteca aberta, começa a seguinte da lista em que ela foi escolhida.',
     'library.alwaysShowGuide': 'Mostra o guia toda vez que você abre a Biblioteca. Desligado, ele aparece só na primeira vez.',
     'remote.authBrowser': 'Lê os cookies de um navegador instalado em vez de usar a Conta do YouTube. “Detectar automaticamente” testa os perfis instalados e usa o que conseguir abrir o link. Chrome, Edge, Brave e Vivaldi precisam estar fechados. Os cookies ficam neste computador e nunca passam para a interface.',
     'tl.ruler': '“Tempo de saída” mostra a régua já com a velocidade aplicada. “Tempo da fonte” mostra a duração do arquivo original.',

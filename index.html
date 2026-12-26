@@ -177,6 +177,14 @@ SOFTWARE.
     <line x1="12" x2="12" y1="6" y2="2" />
     <line x1="12" x2="12" y1="22" y2="18" />
   </symbol>
+  <symbol id="ui-icon-previous" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+    <path fill="currentColor" stroke="none" d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" />
+    <path d="M3 20V4" />
+  </symbol>
+  <symbol id="ui-icon-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+    <path d="M21 4v16" />
+    <path fill="currentColor" stroke="none" d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" />
+  </symbol>
   <symbol id="ui-icon-play" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
   <symbol id="ui-icon-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></symbol>
   <symbol id="ui-icon-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
@@ -412,11 +420,15 @@ SOFTWARE.
     <!-- Mesma barra de reprodução do editor, no mesmo lugar: embaixo. -->
     <div class="library__transport" id="libraryTransport" role="group" aria-label="Transporte da música carregada" hidden>
       <div class="transport__group">
+        <button class="btn btn--icon" id="libraryPrev" type="button" title="Voltar ao início ou à anterior (P)" aria-label="Música anterior" disabled><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-previous"/></svg></button>
         <span class="ui-slot" id="libraryPlaySlot"></span>
+        <button class="btn btn--icon" id="libraryNext" type="button" title="Próxima da lista (N)" aria-label="Próxima música" disabled><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-next"/></svg></button>
         <span class="ui-slot" id="libraryStopSlot"></span>
         <span class="ui-slot" id="libraryLoopSlot"></span>
       </div>
+      <button class="library__now" id="libraryNow" type="button"></button>
       <span class="ui-slot" id="libraryScrubSlot"></span>
+      <span class="ui-slot" id="libraryVolumeSlot"></span>
     </div>
     <div class="library-tutorial" id="libraryTutorial" role="dialog" aria-modal="true" aria-labelledby="libraryTutorialTitle" aria-describedby="libraryTutorialBody" data-step="0" hidden>
       <svg class="library-tutorial__network" viewBox="0 0 720 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
