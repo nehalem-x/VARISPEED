@@ -3335,11 +3335,13 @@ kbd {
   position: relative;
   z-index: 1;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: stretch;
   padding: clamp(var(--space-6), 6vh, var(--space-10)) clamp(var(--space-4), 5vw, 72px);
   min-height: 0;
 }
-.focus__scope { display: block; width: 100%; height: 100%; transform-origin: 0 0; }
+/* contain: sem ele, a altura do bitmap seguraria a tela no tamanho antigo ao diminuir a janela. */
+.focus__scope { display: block; width: 100%; height: 100%; contain: size; transform-origin: 0 0; }
 /* barra e X: chegam depois da visualização e saem antes dela */
 .focus__bar { position: relative; z-index: 1; }
 .focus:not(.is-on) .focus__bar { opacity: 0; transform: translateY(12px); }
@@ -3383,6 +3385,7 @@ kbd {
   background: var(--divider);
   flex: none;
 }
+.focus__visualizer { min-width: 13ch; }
 .focus__rate {
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
@@ -4203,15 +4206,15 @@ a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 /* Focus mode é um contexto modal: o rodapé usa o mesmo fundo, sem linha
    separando a barra da visualização. */
 .focus__bar { background: var(--bg); }
-/* Vectorscope: as partículas vão até as bordas da tela. A visualização ocupa
-   o modo foco inteiro, sem margem, e a barra fica por cima com um degradê
+/* Menos no osciloscópio, o desenho vai até as bordas da tela. A visualização
+   ocupa o modo foco inteiro, sem margem, e a barra fica por cima com um degradê
    que escurece só o pé da tela. */
-.focus[data-visualizer='vectorscope'] .focus__stage {
+.focus:not([data-visualizer='waveform']) .focus__stage {
   grid-row: 1 / -1;
   grid-column: 1;
   padding: 0;
 }
-.focus[data-visualizer='vectorscope'] .focus__bar {
+.focus:not([data-visualizer='waveform']) .focus__bar {
   grid-row: 2;
   grid-column: 1;
   position: relative;

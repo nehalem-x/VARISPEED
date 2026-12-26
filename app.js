@@ -87,7 +87,7 @@
     /* apresentações do osciloscópio */
     focus: $('focus'), scopeFocus: $('scopeFocus'),
     fCur: $('fCur'), fTot: $('fTot'), fScrub: $('fScrub'), fRate: $('fRate'), fPlay: focusPlay,
-    fRateUp: focusRateUp, fRateDown: focusRateDown, fExit: $('fExit'),
+    fRateUp: focusRateUp, fRateDown: focusRateDown, fExit: $('fExit'), fVisualizer: $('fVisualizer'),
     btnPop: $('btnPop'),
     /* importação por link */
     linkbar: $('linkbar'), url: $('url'),
@@ -710,6 +710,7 @@
       scope.splitter = splitter; scope.leftAn = leftAn; scope.rightAn = rightAn;
       scope.leftBuf = new Float32Array(leftAn.fftSize);
       scope.rightBuf = new Float32Array(rightAn.fftSize);
+      scope.bins = new Uint8Array(an.frequencyBinCount);
       Object.assign(effects, { src, brake: brakeGain, nodes, out });
       applyEffects();
       applyVolume();
@@ -720,6 +721,10 @@
   /* recorte da janela visível, alinhado por cruzamento de zero */
   function analyse() {
     if (!scope.an) return null;
+    if (cfg('scope.visualizer') === 'sand') {
+      scope.an.getByteFrequencyData(scope.bins);
+      return remember({ tone: Core.sandTone(scope.bins, scope.ac.sampleRate) });
+    }
     if (cfg('scope.visualizer') === 'vectorscope' && scope.leftAn && scope.rightAn) {
       scope.leftAn.getFloatTimeDomainData(scope.leftBuf);
       scope.rightAn.getFloatTimeDomainData(scope.rightBuf);
@@ -765,15 +770,37 @@
     return analysed;
   }
 
+  /* O sulco do disco sai da forma de onda, então existe também na pausa. */
+  const GROOVE = { turns: 24, steps: 144 };
+  function grooveNow() {
+    if (cfg('scope.visualizer') !== 'disc' || !state.peaks) return null;
+    const time = state.audio.currentTime || 0;
+    return {
+      ...GROOVE,
+      levels: Core.grooveLevels(state.peaks, time, state.meta.duration, GROOVE.turns, GROOVE.steps),
+      angle: ((time / Core.TURN_SECONDS) % 1) * Math.PI * 2,
+    };
+  }
+  function scopeFrame(analysed, st, ts) {
+    return {
+      state: st, ts, t0: scope.t0, mediaKey: state.url || '',
+      samples: analysed?.samples || null,
+      stereo: analysed ? analysed.stereo || null
+        : (cfg('scope.visualizer') === 'vectorscope' ? scope.lastStereo : null),
+      tone: analysed?.tone || null,
+      groove: grooveNow(),
+      moved: st !== 'live',
+    };
+  }
+
+  // Já quase em silêncio, a figura para antes que só reste ruído para desenhar.
+  const drawState = () => (brake.on && effects.brake?.gain.value < 0.1 && scopeState() === 'live' ? 'ready' : scopeState());
+
   /* um quadro, três destinos */
   function pumpScope(ts) {
-    const st = scopeState();
+    const st = drawState();
     const on = cfg('scope.on');
-    const analysed = (on && st === 'live') ? analyse() : null;
-    const samples = analysed ? analysed.samples : null;
-    const stereo = analysed ? analysed.stereo
-      : (cfg('scope.visualizer') === 'vectorscope' ? scope.lastStereo : null);
-    const frame = { state: st, samples, stereo, ts, t0: scope.t0, mediaKey: state.url || '' };
+    const frame = scopeFrame((on && st === 'live') ? analyse() : null, st, ts);
     const o = scopeOpts();
     if (on && !el.scopeWrap.hidden) views.inline.render(frame, o);
     if (state.focus) views.focus.render(frame, o);
@@ -787,26 +814,26 @@
     if (!pop.win || pop.win.closed || !cfg('scope.on')) return;
     if (cfg('scope.fps') === '30' && ts - pop.last < 32) return;
     pop.last = ts;
-    const st = scopeState();
+    const st = drawState();
     // Reaproveita a análise do tick quando ela é recente: com a janela principal
     // visível, o mesmo quadro não é analisado duas vezes.
     const fresh = scope.lastAnalysed && performance.now() - scope.lastAnalysedAt < 12;
     const analysed = st === 'live' ? (fresh ? scope.lastAnalysed : analyse()) : null;
-    const samples = analysed ? analysed.samples : null;
-    const stereo = analysed ? analysed.stereo
-      : (cfg('scope.visualizer') === 'vectorscope' ? scope.lastStereo : null);
+    const frame = scopeFrame(analysed, st, ts);
+    // Parado, a janela só redesenha quando a posição ou o tipo muda.
+    const still = [st, state.audio.currentTime, cfg('scope.visualizer'), state.url].join('|');
+    frame.moved = still !== pop.still;
+    pop.still = still;
     const o = scopeOpts();
     try {
       pop.win.postMessage({
         type: 'tempo:frame',
-        state: st,
-        samples: samples ? new Float32Array(samples) : null,
-        stereo: stereo ? {
-          left: new Float32Array(stereo.left),
-          right: new Float32Array(stereo.right),
+        ...frame,
+        samples: frame.samples ? new Float32Array(frame.samples) : null,
+        stereo: frame.stereo ? {
+          left: new Float32Array(frame.stereo.left),
+          right: new Float32Array(frame.stereo.right),
         } : null,
-        mediaKey: state.url || '',
-        ts, t0: scope.t0,
         gain: o.gain, mode: o.mode, smooth: o.smooth,
         visualizer: o.visualizer,
         vectorTrail: o.vectorTrail, vectorSize: o.vectorSize,
@@ -2758,6 +2785,12 @@
     focusFly(0, focusGone);
   }
 
+  function toggleFocus() {
+    if (state.focus) { focusOff(); return; }
+    if (!cfg('scope.on')) { flash('A visualização está desligada nas Configurações'); return; }
+    focusByKeyboard = false;
+    focusOn();
+  }
   el.scopeWrap.addEventListener('click', (e) => {
     if (state.focus) { focusOff(); return; }
     focusByKeyboard = e.detail === 0;
@@ -2783,12 +2816,27 @@
     });
   }).observe(el.scopeFocus);
 
+  /* ── troca de visualizador ─────────────────────────────── */
+  const VISUALIZERS = [
+    ['vectorscope', 'Vectorscope'], ['waveform', 'Osciloscópio'], ['sand', 'Areia'], ['disc', 'Disco em relevo'],
+  ];
+  function visualizerName() {
+    return VISUALIZERS.find(([id]) => id === cfg('scope.visualizer'))[1];
+  }
+  function nextVisualizer() {
+    if (!cfg('scope.on')) { flash('A visualização está desligada nas Configurações'); return; }
+    const at = VISUALIZERS.findIndex(([id]) => id === cfg('scope.visualizer'));
+    window.Settings.set('scope.visualizer', VISUALIZERS[(at + 1) % VISUALIZERS.length][0]);
+    flash(`Visualização: ${visualizerName()}`);
+  }
+  el.fVisualizer.addEventListener('click', nextVisualizer);
+
   /* ═══ janela independente ════════════════════════════════
      Espelho visual da mesma sessão: sem timeline, sem
      controles e sem segunda fonte de áudio. A janela pede um
      quadro por ciclo de vídeo e recebe o quadro corrente.   */
   const popState = (on) => {
-    const name = cfg('scope.visualizer') === 'vectorscope' ? 'Vectorscope de partículas' : 'Osciloscópio';
+    const name = visualizerName();
     const label = on ? `Fechar a janela do ${name.toLowerCase()}` : `${name} em janela separada`;
     el.btnPop.setAttribute('aria-pressed', String(on));
     el.btnPop.title = label;
@@ -2810,7 +2858,7 @@
     }
     pop.win = w;
     popState(true);
-    flash('Osciloscópio em janela');
+    flash(`${visualizerName()} em janela separada`);
   }
   el.btnPop.addEventListener('click', popToggle);
 
@@ -3606,6 +3654,8 @@
         e.preventDefault();
         nudgeVolume(e.key === 'ArrowUp' ? 5 : -5);
         break;
+      case 'f': case 'F': if (!e.repeat) toggleFocus(); break;
+      case 'v': case 'V': if (!e.repeat) nextVisualizer(); break;
       case '[': case '{': setRate(state.rate - rateStep(e.shiftKey), { step: true }); break;
       case ']': case '}': setRate(state.rate + rateStep(e.shiftKey), { step: true }); break;
       case '0': setRate(100, { step: true }); break;
@@ -3673,10 +3723,11 @@
     el.root.dataset.motion = window.Motion.reduced() ? 'reduced' : 'full';
     window.Dots.wake();
     el.scopeWrap.hidden = !cfg('scope.on');
-    // No modo foco, o vectorscope ocupa a tela inteira (styles.css).
+    // No modo foco, só o osciloscópio deixa margem (styles.css).
     el.focus.dataset.visualizer = cfg('scope.visualizer');
-    const scopeName = cfg('scope.visualizer') === 'vectorscope' ? 'vectorscope de partículas' : 'osciloscópio';
-    el.scopeWrap.title = `Ampliar ${scopeName}`;
+    const scopeName = visualizerName().toLowerCase();
+    el.fVisualizer.textContent = visualizerName();
+    el.scopeWrap.title = `Ampliar ${scopeName} (V troca a visualização)`;
     el.scopeWrap.setAttribute('aria-label', `Ampliar ${scopeName}`);
     popState(!!(pop.win && !pop.win.closed));
     if (!cfg('scope.on') && state.focus) focusOff();

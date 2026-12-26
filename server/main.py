@@ -330,6 +330,7 @@ PUBLIC_FILES = {
     "dots.js",
     "modal.js",
     "scope-view.js",
+    "visualizers.js",
     "scope-win.js",
     "scope.html",
     "settings.js",

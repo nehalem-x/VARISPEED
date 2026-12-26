@@ -22,6 +22,9 @@
     let vectorLeft = null, vectorRight = null;
     let vectorNeedsRedraw = false;
     let vectorStyleKey = '';
+    /* areia e disco: criados só quando escolhidos (visualizers.js) */
+    const shapes = {};
+    let shapeNeedsRedraw = true;
     let fitGain = 1;
     let mediaKey = '';
 
@@ -42,6 +45,7 @@
       vectorLeft = null;
       vectorRight = null;
       vectorNeedsRedraw = false;
+      shapeNeedsRedraw = true;
       fitGain = 1;
       if (w && h) ctx.clearRect(0, 0, w, h);
     }
@@ -98,6 +102,7 @@
         }
       }
       vectorNeedsRedraw = !!(vectorLeft && vectorRight);
+      shapeNeedsRedraw = true;
       return true;
     }
 
@@ -160,6 +165,32 @@
       ctx.restore();
     }
 
+    // A janela separada tem outro relógio, e a conta pode vir negativa.
+    function phase(frame, period) {
+      const e = ((frame.ts || 0) - (frame.t0 || 0)) % period;
+      return (e < 0 ? e + period : e) / period;
+    }
+    function drawBusy(frame) {
+      ctx.clearRect(0, 0, w, h);
+      vectorNeedsRedraw = true;
+      const p = phase(frame, 1000);
+      const radius = Math.max(1, Math.min(w, h) * 0.035);
+      ctx.fillStyle = colors().t2;
+      ctx.beginPath();
+      ctx.arc(w * 0.5 + Math.cos(p * Math.PI * 2) * Math.min(w, h) * 0.22,
+        h * 0.5 + Math.sin(p * Math.PI * 2) * Math.min(w, h) * 0.22,
+        radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function renderShape(name, frame, opts) {
+      if (frame.state === 'busy') { drawBusy(frame); shapeNeedsRedraw = true; return; }
+      if (frame.state === 'idle') { ctx.clearRect(0, 0, w, h); shapeNeedsRedraw = true; return; }
+      const shape = shapes[name] || (shapes[name] = window.Visualizers[name]());
+      shape.draw(ctx, w, h, frame, colors().text, opts, shapeNeedsRedraw || frame.moved);
+      shapeNeedsRedraw = false;
+    }
+
     function renderVectorscope(frame, opts) {
       const st = frame.state;
       const styleKey = [opts.gain, opts.vectorSize, opts.vectorDensity].join('|');
@@ -167,18 +198,7 @@
         vectorStyleKey = styleKey;
         vectorNeedsRedraw = true;
       }
-      if (st === 'busy') {
-        ctx.clearRect(0, 0, w, h);
-        const p = (((frame.ts || 0) - (frame.t0 || 0)) % 1000) / 1000;
-        const radius = Math.max(1, Math.min(w, h) * 0.035);
-        ctx.fillStyle = colors().t2;
-        ctx.beginPath();
-        ctx.arc(w * 0.5 + Math.cos(p * Math.PI * 2) * Math.min(w, h) * 0.22,
-          h * 0.5 + Math.sin(p * Math.PI * 2) * Math.min(w, h) * 0.22,
-          radius, 0, Math.PI * 2);
-        ctx.fill();
-        return;
-      }
+      if (st === 'busy') { drawBusy(frame); return; }
 
       const stereo = frame.stereo;
       if (st === 'live' && stereo && stereo.left && stereo.right) {
@@ -205,6 +225,8 @@
       }
       if (st === 'ready' && vectorLeft && vectorRight) {
         if (vectorNeedsRedraw) {
+          // O último quadro com som: o da pausa já chegou ao silêncio.
+          if (stereo?.left && stereo.right) { vectorLeft = stereo.left; vectorRight = stereo.right; }
           ctx.clearRect(0, 0, w, h);
           drawVector(vectorLeft, vectorRight, opts, 0.55);
           vectorNeedsRedraw = false;
@@ -229,12 +251,15 @@
         mediaKey = String(frame.mediaKey);
         resetVisualState();
       }
-      const visualizer = opts.visualizer === 'vectorscope' ? 'vectorscope' : 'waveform';
+      const shaped = Boolean(window.Visualizers?.[opts.visualizer]);
+      const visualizer = shaped || opts.visualizer === 'vectorscope' ? opts.visualizer : 'waveform';
       if (visualizer !== activeVisualizer) {
         activeVisualizer = visualizer;
         ctx.clearRect(0, 0, w, h);
         vectorNeedsRedraw = true;
+        shapeNeedsRedraw = true;
       }
+      if (shaped) { renderShape(visualizer, frame, opts); return; }
       if (visualizer === 'vectorscope') {
         renderVectorscope(frame, opts);
         return;
@@ -250,7 +275,7 @@
       /* trabalho em andamento: varredura indeterminada */
       if (st === 'busy') {
         const period = 1000;
-        const p = (((frame.ts || 0) - (frame.t0 || 0)) % period) / period;
+        const p = phase(frame, period);
         const segW = Math.max(8, w * 0.22);
         const x = -segW + p * (w + segW);
         const g = ctx.createLinearGradient(x, 0, x + segW, 0);
@@ -339,7 +364,7 @@
       resize,
       render,
       reset: resetVisualState,
-      invalidateColors() { cc = null; vectorNeedsRedraw = true; },
+      invalidateColors() { cc = null; vectorNeedsRedraw = true; shapeNeedsRedraw = true; },
       get width() { return w; },
       get live() { return !!w; },
     };

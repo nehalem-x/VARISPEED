@@ -31,7 +31,10 @@
     if (!d || typeof d !== 'object') return;
     if (d.type === 'tempo:frame') {
       lastMsg = performance.now();
-      frame = { state: d.state, samples: d.samples, stereo: d.stereo, ts: d.ts, t0: d.t0, mediaKey: d.mediaKey };
+      frame = {
+        state: d.state, samples: d.samples, stereo: d.stereo, tone: d.tone, groove: d.groove,
+        moved: d.moved || frame.moved, ts: d.ts, t0: d.t0, mediaKey: d.mediaKey,
+      };
       opts = {
         visualizer: d.visualizer, gain: d.gain, mode: d.mode, smooth: d.smooth,
         vectorTrail: d.vectorTrail, vectorSize: d.vectorSize,
@@ -98,7 +101,8 @@
      janela — mantém baixa latência sem inundar o canal */
   function loop(ts) {
     post({ type: 'tempo:need' });
-    view.render({ state: frame.state, samples: frame.samples, stereo: frame.stereo, ts, t0: frame.t0, mediaKey: frame.mediaKey }, opts);
+    view.render({ ...frame, ts }, opts);
+    frame.moved = false;
     if (host && host.closed) {
       note.textContent = 'A sessão do VARISPEED foi encerrada.';
       note.hidden = false;
