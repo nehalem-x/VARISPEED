@@ -1729,22 +1729,45 @@
     if (f) load(f);
   });
 
+  const TEXT_FIELD = 'input:not([type="range"]), textarea, select, [contenteditable="true"]';
+  /* Colar ou soltar um link em qualquer lugar abre a barra já analisando. */
+  function openLink(text) {
+    const url = window.RemoteImport?.find(text);
+    if (!url || linkUI.busy) return false;
+    if (state.focus) focusOff();
+    window.Settings.close();
+    window.MediaLibrary?.hide();
+    linkOpen(true);
+    linkResetPreview();
+    el.url.value = url;
+    analyzeUrl(url);
+    return true;
+  }
+  document.addEventListener('paste', (e) => {
+    if (e.target instanceof Element && e.target.closest(`${TEXT_FIELD}, #cfg, .modal, .library-tutorial`)) return;
+    if (openLink(e.clipboardData?.getData('text/plain'))) e.preventDefault();
+  });
+
   let dragDepth = 0;
   const dragHasFiles = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes('Files');
+  // Um link arrastado do navegador também vale; nos campos de texto o navegador cuida.
+  const dragWelcome = (e) => dragHasFiles(e)
+    || (Array.from(e.dataTransfer?.types || []).includes('text/uri-list') && !e.target?.closest?.(TEXT_FIELD));
   window.addEventListener('dragenter', (e) => {
-    if (!dragHasFiles(e)) return;
+    if (!dragWelcome(e)) return;
     e.preventDefault(); dragDepth++;
-    el.dropLabel.textContent = state.loaded ? 'Solte para trocar de música' : 'Solte para carregar';
+    el.dropLabel.textContent = !dragHasFiles(e) ? 'Solte para importar o link' : libraryViewOpen ? 'Solte para salvar na Biblioteca' : state.loaded ? 'Solte para trocar de música' : 'Solte para carregar';
     el.drop.hidden = false;
   });
-  window.addEventListener('dragover', (e) => { if (dragHasFiles(e)) e.preventDefault(); });
+  window.addEventListener('dragover', (e) => { if (dragWelcome(e)) e.preventDefault(); });
   window.addEventListener('dragleave', (e) => {
-    if (!dragHasFiles(e) && dragDepth === 0) return;
+    if (!dragWelcome(e) && dragDepth === 0) return;
     if (--dragDepth <= 0) { dragDepth = 0; el.drop.hidden = true; }
   });
   window.addEventListener('drop', (e) => {
-    if (!dragHasFiles(e)) return;
+    if (!dragWelcome(e)) return;
     e.preventDefault(); dragDepth = 0; el.drop.hidden = true;
+    if (!dragHasFiles(e)) { openLink(e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')); return; }
     const f = e.dataTransfer.files[0];
     if (f) load(f);
   });
@@ -1984,9 +2007,9 @@
         el.waveHost.classList.add('is-empty');
         dot('idle');
       }
-      status(isMemoryError(err) && failure === 'Não foi possível decodificar o áudio'
-        ? 'Memória insuficiente para abrir este áudio no navegador'
-        : failure);
+      const memory = isMemoryError(err) && failure === 'Não foi possível decodificar o áudio';
+      if (memory) uiOpts.onOutOfMemory?.();
+      status(memory ? 'Memória insuficiente para abrir este áudio no navegador' : failure);
       return false;
     } finally {
       if (activeDecodeIntent === intent) {
@@ -2663,6 +2686,7 @@
 
   const linkIsCurrent = (op) => op === linkUI.op;
 
+  let linkParked = false;
   function linkOpen(on) {
     const restoreFocus = !on && el.linkbar.contains(document.activeElement);
     el.linkbar.hidden = !on;
@@ -2999,9 +3023,11 @@
       const meta = linkUI.meta || {};
       const fallback = `${meta.title || 'audio'}.${(result.filename.split('.').pop() || 'audio')}`;
       const name = result.filename || fallback;
+      let outOfMemory = false;
       const done = await ingest(result.blob, name, result.size, mediaToken, {
         silentBusy: true,
         thumbnail: meta.thumbnail || '',
+        onOutOfMemory: () => { outOfMemory = true; },
       });
       if (!linkIsCurrent(op)) return;
       if (done === null) {
@@ -3009,7 +3035,9 @@
         linkClear();
         return;
       }
-      if (!done) throw new Error('O áudio foi obtido, mas o navegador não conseguiu decodificar esse formato.');
+      if (!done) throw new Error(outOfMemory
+        ? 'O áudio foi baixado, mas falta memória para abrir no navegador. Feche outras abas ou use um áudio menor.'
+        : 'O áudio foi obtido, mas o navegador não conseguiu decodificar esse formato.');
 
       const entry = {
         title: meta.title || name.replace(/\.[^.]+$/, ''),
@@ -3461,12 +3489,17 @@
     onViewChange: (open) => {
       libraryViewOpen = open;
       if (open) {
-        if (!el.linkbar.hidden) linkOpen(false);
+        // Um download em curso continua; a barra só sai da frente.
+        linkParked = linkUI.busy && !el.linkbar.hidden;
+        if (linkParked) el.linkbar.hidden = true;
+        else if (!el.linkbar.hidden) linkOpen(false);
         importMenuOpen(false);
         window.Settings.close();
         el.root.dataset.view = 'library';
       } else {
         delete el.root.dataset.view;
+        if (linkParked && (linkUI.busy || !el.urlMsg.hidden)) el.linkbar.hidden = false;
+        linkParked = false;
       }
       syncLibraryAdd();
       syncLibraryTransport();

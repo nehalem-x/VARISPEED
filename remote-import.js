@@ -6,8 +6,12 @@
 (() => {
   'use strict';
 
+  const find = (raw) => (String(raw || '').match(/https?:\/\/[^\s<>"']+/i)?.[0] || '').replace(/[.,;:!?)\]]+$/, '');
+
   const parse = (raw) => {
-    const txt = String(raw || '').trim();
+    // Texto compartilhado traz o link no meio de uma frase.
+    const typed = String(raw || '').trim();
+    const txt = (/\s/.test(typed) && find(typed)) || typed;
     if (!txt) return { ok: false, error: 'Informe um endereço.' };
     let url;
     try {
@@ -183,7 +187,7 @@
   }
 
   window.RemoteImport = {
-    parse, info, audio, configureAuth, authStatus, useBrowserCookies, youtubeLogin,
+    find, parse, info, audio, configureAuth, authStatus, useBrowserCookies, youtubeLogin,
     saveCookiesFile, removeCookiesFile,
     startDedicatedAuth: () => dedicatedAuthAction('start'),
     finishDedicatedAuth: () => dedicatedAuthAction('finish'),
