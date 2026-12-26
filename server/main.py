@@ -338,6 +338,8 @@ PUBLIC_FILES = {
     "graph-engine.js",
     "library.js",
     "library-model.js",
+    "lyrics-model.js",
+    "lyrics.js",
     "app.js",
     "assets/cat-brand-light.png",
     "assets/cat-brand-dark.png",

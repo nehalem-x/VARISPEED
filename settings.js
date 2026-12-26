@@ -177,6 +177,7 @@ window.Settings = (() => {
         [['V'], 'próxima visualização'],
         [['⇧', 'V'], 'visualização anterior'],
         [['F'], 'modo foco'],
+        [['T'], 'letra da música'],
         [['P', 'N'], 'anterior / próxima, na Biblioteca'],
         [['A', 'B'], 'marcar início / fim do trecho'],
         [['⇧', 'arrastar'], 'selecionar trecho na onda'],

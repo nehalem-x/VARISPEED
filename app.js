@@ -45,6 +45,10 @@
   const focusPlay = cloneControl($('btnPlay'), 'fPlaySlot', 'fPlay');
   const focusRateDown = cloneControl($('rateDown'), 'fRateDownSlot', 'fRateDown');
   const focusRateUp = cloneControl($('rateUp'), 'fRateUpSlot', 'fRateUp');
+  const lyricsPlay = cloneControl($('btnPlay'), 'lPlaySlot', 'lPlay');
+  const lyricsRateDown = cloneControl($('rateDown'), 'lRateDownSlot', 'lRateDown');
+  const lyricsRateUp = cloneControl($('rateUp'), 'lRateUpSlot', 'lRateUp');
+  const lyricsButtons = [$('btnLyrics'), cloneControl($('btnLyrics'), 'libraryLyricsSlot', 'libraryLyrics'), cloneControl($('btnLyrics'), 'fLyricsSlot', 'fLyrics')];
   const el = {
     root: document.documentElement, themeColor: $('themeColor'),
     file: $('file'), btnImport: $('btnImport'), btnEmptyImport: $('btnEmptyImport'),
@@ -88,6 +92,8 @@
     focus: $('focus'), scopeFocus: $('scopeFocus'),
     fCur: $('fCur'), fTot: $('fTot'), fScrub: $('fScrub'), fRate: $('fRate'), fPlay: focusPlay,
     fRateUp: focusRateUp, fRateDown: focusRateDown, fExit: $('fExit'), fVisualizer: $('fVisualizer'),
+    lPlay: lyricsPlay, lRateDown: lyricsRateDown, lRateUp: lyricsRateUp, lRate: $('lRate'),
+    lScrub: $('lScrub'), lCur: $('lCur'), lTot: $('lTot'),
     libraryPrev: $('libraryPrev'), libraryNext: $('libraryNext'), libraryNow: $('libraryNow'),
     btnPop: $('btnPop'),
     /* importação por link */
@@ -123,6 +129,7 @@
     try { window[['local', 'Storage'].join('')].removeItem(RATE_KEY); } catch (e) { /* sem persistência */ }
   };
 
+  let lyrics = null; // tela de letras, criada mais abaixo
   const state = {
     audio: new Audio(),
     buffer: null,
@@ -242,7 +249,7 @@
     const speed = state.rate / 100;
     const spoken = `${Core.fmtClock(current / speed)} de ${Core.fmtClock(duration / speed)}`;
     if (input.getAttribute('aria-valuetext') !== spoken) input.setAttribute('aria-valuetext', spoken);
-    if (input === el.fScrub) setScrubFill(input); // só a linha do modo foco usa --p
+    if (input === el.fScrub || input === el.lScrub) setScrubFill(input); // só essas linhas usam --p
   }
 
   /* --p pinta a parte já tocada da linha (usado no modo foco). */
@@ -290,7 +297,7 @@
 
   const syncPlayback = () => {
     const playing = state.loaded && state.playing;
-    [el.btnPlay, el.libraryPlay, el.fPlay].forEach((button) => {
+    [el.btnPlay, el.libraryPlay, el.fPlay, el.lPlay].forEach((button) => {
       button.disabled = !state.loaded;
       syncPlayControl(button, playing);
     });
@@ -300,6 +307,7 @@
     syncLibraryTransport();
     syncMediaPosition();
     if (state.focus) focusWake();
+    lyrics?.playbackChanged();
   };
 
   function libraryEntryNow() {
@@ -1138,6 +1146,9 @@
     el.zoomTag.textContent = `${state.zoom.toFixed(1)}×`;
     /* o Focus Mode lê os mesmos valores, em escala reduzida */
     el.fRate.textContent = el.rateTag.textContent;
+    el.lRate.textContent = el.rateTag.textContent;
+    el.lTot.textContent = fmtTime(out);
+    el.lCur.textContent = fmtTime((state.audio.currentTime || 0) / r);
     el.fTitle.textContent = state.loaded ? state.meta.title : '';
     document.title = state.loaded ? `${state.meta.title}, ${el.rateTag.textContent} | VARISPEED` : PAGE_TITLE;
     el.fTot.textContent = fmtTime(out);
@@ -1168,14 +1179,15 @@
     }
     const sSt = el.scopeWrap.dataset.state;
     const minGap = cfg('scope.fps') === '30' ? 32 : 0;
-    const pumping = sSt === 'live' || sSt === 'busy';
+    // Com a letra aberta, a visualização está coberta.
+    const pumping = (sSt === 'live' || sSt === 'busy') && !lyrics?.isOpen;
     if (pumping && cfg('scope.on') && ts - scope.last >= minGap) {
       scope.last = ts;
       pumpScope(ts);
     }
     const cur = state.audio.currentTime || 0;
     /* Parado e sem nada novo na tela, não há o que escrever a cada quadro. */
-    const key = [cur, state.rate, state.view, state.zoom, W, state.url, state.focus, libraryViewOpen,
+    const key = [cur, state.rate, state.view, state.zoom, W, state.url, state.focus, lyrics?.isOpen, libraryViewOpen,
       state.scrubbing, state.fScrubbing, libraryTransportScrubbing].join('|');
     const resting = !state.playing && !brake.on && key === restKey;
     restKey = key;
@@ -1197,6 +1209,10 @@
       const bar = Math.floor(srcToX(cur) / 3);
       if (bar !== paintedBar) { paintedBar = bar; drawWave(); }
       if (state.focus) syncFocus(cur, r);
+      if (lyrics?.isOpen) {
+        el.lCur.textContent = fmtTime(cur / r);
+        syncScrubPosition(el.lScrub, cur, state.meta.duration, state.fScrubbing);
+      }
     }
     requestAnimationFrame(tick);
   }
@@ -1436,7 +1452,7 @@
       { step: true },
     ));
   }
-  [[el.rateUp, 1], [el.rateDown, -1], [el.fRateUp, 1], [el.fRateDown, -1]]
+  [[el.rateUp, 1], [el.rateDown, -1], [el.fRateUp, 1], [el.fRateDown, -1], [el.lRateUp, 1], [el.lRateDown, -1]]
     .forEach(([button, direction]) => bindRateStep(button, direction));
 
   /* limites, marcas e presets vêm da configuração — reconstruídos ao mudar */
@@ -1478,10 +1494,10 @@
   }
 
   /* ── volume ───────────────────────────────────────────
-     O mesmo controle aparece no editor, na Biblioteca e no modo foco. */
+     O mesmo controle aparece no editor, na Biblioteca, no modo foco e na letra. */
   const VOLUME_KEY = 'tempo.volume';
   const volumeGroups = [document.querySelector('.transport > .transport__group--end')];
-  for (const [slot, prefix] of [['libraryVolumeSlot', 'library'], ['fVolumeSlot', 'f']]) {
+  for (const [slot, prefix] of [['libraryVolumeSlot', 'library'], ['fVolumeSlot', 'f'], ['lVolumeSlot', 'l']]) {
     const copy = volumeGroups[0].cloneNode(true);
     copy.querySelectorAll('[id]').forEach((node) => { node.id = `${prefix}-${node.id}`; });
     $(slot).replaceChildren(copy);
@@ -1708,7 +1724,7 @@
   window.addEventListener('keyup', (e) => { if ([' ', 'Enter', 'o', 'O'].includes(e.key)) compare(false); });
 
   const toggle = () => (state.playing ? pause() : play());
-  [el.btnPlay, el.libraryPlay, el.fPlay].forEach((button) => button.addEventListener('click', toggle));
+  [el.btnPlay, el.libraryPlay, el.fPlay, el.lPlay].forEach((button) => button.addEventListener('click', toggle));
   const stop = () => {
     // Com um trecho marcado, o primeiro Parar volta ao A e o segundo, ao começo.
     const from = state.region?.start || 0;
@@ -1868,12 +1884,14 @@
       seek(progress * state.meta.duration);
     },
   });
-  el.fScrub.addEventListener('input', () => setScrubFill(el.fScrub));
-  bindScrub(el.fScrub, {
-    onStart: () => { state.fScrubbing = true; },
-    onEnd: () => { state.fScrubbing = false; dragDone(); },
-    onInput: (progress) => { if (state.loaded) seek(progress * state.meta.duration); },
-  });
+  for (const input of [el.fScrub, el.lScrub]) {
+    input.addEventListener('input', () => setScrubFill(input));
+    bindScrub(input, {
+      onStart: () => { state.fScrubbing = true; },
+      onEnd: () => { state.fScrubbing = false; dragDone(); },
+      onInput: (progress) => { if (state.loaded) seek(progress * state.meta.duration); },
+    });
+  }
 
   /* ── clique / arraste na waveform ─────────────────────
      Mouse continua imediato. Em touch/pen, um toque curto busca a posição;
@@ -2076,6 +2094,7 @@
     e.preventDefault(); dragDepth = 0; el.drop.hidden = true;
     if (!dragHasFiles(e)) { openLink(e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')); return; }
     const f = e.dataTransfer.files[0];
+    if (f && /\.lrc$/i.test(f.name)) { dropLyrics(f); return; }
     if (f) load(f).then((done) => { if (done && libraryViewOpen) addCurrentToLibrary(); });
   });
 
@@ -2270,6 +2289,7 @@
         thumbnail: String(uiOpts.thumbnail || '').trim(),
         // Nome escolhido na Biblioteca; sem ele, vale o nome do arquivo.
         title: String(uiOpts.title || '').trim() || Core.sourceTitle(file.name),
+        byline: String(uiOpts.byline || '').trim(),
       };
       state.loaded = true;
       el.root.dataset.media = 'loaded';
@@ -2284,8 +2304,9 @@
       setRegion(null);
       syncVolume();
       syncMediaSession();
+      lyrics.songChanged();
 
-      [el.btnPlay, el.btnStop, el.btnLoop, el.btnRegion, el.scrub, el.zoomIn, el.zoomOut, el.fScrub, el.fPlay]
+      [el.btnPlay, el.btnStop, el.btnLoop, el.btnRegion, el.scrub, el.zoomIn, el.zoomOut, el.fScrub, el.fPlay, el.lScrub, el.lPlay, ...lyricsButtons]
         .forEach((b) => { b.disabled = false; });
       el.btnExport.disabled = state.exporting;
       el.waveHost.classList.remove('is-empty');
@@ -2862,7 +2883,35 @@
     focusFly(0, focusGone);
   }
 
+  /* ═══ Letra ══════════════════════════════════════════════
+     A tela fica em lyrics.js; daqui ela recebe a música e o tempo. Abrir a letra
+     pelo modo foco troca uma tela pela outra. */
+  lyrics = window.LyricsView.create({
+    song: () => (state.loaded ? state.meta : null),
+    time: () => state.audio.currentTime || 0,
+    rate: () => state.rate / 100,
+    playing: () => state.playing,
+    seek: (t) => seek(t),
+    onOpen: () => {
+      if (window.Settings.isOpen()) window.Settings.close({ restoreFocus: false });
+      importMenuOpen(false);
+      if (state.focus) focusOff();
+    },
+  });
+  function toggleLyrics() {
+    if (lyrics.isOpen) lyrics.close();
+    else if (state.loaded) lyrics.open();
+    else flash('Abra uma música para ver a letra');
+  }
+  lyricsButtons.forEach((button) => button.addEventListener('click', toggleLyrics));
+  function dropLyrics(file) {
+    if (!state.loaded) { flash('Abra a música antes de soltar a letra'); return; }
+    lyrics.open();
+    lyrics.openFile(file);
+  }
+
   function toggleFocus() {
+    if (lyrics.isOpen) lyrics.close({ restoreFocus: false });
     if (state.focus) { focusOff(); return; }
     if (!cfg('scope.on')) { flash('A visualização está desligada nas Configurações'); return; }
     focusByKeyboard = false;
@@ -3414,6 +3463,7 @@
       const done = await ingest(result.blob, name, result.size, mediaToken, {
         silentBusy: true,
         thumbnail: meta.thumbnail || '',
+        byline: meta.artist || meta.uploader || meta.channel || '',
         onOutOfMemory: () => { outOfMemory = true; },
       });
       if (!linkIsCurrent(op)) return;
@@ -3501,6 +3551,7 @@
       const done = await ingest(mediaBlob, fileName || item.title, fileSize, intent, {
         thumbnail: item.thumbnail || '',
         title: item.title,
+        byline: item.byline || '',
         prepare: () => {
           setRate(Number.isFinite(item.rate) ? item.rate : state.rate);
           setEffects({ reverb: item.reverb, bass: item.bass, spin: item.spin });
@@ -3715,7 +3766,7 @@
   });
 
   function canScroll(node) {
-    if (document.documentElement.scrollHeight > window.innerHeight + 1 && !state.focus) return true;
+    if (document.documentElement.scrollHeight > window.innerHeight + 1 && !state.focus && !lyrics.isOpen) return true;
     for (let box = node; box && box !== document.body; box = box.parentElement) {
       if (box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY)) return true;
     }
@@ -3727,6 +3778,7 @@
       // Uma camada por vez: preventDefault avisa a Biblioteca que o Esc já foi usado.
       if (importIsOpen()) { e.preventDefault(); importMenuOpen(false, { restoreFocus: true }); return; }
       if (window.Settings.isOpen()) { e.preventDefault(); window.Settings.close(); return; }
+      if (lyrics.isOpen) { e.preventDefault(); lyrics.close(); return; }
       if (state.focus) { e.preventDefault(); focusOff(); return; }
       if (!el.linkbar.hidden) { e.preventDefault(); linkOpen(false); return; }
     }
@@ -3741,8 +3793,8 @@
     // No slider do editor só as teclas que o movem são dele; O e Espaço seguem valendo.
     const slider = target?.matches?.('input[type="range"]') && !target.closest('#cfg');
     if (shortcut || (slider ? /^(Arrow|Page|Home|End)/.test(e.key) : interactive)) return;
-    // Exportar, trecho e presets mexem em algo que a Biblioteca não mostra.
-    if (libraryViewOpen && /^[eab1-8]$/i.test(e.key)) return;
+    // Exportar, trecho e presets mexem em algo que a Biblioteca e a letra não mostram.
+    if ((libraryViewOpen || lyrics.isOpen) && /^[eab1-8]$/i.test(e.key)) return;
     const sk = (seconds = cfg('tl.seek')) => Math.max(0.1, seconds) * (state.rate / 100);
     switch (e.key) {
       case ' ': e.preventDefault(); if (!e.repeat && state.loaded) toggle(); break;
@@ -3754,6 +3806,7 @@
         nudgeVolume(e.key === 'ArrowUp' ? 5 : -5);
         break;
       case 'f': case 'F': if (!e.repeat) toggleFocus(); break;
+      case 't': case 'T': if (!e.repeat) toggleLyrics(); break;
       case 'v': case 'V': if (!e.repeat) stepVisualizer(e.shiftKey ? -1 : 1); break;
       case 'n': case 'N': if (!e.repeat && libraryViewOpen) nextTrack(); break;
       case 'p': case 'P': if (!e.repeat && libraryViewOpen) previousTrack(); break;
@@ -3767,8 +3820,8 @@
       case 'x': case 'X': clearRegion(); break;
       case 'l': case 'L': if (state.loaded) toggleLoop(); break;
       case 'm': case 'M': toggleMute(); break;
-      case '?': e.preventDefault(); if (state.focus) focusOff(); window.Settings.openSection('keys'); break;
-      case ',': e.preventDefault(); if (state.focus) focusOff(); window.Settings.toggle(); break;
+      case '?': e.preventDefault(); lyrics.close({ restoreFocus: false }); if (state.focus) focusOff(); window.Settings.openSection('keys'); break;
+      case ',': e.preventDefault(); lyrics.close({ restoreFocus: false }); if (state.focus) focusOff(); window.Settings.toggle(); break;
       default:
         // 1 a 8 escolhem o preset daquela posição.
         if (/^[1-8]$/.test(e.key)) el.presets[+e.key - 1]?.click();

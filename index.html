@@ -177,6 +177,11 @@ SOFTWARE.
     <line x1="12" x2="12" y1="6" y2="2" />
     <line x1="12" x2="12" y1="22" y2="18" />
   </symbol>
+  <symbol id="ui-icon-lyrics" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m11 7.601-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12"/>
+    <path d="M16.5 21.174C15.5 20.5 14.372 20 13 20c-2.058 0-3.928 2.356-6 2-2.072-.356-2.775-3.369-1.5-4.5"/>
+    <circle cx="16" cy="7" r="5"/>
+  </symbol>
   <symbol id="ui-icon-previous" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
     <path fill="currentColor" stroke="none" d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" />
     <path d="M3 20V4" />
@@ -425,6 +430,7 @@ SOFTWARE.
         <button class="btn btn--icon" id="libraryNext" type="button" title="Próxima da lista (N)" aria-label="Próxima música" disabled><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-next"/></svg></button>
         <span class="ui-slot" id="libraryStopSlot"></span>
         <span class="ui-slot" id="libraryLoopSlot"></span>
+        <span class="ui-slot" id="libraryLyricsSlot"></span>
       </div>
       <button class="library__now" id="libraryNow" type="button"></button>
       <span class="ui-slot" id="libraryScrubSlot"></span>
@@ -551,6 +557,7 @@ SOFTWARE.
             <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-loop"/></svg>
           </button>
           <button class="btn btn--icon btn--region mono" id="btnRegion" type="button" title="Marcar o início do trecho (A)" aria-label="Marcar o início do trecho" data-region="off" disabled><span>A</span><span>B</span></button>
+          <button class="btn btn--icon" id="btnLyrics" type="button" title="Letra da música (T)" aria-label="Letra da música" aria-haspopup="dialog" disabled><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-lyrics"/></svg></button>
           <svg class="tape" id="tape" viewBox="0 0 46 20" width="46" height="20" aria-hidden="true" focusable="false">
             <rect class="tape__body" x="0.5" y="0.5" width="45" height="19" rx="2.5"/>
             <circle class="tape__pack" id="tapePackL" cx="12" cy="10" r="8"/>
@@ -724,11 +731,65 @@ SOFTWARE.
       <span class="ui-slot" id="fRateUpSlot"></span>
       <span class="focus__sep" aria-hidden="true"></span>
       <span class="ui-slot" id="fVolumeSlot"></span>
+      <span class="ui-slot" id="fLyricsSlot"></span>
       <select class="sel focus__visualizer" id="fVisualizer" title="Visualização (V avança, Shift+V volta)" aria-label="Visualização"></select>
     </div>
     <button class="btn btn--ghost btn--icon focus__exit" id="fExit" type="button" title="Sair (Esc)" aria-label="Sair do modo foco">
       <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg>
     </button>
+  </div>
+
+  <!-- ─── LETRA ──────────────────────────────────────────── -->
+  <div class="lyrics" id="lyrics" data-theme="dark" data-mode="form" role="dialog" aria-modal="true" aria-label="Letra da música" hidden>
+    <canvas class="lyrics__art" id="lyricsArt" width="192" height="120" aria-hidden="true"></canvas>
+    <section class="lyrics__side" aria-label="Música em reprodução">
+      <figure class="lyrics__cover" id="lyricsCover" hidden><img id="lyricsCoverImage" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="" draggable="false" referrerpolicy="no-referrer" /></figure>
+      <div class="lyrics__heading">
+        <h2 class="lyrics__title" id="lyricsTitle">Letra da música</h2>
+        <p class="lyrics__artist" id="lyricsArtist"></p>
+      </div>
+      <div class="lyrics__controls">
+        <input class="scrub scrub--focus" id="lScrub" disabled type="range" min="0" max="1000" value="0" step="1" aria-label="Posição" />
+        <div class="lyrics__times mono"><span id="lCur">0:00.00</span><span id="lTot">0:00.00</span></div>
+        <div class="lyrics__buttons">
+          <span class="ui-slot" id="lPlaySlot"></span>
+          <span class="lyrics__rate"><span class="ui-slot" id="lRateDownSlot"></span><span class="mono focus__rate" id="lRate">100.0%</span><span class="ui-slot" id="lRateUpSlot"></span></span>
+          <span class="ui-slot" id="lVolumeSlot"></span>
+        </div>
+      </div>
+    </section>
+    <div class="lyrics__text" id="lyricsText" role="group" aria-label="Letra" hidden></div>
+    <form class="lyrics__form" id="lyricsForm" aria-labelledby="lyricsFormTitle" novalidate>
+      <h3 class="lyrics__form-title" id="lyricsFormTitle">Buscar letra</h3>
+      <div class="lyrics__field">
+        <label for="lyricsAskTitle">Título</label>
+        <input class="txt" id="lyricsAskTitle" type="text" maxlength="300" autocomplete="off" spellcheck="false" aria-describedby="lyricsMessage" />
+      </div>
+      <div class="lyrics__field">
+        <label for="lyricsAskArtist">Artista</label>
+        <input class="txt" id="lyricsAskArtist" type="text" maxlength="300" autocomplete="off" spellcheck="false" />
+      </div>
+      <p class="lyrics__hint">A busca envia o título e o artista ao LRCLIB, um banco de letras aberto. A letra fica guardada neste navegador.</p>
+      <div class="lyrics__actions">
+        <button class="btn btn--primary" id="lyricsSearch" type="submit">Buscar letra</button>
+        <button class="btn btn--outline" id="lyricsOpenFile" type="button">Abrir arquivo .lrc</button>
+        <button class="btn btn--ghost" id="lyricsBack" type="button" hidden>Voltar à letra</button>
+        <button class="btn btn--ghost" id="lyricsRemove" type="button" hidden>Remover letra</button>
+        <span class="dots" id="lyricsBusy" hidden></span>
+      </div>
+      <p class="lyrics__message" id="lyricsMessage" role="status" hidden></p>
+      <ul class="lyrics__results" id="lyricsResults" hidden></ul>
+    </form>
+    <div class="lyrics__tools" id="lyricsTools">
+      <div class="lyrics__sync" role="group" aria-label="Ajuste do tempo da letra">
+        <span class="lyrics__sync-label" aria-hidden="true">Tempo da letra</span>
+        <button class="btn btn--ghost btn--icon" id="lyricsLater" type="button" title="Atrasar a letra" aria-label="Atrasar a letra"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-minus"/></svg></button>
+        <span class="mono" id="lyricsOffset" title="Ajuste do tempo da letra">0,00 s</span>
+        <button class="btn btn--ghost btn--icon" id="lyricsEarlier" type="button" title="Adiantar a letra" aria-label="Adiantar a letra"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button>
+      </div>
+      <button class="btn btn--ghost" id="lyricsChange" type="button" hidden>Trocar letra</button>
+      <button class="btn btn--ghost btn--icon" id="lyricsExit" type="button" title="Fechar (Esc)" aria-label="Fechar a letra"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg></button>
+    </div>
   </div>
 
   <div class="drop" id="drop" hidden><strong class="drop__label" id="dropLabel">Solte para carregar</strong></div>
@@ -768,6 +829,7 @@ SOFTWARE.
 <input type="file" id="file" accept="audio/*" hidden />
 <input type="file" id="cfgFile" accept="application/json,.json" hidden />
 <input type="file" id="libraryRelink" accept="audio/*" hidden />
+<input type="file" id="lyricsFile" accept=".lrc,.txt,text/plain" hidden />
 <!-- core.js: lógica pura testável (formatação, velocidade, geometria,
      nome de arquivo). Precisa vir antes de app.js, que aborta sem ele. -->
 <script src="core.js"></script>
@@ -781,6 +843,8 @@ SOFTWARE.
 <script src="graph-engine.js"></script>
 <script src="library-model.js"></script>
 <script src="library.js"></script>
+<script src="lyrics-model.js"></script>
+<script src="lyrics.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
