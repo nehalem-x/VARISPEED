@@ -26,6 +26,8 @@ window.LyricsVideo = (() => {
   const BANDS = 12;             // fatias de uma letra borrada com a luz passando
   const SIZE = 138;             // tamanho da letra numa linha curta
   const MIDDLE = 1010;          // altura em que a letra fica
+  const STILL = { yaw: 0, pitch: 0 };      // sem profundidade, a câmera fica reta
+  const HERE = { x: 0, y: 0, z: 0 };       // e a palavra, no lugar dela
   const EDGE = 0.6;             // borda da luz, em tamanhos de letra
   const FONT = () => getComputedStyle(document.documentElement).getPropertyValue('--font-display');
 
@@ -43,7 +45,7 @@ window.LyricsVideo = (() => {
     let k = 1;
 
     // Mede e quebra uma linha da letra. As letras têm lugar fixo; só a pose muda.
-    function lay(text, size) {
+    function lay(text, size, deep) {
       const { groups, tight } = Model.linePieces(text);
       const rtl = RTL.test(text);
       const track = -0.02 * size;
@@ -57,7 +59,7 @@ window.LyricsVideo = (() => {
         });
         return { glyphs, width: x };
       });
-      const gap = tight ? 0 : size * 0.34;
+      const gap = tight ? 0 : size * (deep ? 0.34 : 0.26);
       const lines = V.wrap(words.map((word) => word.width), gap, WIDTH - SIDE * 2);
       const glyphs = [];
       const places = [];            // o centro de cada palavra, na ordem do texto
@@ -74,16 +76,16 @@ window.LyricsVideo = (() => {
       });
       return { size, rtl, groups, glyphs, places, height: lines.length * size * 1.16, width: Math.max(...lines.map((line) => line.width)) };
     }
-    function row(i, rate) {
-      const key = `${i} ${rate}`;
+    function row(i, rate, deep) {
+      const key = `${i} ${rate} ${deep}`;
       if (rows.has(key)) return rows.get(key);
-      const { enter, stretch, exit, arrive } = Model.lineTiming(list, i, rate);
+      const { enter, stretch, exit, arrive } = Model.lineTiming(list, i, rate, deep);
       const texts = list[i].text.split('\n');
       let base = SIZE * Model.lineFit(list[i].text);
       let blocks;
       // Uma palavra comprida ou um verso enorme encolhe até caber.
       for (let n = 0; n < 12; n++, base *= 0.9) {
-        blocks = texts.map((text, j) => lay(text, j ? base * 0.62 : base));
+        blocks = texts.map((text, j) => lay(text, j ? base * 0.62 : base, deep));
         const tall = blocks.reduce((sum, block) => sum + block.height, 0);
         if (tall <= 980 && blocks.every((block) => block.width <= WIDTH - SIDE * 2)) break;
       }
@@ -164,8 +166,8 @@ window.LyricsVideo = (() => {
       c.shadowOffsetX = 0;
     }
 
-    function drawRow(i, time, age, gone, end, rate, lean) {
-      const { blocks, arrive, exit } = row(i, rate);
+    function drawRow(i, time, age, gone, end, { rate, deep }, lean) {
+      const { blocks, arrive, exit } = row(i, rate, deep);
       const out = gone > 0 ? Model.leaving(gone, exit) : { push: 0, dim: 0 };
       c.textAlign = 'center';
       c.textBaseline = 'middle';
@@ -173,9 +175,9 @@ window.LyricsVideo = (() => {
         c.font = `700 ${block.size}px ${family}`;
         c.direction = block.rtl ? 'rtl' : 'ltr';
         for (const place of block.places) {
-          place.pose = Model.place(place, { up: place.timed ? Model.lift(place.voice, time) : 0, ...Model.entering(age, block.plan[place.first].at, arrive), ...out }, SIZE, lean);
+          place.pose = !deep ? HERE : Model.place(place, { up: place.timed ? Model.lift(place.voice, time) : 0, ...Model.entering(age, block.plan[place.first].at, arrive), ...out }, SIZE, lean);
         }
-        drawShades(block, lean);
+        if (deep) drawShades(block, lean);
         block.glyphs.forEach((glyph, n) => {
           if (glyph.char === ' ') return;
           const pose = V.glyphPose(block.plan[n], age, gone, block.outs[n]);
@@ -277,10 +279,11 @@ window.LyricsVideo = (() => {
     }
 
     // seconds conta do começo do vídeo; clip, em segundos da música.
-    function draw(seconds, { clip, rate, duration }) {
+    function draw(seconds, look) {
+      const { clip, rate, duration, deep } = look;
       k = canvas.width / WIDTH;
       c.setTransform(k, 0, 0, k, 0, 0);
-      const lean = Model.camera(seconds);
+      const lean = deep ? Model.camera(seconds) : STILL;
       paper.paint(40 + seconds, lean);
       c.imageSmoothingQuality = 'low'; // a imagem já é um borrão
       c.drawImage(back, 0, 0, WIDTH, HEIGHT);
@@ -300,13 +303,13 @@ window.LyricsVideo = (() => {
       // A linha que já estava na tela no começo aparece pronta: esse quadro vira a capa do vídeo.
       const ready = start(i) <= first;
       // A linha anterior ainda passa pela câmera enquanto esta chega de longe.
-      const before = !ready && list[i - 1] && !list[i - 1].gap ? Model.lineTiming(list, i - 1, rate) : null;
+      const before = deep && !ready && list[i - 1] && !list[i - 1].gap ? Model.lineTiming(list, i - 1, rate, deep) : null;
       const passed = before ? before.leave + age * 1000 : 0;
-      const drawBefore = () => { if (before && passed < before.exit) drawRow(i - 1, time, start(i - 1) <= first ? 1e6 : (now - start(i - 1)) / rate * 1000, passed, -1, rate, lean); };
+      const drawBefore = () => { if (before && passed < before.exit) drawRow(i - 1, time, start(i - 1) <= first ? 1e6 : (now - start(i - 1)) / rate * 1000, passed, -1, look, lean); };
       if (item.gap) { drawGap(item, time, ready ? 9 : age, next, seconds, lean); drawBefore(); return; }
       const { leave } = Model.lineTiming(list, i, rate);
       const end = i === list.length - 1 ? (time - Model.finaleAt(list, duration + offset, rate)) / rate : -1;
-      drawRow(i, time, ready ? 1e6 : age * 1000, leave - next * 1000, end, rate, lean);
+      drawRow(i, time, ready ? 1e6 : age * 1000, leave - next * 1000, end, look, lean);
       drawBefore();
     }
     return { draw };
@@ -440,7 +443,7 @@ window.LyricsVideo = (() => {
   function create(host) {
     const el = {
       root: $('clip'), preview: $('clipPreview'), bar: $('clipBar'), wave: $('clipWave'), range: $('clipRange'), now: $('clipNow'),
-      start: $('clipStart'), end: $('clipEnd'), startText: $('clipStartText'), endText: $('clipEndText'), lengths: $('clipLengths'), info: $('clipInfo'),
+      start: $('clipStart'), end: $('clipEnd'), startText: $('clipStartText'), endText: $('clipEndText'), lengths: $('clipLengths'), looks: $('clipLooks'), info: $('clipInfo'),
       make: $('clipMake'), play: $('clipPlay'), back: $('clipBack'), progress: $('clipProgress'), message: $('clipMessage'),
     };
     let on = false;
@@ -455,13 +458,14 @@ window.LyricsVideo = (() => {
     let working = null;       // AbortController da geração
     let drag = null;
     let able = true;
+    let deep = false;         // letra com profundidade, como na tela de onde a pessoa veio
     let playing = null;
 
     const say = (text = '') => { el.message.textContent = text; el.message.hidden = !text; };
     const duration = () => host.duration() || 0;
     const cuts = (rows) => rows.map((row) => Math.max(0, row.t - host.offset() - EARLY * rate)).filter((t) => t < duration());
     const marks = () => cuts(host.list());
-    const timing = () => ({ clip, rate, duration: duration() });
+    const timing = () => ({ clip, rate, duration: duration(), deep });
     const makeScene = (canvas) => createScene({ canvas, art: host.createArt, cover, ...host.heading(), list: host.list(), offset: host.offset(), track: host.track() });
 
     function paint() {
@@ -572,6 +576,35 @@ window.LyricsVideo = (() => {
       el.lengths.append(button);
     }
 
+    function look(value) {
+      deep = value;
+      for (const button of el.looks.children) button.setAttribute('aria-pressed', String((button.dataset.deep === 'yes') === deep));
+    }
+    // A prévia passa de uma animação para a outra: o último quadro some por cima da nova.
+    const VEIL_MS = 300;
+    let veil = null;
+    for (const button of el.looks.children) button.addEventListener('click', () => {
+      const value = button.dataset.deep === 'yes';
+      if (value !== deep && !window.Motion.reduced()) {
+        const last = document.createElement('canvas');
+        last.width = el.preview.width;
+        last.height = el.preview.height;
+        last.getContext('2d').drawImage(el.preview, 0, 0);
+        veil = { last, at: performance.now() };
+      }
+      look(value);
+    });
+    function paintVeil() {
+      if (!veil) return;
+      const left = 1 - V.easeSway(Math.min(1, (performance.now() - veil.at) / VEIL_MS));
+      if (left <= 0) { veil = null; return; }
+      const c = el.preview.getContext('2d');
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalAlpha = left;
+      c.drawImage(veil.last, 0, 0, el.preview.width, el.preview.height);
+      c.globalAlpha = 1;
+    }
+
     el.play.addEventListener('click', () => {
       if (host.playing()) { host.pause(); return; }
       if (host.time() < clip.start - 0.05 || host.time() >= clip.end - 0.05) host.seek(clip.start);
@@ -671,6 +704,7 @@ window.LyricsVideo = (() => {
       before = host.region();
       mark = host.regionStart();
       song = host.song();
+      look(host.view() === 'depth');
       el.root.hidden = false;
       say();
       const length = before ? V.span(before, rate) : 0;
@@ -693,6 +727,7 @@ window.LyricsVideo = (() => {
       working = null;
       busy(false);
       drag = null;
+      veil = null;
       scene = null;
       el.root.hidden = true;
       if (host.song() === song) host.setRegion(before, mark);
@@ -716,6 +751,7 @@ window.LyricsVideo = (() => {
       const width = Math.min(WIDTH, Math.max(180, Math.round(box.width * Math.min(2, devicePixelRatio || 1))));
       if (el.preview.width !== width) { el.preview.width = width; el.preview.height = Math.round(width * HEIGHT / WIDTH); }
       scene.draw((at - clip.start) / rate, timing());
+      paintVeil();
       el.now.style.left = `${at / (duration() || 1) * 100}%`;
     }
     new ResizeObserver(() => { if (on) drawWave(); }).observe(el.wave);

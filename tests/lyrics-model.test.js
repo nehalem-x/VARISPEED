@@ -451,7 +451,8 @@ test('profundidade: a linha que sai acaba antes de a seguinte precisar sair', ()
   assert.ok(rows.some((row) => row.gap) && rows.some((row) => row.words));
   assert.equal(L.lineTiming(rows, rows.length - 1, 1).exit, 0);
   for (const rate of [0.5, 1, 2]) rows.forEach((row, i) => {
-    const { leave, exit, arrive } = L.lineTiming(rows, i, rate);
+    const { leave, exit, arrive } = L.lineTiming(rows, i, rate, true);
+    assert.equal(L.lineTiming(rows, i, rate).exit, leave, 'plana, a linha some antes de a próxima entrar');
     const span = (n) => (rows[n + 1] ? (rows[n + 1].t - rows[n].t) / rate * 1000 : Infinity);
     assert.ok(exit >= leave && exit <= 560 && exit - leave <= span(i + 1) * 0.25 + 1e-6);
     assert.ok(arrive <= 1100 && arrive <= span(i) * 0.5);

@@ -194,12 +194,12 @@ window.LyricsView = (() => {
   }
 
   /* host: song() → { name, title, byline, duration, thumbnail } | null,
-           time(), duration(), rate(), playing(), seek(t), view(), setView(v), onOpen(), onClose() */
+           time(), duration(), rate(), playing(), seek(t), view(), setView(v), views [[id, nome]], onOpen(), onClose() */
   function create(host) {
     const el = {
       root: $('lyrics'), art: $('lyricsArt'), cover: $('lyricsCover'), coverImage: $('lyricsCoverImage'),
       title: $('lyricsTitle'), artist: $('lyricsArtist'), text: $('lyricsText'),
-      line: $('lyricsLine'), lineText: $('lyricsLineText'), stage: $('lyricsStage'), view: $('lyricsView'), tools: $('lyricsTools'), controls: $('lyrics').querySelector('.lyrics__controls'),
+      line: $('lyricsLine'), lineText: $('lyricsLineText'), stage: $('lyricsStage'), view: $('lyricsView'), said: $('lyricsSaid'), saidText: $('lyricsSaidText'), tools: $('lyricsTools'), controls: $('lyrics').querySelector('.lyrics__controls'),
       earlier: $('lyricsEarlier'), later: $('lyricsLater'), offset: $('lyricsOffset'), change: $('lyricsChange'),
       exit: $('lyricsExit'), form: $('lyricsForm'), formTitle: $('lyricsFormTitle'),
       askTitle: $('lyricsAskTitle'), askArtist: $('lyricsAskArtist'), search: $('lyricsSearch'), open: $('lyricsOpenFile'),
@@ -561,6 +561,8 @@ window.LyricsView = (() => {
        Cada linha é uma camada própria no centro da tela e entra com a animação de
        texto do app (Motion.status). A que sai se dissolve na camada dela. */
     const lineView = () => el.root.dataset.view === 'line';
+    let deep = false;           // a linha com profundidade
+    const SWAP_MS = 260;        // de uma linha para a outra, plana ou com profundidade
     const JUMP_MS = 120;        // num salto, a linha antiga sai do caminho logo
     const LIT_OUT_MS = 420;
     let shown = { row: -1, out: false, layer: null };
@@ -568,23 +570,25 @@ window.LyricsView = (() => {
     function clearLine() {
       clearTimeout(shown.layer?.timer);
       layers.clear();
+      straighten();
       el.stage.textContent = '';
       el.lineText.textContent = '';
       shown = { row: -1, out: false, layer: null };
     }
-    function leaveLine(ms) {
+    // still: apaga no lugar, sem se desfazer nem passar pela câmera.
+    function leaveLine(ms, still = false) {
       const { layer } = shown;
       shown.out = true;
       if (!layer) return;
-      layer.gone = { at: performance.now() / 1000, ms };
+      const shining = lit?.el === layer.el;
+      if (!still) layer.gone = { at: performance.now() / 1000, ms: shining ? LIT_OUT_MS : ms };
       // Acesa, a linha some inteira, com a luz junto.
-      if (lit?.el === layer.el && !reduced()) {
-        lit = null;
-        delete el.root.dataset.final;
-        layer.gone.ms = LIT_OUT_MS;
+      if ((shining || still) && !reduced()) {
+        const fade = shining ? LIT_OUT_MS : ms;
+        if (shining) { lit = null; delete el.root.dataset.final; }
         // Letra por letra: opacidade na linha inteira achataria a profundidade de uma vez.
-        for (const glyph of layer.el.querySelectorAll('.eph')) glyph.animate({ opacity: 0 }, { duration: LIT_OUT_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)', fill: 'forwards' });
-        layer.timer = setTimeout(() => layer.el.remove(), LIT_OUT_MS);
+        for (const part of layer.el.querySelectorAll('.eph, .lyrics__shade')) part.animate({ opacity: 0 }, { duration: fade, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)', fill: 'forwards' });
+        layer.timer = setTimeout(() => layer.el.remove(), fade);
         return;
       }
       unlight();
@@ -603,7 +607,7 @@ window.LyricsView = (() => {
     // Pausar enquanto a linha sai, ou voltar um pouco, a traz de volta sem repetir a entrada.
     function keepLine() {
       const { layer } = shown;
-      if (!layer?.el.isConnected) { showLine(shown.row); return; }
+      if (!layer?.el.isConnected || stale()) { showLine(shown.row, stale()); return; }
       shown.out = false;
       clearTimeout(layer.timer);
       // Volta de onde estiver, com a velocidade que tinha.
@@ -631,12 +635,22 @@ window.LyricsView = (() => {
         return { t, end, put: (lit) => own.forEach((glyph) => glyph.el.style.setProperty('--at', `${(lit * (width + EDGE + PAD) - glyph.x + PAD).toFixed(3)}em`)) };
       });
     }
-    function showLine(row) {
-      if (shown.layer && !shown.out) leaveLine(JUMP_MS);
+    // A animação escolhida mudou depois que a linha entrou.
+    const stale = () => Boolean(shown.layer) && !shown.layer.dots && shown.layer.deep !== deep;
+    // Sem profundidade e com a câmera já reta, a linha volta a ser texto comum.
+    function straighten() {
+      if (!deep && presence < STRAIGHT && ![...layers].some((layer) => layer.deep && layer.el.isConnected)) el.stage.style.transform = '';
+    }
+    /* swap: a linha dá lugar a ela mesma com a outra animação. Ela já estava lida, então
+       só aparece no lugar, sem repetir a entrada. */
+    function showLine(row, swap = false) {
+      // Num salto, a linha antiga sai como estava: a luz não corre por ela até o ponto novo.
+      if (shown.layer && !shown.out) { shown.layer.jumped = true; leaveLine(JUMP_MS); }
       // Arrastar a posição passa por muitas linhas: as que ainda somem saem já.
       for (const old of el.stage.querySelectorAll(':scope > :not(.is-final)')) if (el.stage.children.length > 2) old.remove();
       const item = list[row];
       shown = { row, out: false, layer: null };
+      straighten();
       el.lineText.textContent = item && !item.gap ? item.text : '';
       if (!item) return;
       const node = document.createElement('div');
@@ -653,11 +667,13 @@ window.LyricsView = (() => {
         shown.layer = { el: node, inner, rings, dots: Array.from(inner.children) };
         return;
       }
+      node.classList.toggle('is-deep', deep);
       node.style.setProperty('--fit', Model.lineFit(item.text).toFixed(3));
-      const { enter, stretch, arrive } = Model.lineTiming(list, row, host.rate());
+      const timing = Model.lineTiming(list, row, host.rate(), deep);
+      const [enter, stretch, arrive] = swap ? [Math.min(timing.enter, 120), Math.min(timing.stretch, 1), 0] : [timing.enter, timing.stretch, timing.arrive];
       const born = performance.now() / 1000;
       const part = () => ({ now: 0, speed: 0, left: { d: 0, v: 0 } }); // left é o que falta desfazer de uma saída interrompida
-      shown.layer = { el: node, ready: born + (enter + 240 * stretch) / 1000, born, arrive, words: [], pose: { push: part(), dim: part() } };
+      shown.layer = { el: node, deep, ready: born + (enter + 240 * stretch) / 1000, born, arrive, words: [], pose: { push: part(), dim: part() } };
       layers.add(shown.layer);
       const pieces = [];
       let start = 0;
@@ -668,14 +684,22 @@ window.LyricsView = (() => {
         phrase.dir = RTL.test(text) ? 'rtl' : 'ltr';
         node.append(phrase);
         const took = Motion.status(phrase, text, {
-          persist: true, caret: false, groups, intensity: LINE_FORCE, stretch, fit: enter, maxEnter: 0,
+          persist: true, caret: false, groups, intensity: swap ? 0 : LINE_FORCE, stretch, fit: enter, maxEnter: 0,
         });
         if (item.words) pieces.push(...glyphPieces(phrase, groups, item.words, start));
-        pieces.push(...addDepth(shown.layer, phrase, item.words ? Model.groupTimes(groups, item.words, start) : [], took));
+        if (deep) pieces.push(...addDepth(shown.layer, phrase, item.words ? Model.groupTimes(groups, item.words, start) : [], took));
         start += text.length + 1;
       }
       if (pieces.length) shown.layer.pieces = pieces;
+      // Na troca as palavras já nascem no lugar, e a sombra precisa aparecer com as letras.
+      if (swap && !reduced()) for (const { shade } of shown.layer.words) shade.animate([{ opacity: 0, offset: 0 }], { duration: SWAP_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)' });
       placeWords();
+    }
+    // Perto do fim, a linha acaba como está, e a próxima já chega do jeito novo.
+    function leavingSoon(row, time) {
+      if (!host.playing() || !list[row + 1]) return false;
+      const rate = host.rate();
+      return (Model.startOf(list, row + 1, rate) - time) / rate * 1000 - Model.lineTiming(list, row, rate).leave < 900;
     }
     function paintLine(now) {
       const cue = Model.lineCue(list, clock() + LEAD * host.rate(), host.rate());
@@ -686,9 +710,10 @@ window.LyricsView = (() => {
       const out = cue.out && (host.playing() || now - heard.at < 0.1) && !reduced();
       if (cue.row !== shown.row) showLine(cue.row);
       else if (shown.out && !out) keepLine();
-      else if (out && !shown.out) leaveLine(Model.lineTiming(list, cue.row, host.rate()).exit);
+      else if (out && !shown.out) leaveLine(Model.lineTiming(list, cue.row, host.rate(), shown.layer?.deep).exit);
+      else if (stale() && !shown.out && !leavingSoon(cue.row, time)) { leaveLine(SWAP_MS, true); showLine(cue.row, true); }
       if (shown.layer?.dots && !shown.out) paintGap(shown.layer, list[shown.row], now);
-      for (const layer of layers) if (layer.pieces) tell(layer, layer.pieces, now);
+      for (const layer of layers) if (layer.pieces && !layer.jumped) tell(layer, layer.pieces, now);
     }
 
     /* ── profundidade ──
@@ -699,13 +724,15 @@ window.LyricsView = (() => {
     const layers = new Set(); // as linhas na tela, contando as que ainda saem
     let space = { unit: 0, view: 0 };
     let tilted = false;
-    let presence = 0;         // a câmera entra e sai do fundo aos poucos quando a vista muda
+    let presence = 0;         // a câmera começa e para aos poucos quando a exibição muda
+    let lean = { yaw: 0, pitch: 0 };
+    const STRAIGHT = 0.002;
     function leaning(now, dt) {
-      if (reduced()) { presence = 0; return { yaw: 0, pitch: 0 }; }
-      const goal = lineView() && el.root.dataset.mode === 'text' ? 1 : 0;
-      presence += (goal - presence) * (1 - Math.exp(-dt * 2.5));
+      const goal = deep && !reduced() ? 1 : 0;
+      presence = reduced() ? 0 : presence + (goal - presence) * (1 - Math.exp(-dt * 2.5));
       const { yaw, pitch } = Model.camera(now);
-      return { yaw: yaw * presence, pitch: pitch * presence };
+      lean = { yaw: yaw * presence, pitch: pitch * presence };
+      return lean;
     }
     // Cria a sombra de cada palavra e devolve as que vêm para a frente com a voz.
     function addDepth(layer, phrase, times, took) {
@@ -742,8 +769,7 @@ window.LyricsView = (() => {
       }
       tilted = true;
       const { unit, view } = space;
-      const lean = Model.camera(now);
-      el.stage.style.transform = `perspective(${view || 1}px) rotateX(${lean.pitch.toFixed(4)}deg) rotateY(${lean.yaw.toFixed(4)}deg)`;
+      if (deep || presence >= STRAIGHT) el.stage.style.transform = `perspective(${view || 1}px) rotateX(${lean.pitch.toFixed(4)}deg) rotateY(${lean.yaw.toFixed(4)}deg)`;
       for (const layer of layers) {
         const { gone, born, arrive, words, pose } = layer;
         // Num salto a saída é curta, e a linha anda menos para não passar correndo.
@@ -772,19 +798,23 @@ window.LyricsView = (() => {
     function layout() {
       const form = el.root.dataset.mode === 'form';
       const clip = el.root.dataset.mode === 'clip';
-      const line = !form && !clip && synced && host.view() === 'line';
+      const line = !form && !clip && synced && host.view() !== 'column';
+      deep = line && host.view() === 'depth';
       const lost = line && el.text.contains(document.activeElement);
       el.root.dataset.view = line ? 'line' : 'column';
       el.text.hidden = form || clip || line;
       el.line.hidden = !line;
       el.view.hidden = form || clip || !synced;
       el.makeVideo.hidden = form || clip || !synced;
-      el.view.setAttribute('aria-pressed', String(line));
+      el.view.classList.toggle('is-on', line);
+      el.view.title = `${viewName()} (V muda a exibição)`;
+      el.view.setAttribute('aria-label', `Exibição da letra: ${viewName()}`);
       if (lost) playButton().focus({ preventScroll: true, focusVisible: false });
     }
     function viewChanged() {
       const before = el.root.dataset.view;
       layout();
+      // Se só a animação da linha mudou, quem troca é paintLine().
       if (!isOpen || el.root.dataset.view === before) return;
       unlight();
       clearLine();
@@ -795,8 +825,14 @@ window.LyricsView = (() => {
       enter();
       wake();
     }
-    function toggleView() {
-      if (el.root.dataset.mode === 'text' && synced) host.setView(host.view() === 'line' ? 'column' : 'line');
+    const viewName = () => host.views.find(([id]) => id === host.view())?.[1] || '';
+    function toggleView(step = 1) {
+      if (el.root.dataset.mode !== 'text' || !synced) return;
+      const at = host.views.findIndex(([id]) => id === host.view());
+      host.setView(host.views[(at + step + host.views.length) % host.views.length][0]);
+      el.saidText.textContent = viewName();
+      el.root.dataset.said = '1';
+      Motion.status(el.said, viewName(), { caret: false, onDone: () => { delete el.root.dataset.said; } });
     }
     el.view.addEventListener('click', (e) => {
       toggleView();
@@ -1204,6 +1240,7 @@ window.LyricsView = (() => {
       following = true;
       delete el.root.dataset.free;
       if (record) { setMode('text'); enter(); } else setMode('form');
+      if (!deep) { presence = 0; el.stage.style.transform = ''; }
       const first = record ? playButton() : el.search;
       first.focus({ preventScroll: true, focusVisible: false });
       lastFrame = performance.now() / 1000;

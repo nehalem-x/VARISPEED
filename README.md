@@ -403,11 +403,11 @@ Os outros quatro seguem 48 faixas de frequência e um contador de batidas (`Core
 
 O botão do microfone ou `T` abre a letra em tela cheia, com a capa ao lado. A linha cantada fica nítida e as outras, borradas; clicar numa linha leva a música até ela. Rolar a tela solta a letra por alguns segundos, e depois ela volta a acompanhar.
 
-Quando a letra traz o tempo de cada palavra, a linha acende da esquerda para a direita junto com a voz, nas duas formas de ver e no vídeo. As outras letras acendem a linha inteira. Isso vale para letras buscadas a partir de agora: se a sua foi salva antes, use "Trocar letra" e busque de novo.
+Quando a letra traz o tempo de cada palavra, a linha acende da esquerda para a direita junto com a voz, em todas as formas de ver e no vídeo. As outras letras acendem a linha inteira. Isso vale para letras buscadas a partir de agora: se a sua foi salva antes, use "Trocar letra" e busque de novo.
 
 A busca só acontece quando você clica em "Buscar letra". O backend envia o título e o artista ao [LRCLIB](https://lrclib.net), um banco de letras aberto, e nada mais. A lista mostra primeiro as letras com a duração da sua música e diz se cada uma acompanha palavra por palavra, linha por linha ou se é só o texto. Também dá para abrir ou arrastar um arquivo `.lrc` ou `.txt`; marcas de palavra no formato `<00:10.50>` funcionam. A letra e o ajuste de tempo ficam guardados neste navegador. Letras sem marcação de tempo aparecem como texto comum.
 
-Há duas formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. As letras têm profundidade: a linha chega de longe, cada palavra vem para a frente quando é cantada, com uma sombra atrás, e a câmera balança devagar. O vídeo usa o mesmo efeito, e com "reduzir movimento" a letra fica parada. `V` ou o botão ao lado de "Trocar letra" alterna entre elas nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.
+Há três formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. "Uma linha com profundidade" também mostra só a linha atual, mas ela chega de longe, cada palavra vem para a frente quando é cantada, com uma sombra atrás, e a câmera balança devagar. Com "reduzir movimento", a letra fica parada. `V` ou o botão ao lado de "Criar vídeo" passa de uma para a outra nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.
 
 Nos trechos sem voz, três pontos se enchem até a próxima linha, e uma fita de fios finos gira em volta deles. Ela acelera nas batidas e se abre com o som.
 
@@ -415,7 +415,7 @@ Depois da última palavra, a linha final fica acesa na tela até a música acaba
 
 ### Vídeo da letra
 
-Numa letra com marcação de tempo, "Criar vídeo" abre o corte: arraste as pontas do trecho, escolha 15, 30, 60 ou 90 segundos ou ajuste de 0,1 em 0,1 segundo. As pontas grudam no começo das linhas. A prévia ao lado mostra o vídeo como ele vai sair, e o trecho toca em repetição. Se já houver um trecho A-B no editor, com até 90 segundos, o corte começa por ele.
+Numa letra com marcação de tempo, "Criar vídeo" abre o corte: arraste as pontas do trecho, escolha 15, 30, 60 ou 90 segundos ou ajuste de 0,1 em 0,1 segundo. As pontas grudam no começo das linhas. A letra pode sair plana ou com profundidade. A prévia ao lado mostra o vídeo como ele vai sair, e o trecho toca em repetição. Se já houver um trecho A-B no editor, com até 90 segundos, o corte começa por ele.
 
 "Gerar vídeo" salva um MP4 em pé (1080 × 1920, 30 quadros por segundo, H.264 e AAC) com o som na velocidade e com os efeitos do momento, a capa e a letra. O navegador faz tudo; nem a música nem o vídeo saem do computador. Funciona no Chrome e no Edge no Windows e no macOS, aberto no computador em que o VARISPEED roda. Pelo endereço da rede (`http://192.168...`) o navegador não libera o codificador. No Linux e no Firefox falta o codificador de AAC. Nesses casos a tela avisa e o botão fica desabilitado.
 
@@ -529,7 +529,7 @@ Atalhos:
 | `M` | silenciar |
 | `E` | exportar |
 | `↑` / `↓` | volume |
-| `V` / `Shift` + `V` | próxima visualização / anterior; na letra, coluna ou uma linha por vez |
+| `V` / `Shift` + `V` | próxima visualização / anterior; na letra, troca a forma de ver |
 | `F` | modo foco |
 | `T` | letra da música |
 | `P` / `N` | música anterior ou próxima, na Biblioteca |

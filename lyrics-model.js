@@ -322,12 +322,13 @@
      Os prazos contam no relógio de quem ouve: a velocidade encurta ou alonga. */
   const LINE_OUT = 340;
   const GLYPH_MS = 235;         // o glifo mais lento de Motion.ephemeral
-  function lineTiming(list, i, rate = 1) {
+  // deep é a linha com profundidade.
+  function lineTiming(list, i, rate = 1, deep = false) {
     const length = (n) => (list[n + 1] ? (list[n + 1].t - list[n].t) / rate * 1000 : Infinity);
     const span = length(i);
     const { enter, stretch, leave } = glyphTiming(list, i, rate, span);
     // Ao passar pela câmera, a linha ainda se desfaz enquanto a próxima vem de longe.
-    const exit = leave && Math.min(560, leave + Math.min(320, length(i + 1) * 0.25));
+    const exit = deep && leave ? Math.min(560, leave + Math.min(320, length(i + 1) * 0.25)) : leave;
     return { enter, stretch, leave, exit, arrive: Math.min(1100, span * 0.5) };
   }
   function glyphTiming(list, i, rate, span) {

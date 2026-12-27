@@ -806,6 +806,10 @@ SOFTWARE.
           <div class="clip__time" role="group" aria-label="Ajuste fino do fim"><span aria-hidden="true">Fim</span><button class="btn btn--ghost btn--icon" id="clipEndLess" type="button" title="Terminar antes" aria-label="Terminar antes"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-minus"/></svg></button><span class="mono" id="clipEndText"></span><button class="btn btn--ghost btn--icon" id="clipEndMore" type="button" title="Terminar depois" aria-label="Terminar depois"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button></div>
         </div>
         <div class="clip__lengths" id="clipLengths" role="group" aria-label="Duração do vídeo"></div>
+        <div class="clip__lengths clip__looks" id="clipLooks" role="group" aria-label="Animação da letra">
+          <button class="btn btn--preset" type="button" data-deep="no" aria-pressed="true">Letra plana</button>
+          <button class="btn btn--preset" type="button" data-deep="yes" aria-pressed="false">Com profundidade</button>
+        </div>
         <p class="lyrics__hint" id="clipInfo"></p>
         <div class="lyrics__actions">
           <button class="btn btn--primary" id="clipMake" type="button">Gerar vídeo</button>
@@ -818,6 +822,8 @@ SOFTWARE.
         </div>
       </div>
     </section>
+    <p class="lyrics__said" id="lyricsSaid" aria-hidden="true"></p>
+    <p class="sr-only" id="lyricsSaidText" role="status"></p>
     <div class="lyrics__tools" id="lyricsTools">
       <div class="lyrics__sync" role="group" aria-label="Ajuste do tempo da letra">
         <span class="lyrics__sync-label" aria-hidden="true">Tempo da letra</span>
@@ -825,7 +831,7 @@ SOFTWARE.
         <span class="mono" id="lyricsOffset" title="Ajuste do tempo da letra">0,00 s</span>
         <button class="btn btn--ghost btn--icon" id="lyricsEarlier" type="button" title="Adiantar a letra" aria-label="Adiantar a letra"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button>
       </div>
-      <button class="btn btn--ghost btn--icon" id="lyricsView" type="button" title="Uma linha por vez (V)" aria-label="Uma linha por vez" aria-pressed="false" hidden><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-lyrics-line"/></svg></button>
+      <button class="btn btn--ghost btn--icon" id="lyricsView" type="button" title="Coluna (V muda a exibição)" aria-label="Exibição da letra: Coluna" hidden><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-lyrics-line"/></svg></button>
       <button class="btn btn--ghost" id="lyricsMakeVideo" type="button" hidden>Criar vídeo</button>
       <button class="btn btn--ghost" id="lyricsChange" type="button" hidden>Trocar letra</button>
       <button class="btn btn--ghost btn--icon" id="lyricsExit" type="button" title="Fechar (Esc)" aria-label="Fechar a letra"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg></button>
