@@ -48,6 +48,92 @@
     return fitClip(start, goal >= duration ? duration : snap(goal, marks, 5 * rate), duration, rate);
   }
 
+  /* Marca uma ponta no instante t, dentro ou fora do trecho. Um começo depois do fim, ou um
+     fim antes do começo, leva o trecho inteiro. Um fim perto demais não mexe no começo. */
+  function markClip(clip, edge, t, duration, rate = 1) {
+    if (edge === 'start') return dragClip(clip, t < clip.end ? 'start' : 'move', t, duration, rate);
+    if (t <= clip.start) return dragClip(clip, 'move', t - (clip.end - clip.start), duration, rate);
+    return dragClip(clip, 'end', Math.max(t, clip.start + CLIP_MIN * rate), duration, rate);
+  }
+
+  /* A linha da letra em que uma ponta do corte cai. lines tem at e end, já no tempo do
+     corte. No fim vale a última linha que ainda aparece. whole diz se ela entra
+     inteira e past, se a voz dela já terminou quando o corte começa. */
+  const LINE_SEEN = 0.4;
+  function edgeLine(lines, edge, time, rate = 1) {
+    const limit = edge === 'start' ? time + 0.05 * rate : time - LINE_SEEN * rate;
+    let i = lines.length - 1;
+    while (i >= 0 && lines[i].at > limit) i--;
+    if (i < 0) return null;
+    const spare = 0.2 * rate;
+    return edge === 'start' ? { i, whole: time <= lines[i].at + spare, past: time >= lines[i].end } : { i, whole: time >= lines[i].end - spare, past: false };
+  }
+
+  /* ── janela do corte ──
+     O pedaço da música que a barra ampliada mostra: o trecho e uma folga de cada lado. */
+  const VIEW_MIN = 3;
+  function placeView(from, length, duration, rate = 1) {
+    const size = clamp(length, Math.min(VIEW_MIN * rate, duration), duration);
+    const at = clamp(from, 0, duration - size);
+    return { from: at, to: at + size };
+  }
+  function viewClip(clip, duration, rate = 1) {
+    const length = clip.end - clip.start, room = Math.max(1.5 * rate, length * 0.14);
+    return placeView(clip.start - room, length + 2 * room, duration, rate);
+  }
+  // Aproxima (by menor que 1) ou afasta. O instante at fica no mesmo lugar da barra.
+  function zoomView(view, by, at, duration, rate = 1) {
+    const length = view.to - view.from;
+    const size = clamp(length * by, Math.min(VIEW_MIN * rate, duration), duration);
+    return placeView(at - (at - view.from) / length * size, size, duration, rate);
+  }
+  // Se as duas pontas aparecem com folga e o trecho não ficou pequeno demais.
+  function viewHolds(view, clip, duration) {
+    const length = view.to - view.from, room = length * 0.03;
+    return (clip.start - view.from >= room || view.from <= 0) && (view.to - clip.end >= room || view.to >= duration)
+      && clip.start >= view.from && clip.end <= view.to && clip.end - clip.start >= length * 0.45;
+  }
+
+  /* ── onda ──
+     Cada nível junta os picos do anterior de dois em dois. As barras ficam presas ao
+     tempo da música, então a onda anda sem tremer. Ao afastar, as barras ímpares somem
+     aos poucos dentro das vizinhas, e o nível troca quando elas já não aparecem. */
+  const BAR_GAP = 3;
+  function peakLevels({ min, max, n, gain = 1 }) {
+    let level = new Float32Array(n);
+    for (let i = 0; i < n; i++) level[i] = Math.min(1, Math.max(Math.abs(min[i]), Math.abs(max[i])) * gain);
+    const levels = [level];
+    while (level.length > 1) {
+      const next = new Float32Array(Math.ceil(level.length / 2));
+      for (let i = 0; i < next.length; i++) next[i] = Math.max(level[2 * i], level[2 * i + 1] || 0);
+      levels.push(level = next);
+    }
+    return levels;
+  }
+  /* step é a duração de um pico em segundos; width, a largura da barra. fine(de, até) lê o
+     áudio quando a ampliação passa do detalhe dos picos. */
+  function waveBars({ levels, step, view, width, fine }) {
+    const scale = width / (view.to - view.from);
+    const level = Math.min(levels.length - 1, Math.ceil(Math.log2(BAR_GAP / (step * scale))));
+    const size = step * 2 ** level, gap = size * scale;
+    const read = level >= 0 ? (i) => levels[level][i] || 0 : (i) => fine(i * size, (i + 1) * size);
+    const p = clamp((gap - BAR_GAP) / 1.5, 0, 1), own = p * p * (3 - 2 * p);
+    const bars = [];
+    for (let i = Math.max(0, Math.floor(view.from / size)); i * size < view.to; i++) {
+      const x = (i * size - view.from) * scale, h = read(i);
+      if (i % 2 === 0) bars.push({ x, h: own < 1 ? h + (Math.max(h, read(i + 1)) - h) * (1 - own) : h, alpha: 1 });
+      else if (own > 0) bars.push({ x, h, alpha: own });
+    }
+    return bars;
+  }
+
+  // Quanto falta para o vídeo ficar pronto, em segundos redondos. No começo ainda não dá para saber.
+  function timeLeft(elapsed, done) {
+    if (done < 0.04 || elapsed < 1) return null;
+    const left = elapsed * (1 - done) / done;
+    return left > 10 ? Math.ceil(left / 5) * 5 : Math.max(1, Math.ceil(left));
+  }
+
   /* ── letras ── */
   function bezier(x1, y1, x2, y2) {
     const at = (a, b, t) => ((1 - 3 * b + 3 * a) * t + 3 * b - 6 * a) * t * t + 3 * a * t;
@@ -229,5 +315,5 @@
     return [head, index(start), u32(bytes + 8), text('mdat'), ...order.flatMap((chunk) => chunk.samples.map((sample) => sample.data))];
   }
 
-  return { CLIP_MIN, CLIP_MAX, CLIP_FIRST, FORCE, span, fitClip, dragClip, snap, firstClip, easeOut, easeEmph, easeSway, glyphPlan, glyphPose, wrap, stereo, mp4 };
+  return { CLIP_MIN, CLIP_MAX, CLIP_FIRST, FORCE, span, fitClip, dragClip, snap, firstClip, markClip, LINE_SEEN, edgeLine, VIEW_MIN, viewClip, placeView, zoomView, viewHolds, peakLevels, waveBars, timeLeft, easeOut, easeEmph, easeSway, glyphPlan, glyphPose, wrap, stereo, mp4 };
 });

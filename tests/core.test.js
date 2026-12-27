@@ -111,6 +111,16 @@ const numMsg = (label, input, got, want) =>
    1. EQUIVALÊNCIA COM O CÓDIGO ATUAL
    ═══════════════════════════════════════════════════════ */
 
+test('parseTime lê o que fmtTime escreve e aceita vírgula', () => {
+  for (const format of ['clock', 'seconds', 'samples']) for (const t of [0, 7.25, 111.7, 3725.5]) {
+    const opts = { format, sampleRate: 48000 };
+    assert.ok(Math.abs(Core.parseTime(Core.fmtTime(t, opts), opts) - t) < 0.006, `${format} ${t}`);
+  }
+  assert.equal(Core.parseTime(' 1:51,5 '), 111.5);
+  assert.equal(Core.parseTime('111,5 s'), 111.5);
+  for (const bad of ['', 'abc', '1:', ':5', '-3', '1:2:3:4', '1e3']) assert.equal(Core.parseTime(bad), null, bad);
+});
+
 test('fmtTime é equivalente ao legado em todos os formatos', () => {
   for (const format of FORMATS) {
     for (const sampleRate of [0, 8000, 44100, 48000, 96000]) {

@@ -733,6 +733,9 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 ### 13.2 Vídeo da letra
 
 - O corte é um modo da tela da letra (`data-mode="clip"`). Ele usa o trecho A-B do editor (`setRegion()`), que já repete tocando, e ao sair devolve o trecho que havia antes. Se a música mudou nesse tempo, não devolve nada.
+- A barra ampliada mostra `view`, que persegue `goal` em `glide()`. `settle()` reenquadra quando uma ponta sai de vista ou o trecho fica pequeno; se a pessoa ampliou à mão (`byHand`), só anda o necessário. As pontas desenhadas (`shown`) também perseguem o corte, então `clip` já vale no som antes de a ponta chegar.
+- A onda ampliada sai dos picos de `computePeaks()`, em níveis (`peakLevels()`). `waveBars()` prende as barras ao tempo da música e troca de nível aos poucos; um teste confere que a ampliação não pisca. Passando do detalhe dos picos, `fine()` lê o áudio.
+- `edgeLine()` diz a linha em que cada ponta cai. No fim, usa os mesmos 0,4 s da cena (`LINE_SEEN`).
 - `createScene().draw(segundos, ...)` desenha um quadro só a partir do tempo. A prévia e o arquivo usam a mesma função, e o sorteio do movimento das letras tem semente fixa. Não use `Date`, `performance.now()` nem `Math.random()` ali, porque o arquivo deixaria de ser igual à prévia.
 - `glyphPlan()` e `glyphPose()` repetem em números a animação de `Motion.status()` e das classes `.eph`. Mudou lá, mude aqui.
 - `deep` diz se o vídeo sai com profundidade. O painel abre com a escolha da tela, e a pessoa pode mudar só no vídeo. Na troca, a prévia passa de uma para a outra em 0,3 s (`paintVeil()`); o arquivo não leva essa passagem.

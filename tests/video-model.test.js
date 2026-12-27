@@ -117,3 +117,78 @@ test('o som vira estéreo sem perder a voz do canal central', () => {
   assert.deepEqual(mix(0.2, 0.4, 0.6, 0.8), [0.4, 0.6]);
   assert.deepEqual(mix(0.1, 0.2, 1, 0.9, 0, 0.1), [0.807, 0.978]);
 });
+
+test('a linha em que cada ponta do corte cai', () => {
+  const lines = [{ at: 10, end: 14 }, { at: 14, end: 18 }, { at: 18, end: 25 }];
+  assert.equal(V.edgeLine(lines, 'start', 5), null);
+  assert.deepEqual(V.edgeLine(lines, 'start', 14), { i: 1, whole: true, past: false });
+  assert.deepEqual(V.edgeLine(lines, 'start', 15), { i: 1, whole: false, past: false });
+  assert.equal(V.edgeLine(lines, 'start', 40).past, true); // a voz já acabou
+  // No fim, a linha que só começaria ali não conta.
+  assert.deepEqual(V.edgeLine(lines, 'end', 18), { i: 1, whole: true, past: false });
+  assert.deepEqual(V.edgeLine(lines, 'end', 18.3), { i: 1, whole: true, past: false });
+  assert.deepEqual(V.edgeLine(lines, 'end', 20), { i: 2, whole: false, past: false });
+});
+
+test('marcar uma ponta vale dentro e fora do trecho', () => {
+  const clip = { start: 10, end: 40 };
+  assert.deepEqual(V.markClip(clip, 'start', 20, 200), { start: 20, end: 40 });
+  assert.deepEqual(V.markClip(clip, 'start', 5, 200), { start: 5, end: 40 });
+  assert.deepEqual(V.markClip(clip, 'start', 44, 200), { start: 44, end: 74 });
+  assert.deepEqual(V.markClip(clip, 'end', 60, 200), { start: 10, end: 60 });
+  assert.deepEqual(V.markClip(clip, 'end', 11, 200), { start: 10, end: 13 });
+  assert.deepEqual(V.markClip({ start: 50, end: 80 }, 'end', 40, 200), { start: 10, end: 40 });
+});
+
+test('a janela do corte mostra o trecho com folga e cabe na música', () => {
+  const clip = { start: 50, end: 80 };
+  const view = V.viewClip(clip, 200);
+  assert.ok(view.from < 50 && view.to > 80);
+  assert.ok(V.viewHolds(view, clip, 200));
+  assert.deepEqual(V.viewClip({ start: 0, end: 30 }, 200).from, 0);
+  assert.deepEqual(V.viewClip({ start: 170, end: 200 }, 200).to, 200);
+  assert.deepEqual(V.viewClip({ start: 0, end: 4 }, 4), { from: 0, to: 4 });
+  assert.ok(!V.viewHolds(view, { start: 50, end: view.to + 1 }, 200));
+  assert.ok(!V.viewHolds({ from: 0, to: 200 }, clip, 200)); // pequeno demais
+});
+
+test('ampliar mantém no lugar o instante embaixo do cursor', () => {
+  const view = { from: 40, to: 80 };
+  const near = V.zoomView(view, 0.5, 50, 200);
+  assert.deepEqual(near, { from: 45, to: 65 });
+  assert.equal((50 - near.from) / 20, (50 - view.from) / 40);
+  assert.deepEqual(V.zoomView(view, 100, 50, 200), { from: 0, to: 200 });
+  const min = V.zoomView(view, 0.001, 50, 200, 2);
+  assert.ok(Math.abs(min.to - min.from - V.VIEW_MIN * 2) < 1e-9);
+});
+
+test('a onda ampliada não perde picos nem salta quando o detalhe muda', () => {
+  const n = 4096, max = Float32Array.from({ length: n }, (_, i) => Math.abs(Math.sin(i * 7.3)) * 0.6);
+  max[1000] = 1;
+  const levels = V.peakLevels({ min: new Float32Array(n), max, n });
+  assert.equal(levels.at(-1)[0], 1);
+  const bars = (length) => V.waveBars({ levels, step: 0.05, view: { from: 40, to: 40 + length }, width: 600, fine: () => 0 });
+  for (const length of [20, 47, 90, 164]) {
+    assert.equal(Math.max(...bars(length).filter((bar) => bar.alpha === 1).map((bar) => bar.h)), 1, `pico em ${length} s`);
+  }
+  // Soma da tinta em passos pequenos de ampliação, passando por trocas de nível.
+  const ink = (length) => bars(length).reduce((sum, bar) => sum + bar.h * bar.alpha, 0) / 600;
+  for (let length = 12; length < 160; length *= 1.002) {
+    assert.ok(Math.abs(ink(length * 1.002) - ink(length)) < 0.006, `salto em ${length.toFixed(1)} s`);
+  }
+});
+
+test('com muita ampliação, a barra lê o áudio', () => {
+  const levels = V.peakLevels({ min: [0, 0], max: [0.2, 0.2], n: 2 });
+  const asked = [];
+  V.waveBars({ levels, step: 1, view: { from: 0, to: 2 }, width: 600, fine: (from, to) => { asked.push(to - from); return 0.5; } });
+  assert.ok(asked.length > 50 && asked.every((length) => length < 1));
+});
+
+test('o tempo que falta para o vídeo ficar pronto', () => {
+  assert.equal(V.timeLeft(0.5, 0.5), null);
+  assert.equal(V.timeLeft(5, 0.01), null);
+  assert.equal(V.timeLeft(6, 0.5), 6);
+  assert.equal(V.timeLeft(10, 0.3), 25);
+  assert.equal(V.timeLeft(10, 1), 1);
+});

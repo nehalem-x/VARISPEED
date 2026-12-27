@@ -48,6 +48,17 @@
     return `${m}:${sec.toFixed(2).padStart(5, '0')}`;
   }
 
+  /* O contrário de fmtTime: lê o tempo digitado. Aceita 1:23.45, 83,45, 83.45 s e, no
+     formato de amostras, o número da amostra. Devolve null quando não entende. */
+  function parseTime(text, opts) {
+    const o = opts || {};
+    const raw = String(text).trim().toLowerCase().replace(/\s*s$/, '').replace(',', '.');
+    if (!/^(\d+:){0,2}\d+(\.\d*)?$/.test(raw)) return null;
+    const parts = raw.split(':').map(Number);
+    if (parts.length === 1 && o.format === 'samples') return parts[0] / (o.sampleRate || 48000);
+    return parts.reduce((total, part) => total * 60 + part, 0);
+  }
+
   /* Relógio de mídia remota: independente da preferência de
      régua/timeline, sempre h:mm:ss ou m:ss. Nunca retorna
      vazio — a linkbar decide antes se há duração conhecida. */
@@ -710,7 +721,7 @@
     resampleGen,
     fileSampleRate, exportPlan,
     clamp,
-    fmtTime, fmtClock, fmtBytes, niceStep,
+    fmtTime, parseTime, fmtClock, fmtBytes, niceStep,
     sourceTitle, sourceFormat, fmtSampleRate, channelLabel,
     rateText, rateSuffix, rateUnitLabel, parseRate, presetLabel,
     parsePresets, rateMarks, rateToTrack, trackToRate,

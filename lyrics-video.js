@@ -18,7 +18,7 @@ window.LyricsVideo = (() => {
   const { LEAD } = window.LyricsModel; // o mesmo adiantamento da tela da letra
   const AWAY = WIDTH * 4;       // longe do quadro
   const SIDE = 96;              // margem do texto
-  const TAIL = 0.4;             // uma linha que só apareceria no fim não entra
+  const TAIL = V.LINE_SEEN;     // uma linha que só apareceria no fim não entra
   const EARLY = 0.15;           // o corte cai um pouco antes da linha, para não comer a primeira sílaba
   const LENGTHS = [15, 30, 60, 90];
   const RTL = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u;
@@ -459,13 +459,70 @@ window.LyricsVideo = (() => {
     return createImageBitmap(await response.blob());
   }
 
+  /* ── onda do corte ──
+     Desenha a música entre view.from e view.to, com as barras claras dentro do trecho. Com
+     lines, marca o começo de cada linha da letra e escreve o texto embaixo da onda. */
+  const LANE = 26;              // altura do texto, em px de tela
+  function drawCut(canvas, { view, clip, bars, lines = [], fresh = true }) {
+    const { clientWidth: width, clientHeight: height } = canvas;
+    if (!width) return;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (fresh) { canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr); }
+    const c = canvas.getContext('2d');
+    const x = (t) => (t - view.from) / (view.to - view.from) * width;
+    const tall = height - (lines.length ? LANE : 0);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, width, height);
+    c.font = `500 12px ${getComputedStyle(canvas).fontFamily}`;
+    c.textBaseline = 'middle';
+    const paint = (force) => {
+      c.fillStyle = '#fff';
+      for (const bar of bars) {
+        const h = Math.max(1, bar.h * tall * 0.86);
+        c.globalAlpha = bar.alpha * force;
+        c.fillRect(bar.x, (tall - h) / 2, 2, h);
+      }
+      lines.forEach((line, i) => {
+        const left = x(line.at), right = x(lines[i + 1]?.at ?? view.to);
+        if (right < 0 || left > width) return;
+        c.globalAlpha = 0.5 * force;
+        c.fillStyle = '#fff';
+        c.fillRect(Math.round(left), tall - 6, 1, height - tall + 6);
+        // A linha que começou antes da janela deixa o texto na borda.
+        const from = Math.max(left, 0) + 6, room = Math.min(right, width) - from - 2;
+        if (line.gap || room < 10) return;
+        const fade = c.createLinearGradient(from + room - Math.min(16, room / 2), 0, from + room, 0);
+        fade.addColorStop(0, '#fff');
+        fade.addColorStop(1, 'rgb(255 255 255 / 0)');
+        c.globalAlpha = Math.min(1, force * 1.15);
+        c.fillStyle = c.measureText(line.text).width > room ? fade : '#fff';
+        c.save();
+        c.beginPath();
+        c.rect(from, tall, room, LANE);
+        c.clip();
+        c.fillText(line.text, from, tall + LANE / 2);
+        c.restore();
+      });
+      c.globalAlpha = 1;
+    };
+    paint(0.44);
+    c.save();
+    c.beginPath();
+    c.rect(x(clip.start), 0, x(clip.end) - x(clip.start), height);
+    c.clip();
+    c.clearRect(0, 0, width, height);
+    paint(0.95);
+    c.restore();
+  }
+
   /* host: o da tela da letra, mais list(), offset(), heading(), track(), createArt, region(), regionStart(), setRegion(r, a),
-           holdable(botão, ação), play(), pause(), peaks(), timeText(t), fileName(título), sound(trecho, taxa), onBack() */
+           holdable(botão, ação), play(), pause(), peaks(), buffer(), timeText(t), readTime(texto), fileName(título), sound(trecho, taxa), onBack() */
   function create(host) {
     const el = {
-      root: $('clip'), preview: $('clipPreview'), bar: $('clipBar'), wave: $('clipWave'), range: $('clipRange'), now: $('clipNow'),
-      start: $('clipStart'), end: $('clipEnd'), startText: $('clipStartText'), endText: $('clipEndText'), lengths: $('clipLengths'), looks: $('clipLooks'), info: $('clipInfo'),
-      make: $('clipMake'), play: $('clipPlay'), back: $('clipBack'), progress: $('clipProgress'), message: $('clipMessage'),
+      root: $('clip'), preview: $('clipPreview'), cut: $('clip').querySelector('.clip__cut'), map: $('clipMap'), mapWave: $('clipMapWave'), block: $('clipBlock'),
+      bar: $('clipBar'), wave: $('clipWave'), range: $('clipRange'), now: $('clipNow'), clock: $('clipClock'),
+      start: $('clipStart'), end: $('clipEnd'), startText: $('clipStartText'), endText: $('clipEndText'), startWords: $('clipStartWords'), endWords: $('clipEndWords'), lengths: $('clipLengths'), looks: $('clipLooks'), info: $('clipInfo'),
+      make: $('clipMake'), play: $('clipPlay'), back: $('clipBack'), progress: $('clipProgress'), message: $('clipMessage'), left: $('clipLeft'),
     };
     let on = false;
     let clip = null;
@@ -486,97 +543,280 @@ window.LyricsVideo = (() => {
     const duration = () => host.duration() || 0;
     const cuts = (rows) => rows.map((row) => Math.max(0, row.t - host.offset() - EARLY * rate)).filter((t) => t < duration());
     const marks = () => cuts(host.list());
+    // As linhas da letra no tempo da música, já com a folga do corte.
+    const lines = () => host.list().map((row, i, list) => ({
+      at: Math.max(0, row.t - host.offset() - EARLY * rate), gap: row.gap, text: row.gap ? '' : row.text.split('\n')[0],
+      end: Math.min(duration(), (list[i + 1] ? list[i + 1].t - EARLY * rate : row.voiced ?? Infinity) - host.offset()),
+    }));
     const timing = () => ({ clip, rate, duration: duration(), deep, turn: deep ? host.turn() : null });
     const makeScene = (canvas) => createScene({ canvas, art: host.createArt, cover, ...host.heading(), list: host.list(), offset: host.offset(), track: host.track() });
+
+    /* ── a janela da barra ampliada ──
+       view é o que aparece agora e goal, para onde ela vai. byHand fica ligado quando a
+       pessoa aproxima ou anda na barra: daí em diante a janela não se ajusta sozinha. */
+    let view = { from: 0, to: 1 };
+    let goal = view;
+    let speed = { from: 0, to: 0 };
+    let byHand = false;
+    let waves = null;         // níveis da onda e as linhas, refeitos quando a música ou a letra muda
+    let drawn = '';
+    function aim(next, now = false) {
+      goal = next;
+      if (now || window.Motion.reduced()) { view = { ...next }; speed = { from: 0, to: 0 }; }
+    }
+    const frameClip = (now) => { byHand = false; aim(V.viewClip(clip, duration(), rate), now); };
+    // Depois de uma mudança, as pontas continuam à vista.
+    function settle(edge) {
+      if (!byHand) { if (!V.viewHolds(goal, clip, duration())) frameClip(); return; }
+      if (!edge) return;
+      const length = goal.to - goal.from, at = clip[edge];
+      if (at < goal.from + length * 0.03) aim(V.placeView(at - length * 0.15, length, duration(), rate));
+      else if (at > goal.to - length * 0.03) aim(V.placeView(at - length * 0.85, length, duration(), rate));
+    }
+    function zoom(by, at) {
+      byHand = true;
+      aim(V.zoomView(goal, by, at, duration(), rate));
+      if (goal.to - goal.from >= duration() - 0.01) byHand = false;
+    }
+    function glide(dt) {
+      const still = window.Motion.reduced();
+      const run = (at, to, v, side, pull) => {
+        const left = Model.springStep(at[side] - to[side], v[side], dt, pull);
+        const done = still || (Math.abs(left.d) < 1e-4 && Math.abs(left.v) < 1e-3);
+        at[side] = to[side] + (done ? 0 : left.d);
+        v[side] = done ? 0 : left.v;
+      };
+      for (const side of ['from', 'to']) run(view, goal, speed, side, 13);
+      for (const side of ['start', 'end']) run(shown, clip, drift, side, drag ? 60 : 12);
+    }
+    /* As pontas que aparecem. Elas correm até as do trecho em vez de saltar, quando um botão
+       muda a duração ou quando uma ponta gruda numa linha. */
+    let shown = { start: 0, end: 1 };
+    let drift = { start: 0, end: 0 };
+    const share = (t) => (t - view.from) / (view.to - view.from);
+
+    function gather() {
+      const peaks = host.peaks();
+      waves = peaks ? { levels: V.peakLevels(peaks), step: duration() / peaks.n, gain: peaks.gain || 1, lines: lines() } : null;
+      drawn = '';
+      known.clear();
+      if (waves) drawCut(el.mapWave, { view: { from: 0, to: duration() }, clip: { start: 0, end: 0 }, bars: V.waveBars({ ...waves, view: { from: 0, to: duration() }, width: el.mapWave.clientWidth }) });
+    }
+    // O pico entre dois instantes, lido do áudio: só com muita ampliação. As barras são sempre
+    // os mesmos pedaços da música, então cada uma é lida uma vez.
+    const known = new Map();
+    function fine(from, to) {
+      const key = `${from} ${to}`;
+      if (!known.has(key)) known.set(key, loudest(from, to));
+      return known.get(key);
+    }
+    function loudest(from, to) {
+      const sound = host.buffer();
+      if (!sound) return 0;
+      let top = 0;
+      const first = Math.max(0, Math.floor(from * sound.sampleRate)), last = Math.min(sound.length, Math.ceil(to * sound.sampleRate));
+      const chans = Array.from({ length: sound.numberOfChannels }, (_, ch) => sound.getChannelData(ch));
+      for (let i = first; i < last; i++) {
+        let v = 0;
+        for (const data of chans) v += data[i];
+        top = Math.max(top, Math.abs(v));
+      }
+      return Math.min(1, top / chans.length * waves.gain);
+    }
+    function drawBar() {
+      const key = [view.from, view.to, shown.start, shown.end].map((t) => t.toFixed(4)).join();
+      if (!waves || key === drawn) return;
+      const fresh = !drawn;
+      drawn = key;
+      const width = el.wave.clientWidth;
+      drawCut(el.wave, { view, clip: shown, lines: waves.lines, fresh, bars: V.waveBars({ ...waves, view, width, fine }) });
+      const inside = (t) => Math.max(0, Math.min(1, share(t)));
+      el.range.style.left = `${inside(shown.start) * 100}%`;
+      el.range.style.width = `${(inside(shown.end) - inside(shown.start)) * 100}%`;
+      const total = duration() || 1;
+      el.block.style.left = `${shown.start / total * 100}%`;
+      el.block.style.width = `${(shown.end - shown.start) / total * 100}%`;
+      for (const [node, t] of [[el.start, shown.start], [el.end, shown.end]]) {
+        const at = share(t);
+        node.style.left = `${Math.max(0, Math.min(1, at)) * 100}%`;
+        node.classList.toggle('is-away', at < -0.001 || at > 1.001);
+      }
+    }
 
     function paint() {
       const total = duration() || 1;
       const seconds = V.span(clip, rate);
-      el.range.style.left = `${clip.start / total * 100}%`;
-      el.range.style.width = `${(clip.end - clip.start) / total * 100}%`;
-      for (const [node, text, value] of [[el.start, el.startText, clip.start], [el.end, el.endText, clip.end]]) {
-        text.textContent = host.timeText(value);
+      for (const [node, field, value] of [[el.start, el.startText, clip.start], [el.end, el.endText, clip.end], [el.block, null, clip.start]]) {
+        if (field) { field.value = host.timeText(value); field.removeAttribute('aria-invalid'); }
         node.setAttribute('aria-valuemin', '0');
         node.setAttribute('aria-valuemax', (total / rate).toFixed(1));
         node.setAttribute('aria-valuenow', (value / rate).toFixed(1));
         node.setAttribute('aria-valuetext', host.timeText(value));
       }
-      el.lengths.querySelectorAll('button').forEach((button) => button.setAttribute('aria-pressed', String(Math.abs(+button.dataset.seconds - seconds) < 0.05)));
-      el.info.textContent = `${seconds.toFixed(1).replace('.', ',')} s de vídeo, em pé (${WIDTH} × ${HEIGHT}), com a velocidade e os efeitos de agora.`;
-    }
-    function drawWave() {
-      const peaks = host.peaks();
-      const { width, height } = el.wave.getBoundingClientRect();
-      if (!width || !peaks) return;
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      el.wave.width = Math.round(width * dpr);
-      el.wave.height = Math.round(height * dpr);
-      const c = el.wave.getContext('2d');
-      const step = 3 * dpr, bars = Math.floor(el.wave.width / step);
-      c.fillStyle = 'rgb(255 255 255 / 0.62)';
-      for (let i = 0; i < bars; i++) {
-        let top = 0;
-        const to = Math.max(Math.floor(i / bars * peaks.n) + 1, Math.floor((i + 1) / bars * peaks.n));
-        for (let j = Math.floor(i / bars * peaks.n); j < to; j++) top = Math.max(top, Math.abs(peaks.min[j]), Math.abs(peaks.max[j]));
-        const h = Math.max(dpr, Math.min(1, top * (peaks.gain || 1)) * el.wave.height * 0.86);
-        c.fillRect(i * step, (el.wave.height - h) / 2, step - dpr, h);
+      const rows = lines();
+      for (const [node, edge] of [[el.startWords, 'start'], [el.endWords, 'end']]) {
+        const found = V.edgeLine(rows, edge, clip[edge], rate);
+        const here = rows[found?.i];
+        // Num trecho sem voz, a frase vizinha é que situa a ponta.
+        const beside = edge === 'start' ? rows.find((row, i) => i > (found?.i ?? -1) && !row.gap) : here?.gap && rows[found.i - 1];
+        const text = here && !here.gap && !found.past ? (found.whole ? here.text : `No meio de: ${here.text}`)
+          : beside ? `${edge === 'start' ? 'Antes' : 'Depois'} de: ${beside.text}` : 'Trecho sem voz';
+        node.textContent = text;
+        node.title = text;
       }
+      el.lengths.querySelectorAll('button').forEach((button) => button.setAttribute('aria-pressed', String(Math.abs(+button.dataset.seconds - seconds) < 0.05)));
+      el.info.textContent = `, em pé (${WIDTH} × ${HEIGHT}), com a velocidade e os efeitos de agora.`;
     }
 
-    /* Durante o arrasto só a tela muda; ao soltar, o trecho passa a valer no som. */
+    /* Durante o arrasto só a tela muda; ao soltar, o trecho passa a valer no som. Com from
+       nulo, a música segue de onde está. */
     function set(next, { commit = true, from = next.start } = {}) {
       clip = next;
       paint();
       if (!commit) return;
       host.setRegion({ ...clip });
-      host.seek(from);
+      if (from != null) host.seek(from);
     }
     // Quem mexeu no fim quer ouvir o fim.
     const near = (edge) => (edge === 'end' ? Math.max(clip.start, clip.end - 3 * rate) : clip.start);
-    function move(edge, to, options = {}) {
-      const next = V.dragClip(clip, edge, to, duration(), rate);
-      set(next, options);
-      if (options.commit !== false) host.seek(near(edge));
+    function move(edge, to) {
+      set(V.dragClip(clip, edge, to, duration(), rate), { from: null });
+      host.seek(near(edge));
+      settle(edge === 'move' ? 'start' : edge);
+    }
+    const fresh = (change) => { change(); frameClip(); };
+    // A linha vizinha. No fim, a linha de antes é a que deixa de entrar.
+    function line(value, dir) {
+      const all = marks();
+      return dir > 0 ? all.find((t) => t > value + 0.05) ?? duration() : all.filter((t) => t < value - 0.05).pop() ?? 0;
     }
 
-    const timeAt = (e) => {
-      const box = el.bar.getBoundingClientRect();
-      return (e.clientX - box.left) / box.width * duration();
+    /* ── arrastar ──
+       Na barra ampliada: as pontas, o trecho inteiro ou, fora dele, a própria barra. No mapa,
+       o trecho inteiro. Perto da borda, a barra anda sozinha. */
+    const CLICK = 3;            // até aqui, em px, é um clique
+    const whole = () => ({ from: 0, to: duration() });
+    function begin(e, node, edge, grab, span) {
+      drag = { id: e.pointerId, node, edge, grab, span, first: clip, home: goal, x0: e.clientX, x: e.clientX, free: e.altKey, moved: false };
+      node.setPointerCapture(e.pointerId);
+      el.cut.classList.toggle('is-pulling', edge === 'start' || edge === 'end');
+      el.cut.classList.toggle('is-dragging', edge === 'move' || edge === 'pan');
+    }
+    const timeAt = (node, x, { from, to }) => {
+      const box = node.getBoundingClientRect();
+      return from + (x - box.left) / box.width * (to - from);
+    };
+    const ready = (e) => {
+      if (e.button || !clip || working || drag) return false;
+      // O tempo que estava sendo digitado vale antes de o arrasto começar.
+      if (document.activeElement === el.startText || document.activeElement === el.endText) document.activeElement.blur();
+      return true;
     };
     el.bar.addEventListener('pointerdown', (e) => {
-      if (e.button || !clip || working || drag) return;
+      if (!ready(e)) return;
       e.preventDefault();
-      const edge = e.target === el.start ? 'start' : e.target === el.end ? 'end' : 'move';
-      const at = timeAt(e);
-      if (edge === 'move' && (at < clip.start || at > clip.end)) set(V.dragClip(clip, 'move', at, duration(), rate), { commit: false });
-      drag = { id: e.pointerId, edge, grab: at - (edge === 'end' ? clip.end : clip.start), first: clip };
-      el.bar.setPointerCapture(e.pointerId);
-      (edge === 'end' ? el.end : el.start).focus({ preventScroll: true, focusVisible: false });
+      const box = el.bar.getBoundingClientRect();
+      const [toStart, toEnd] = [clip.start, clip.end].map((t) => Math.abs(e.clientX - box.left - share(t) * box.width));
+      const at = timeAt(el.bar, e.clientX, view);
+      const edge = Math.min(toStart, toEnd) <= 14 ? (toStart < toEnd || (toStart === toEnd && at < clip.start) ? 'start' : 'end')
+        : at > clip.start && at < clip.end ? 'move' : 'pan';
+      begin(e, el.bar, edge, edge === 'pan' ? at : at - (edge === 'end' ? clip.end : clip.start), null);
+      if (edge === 'start' || edge === 'end') el[edge].focus({ preventScroll: true, focusVisible: false });
     });
-    el.bar.addEventListener('pointermove', (e) => {
+    el.map.addEventListener('pointerdown', (e) => {
+      if (!ready(e)) return;
+      e.preventDefault();
+      const at = timeAt(el.map, e.clientX, whole());
+      const inside = at >= clip.start && at <= clip.end;
+      begin(e, el.map, 'move', inside ? at - clip.start : (clip.end - clip.start) / 2, whole());
+      el.block.focus({ preventScroll: true, focusVisible: false });
+      if (!inside) { drag.moved = true; follow(); }
+    });
+    // Do trecho de antes do arrasto: passar do limite e voltar devolve a outra ponta.
+    function follow() {
+      const { node, edge, grab, span, first, x, free } = drag;
+      if (edge === 'pan') {
+        const length = drag.home.to - drag.home.from;
+        const by = (x - drag.x0) / el.bar.clientWidth * length;
+        byHand = true;
+        aim(V.placeView(drag.home.from - by, length, duration(), rate), true);
+        return;
+      }
+      const seen = span || view;
+      const at = timeAt(node, x, seen) - grab;
+      const reach = Math.min(1.2 * rate, 9 / node.clientWidth * (seen.to - seen.from));
+      const next = V.dragClip(first, edge, free ? at : V.snap(at, marks(), reach), duration(), rate);
+      if (next.start !== clip.start || next.end !== clip.end) set(next, { commit: false });
+      if (span) frameClip();
+    }
+    const trail = (e) => {
       if (drag?.id !== e.pointerId) return;
-      const reach = Math.min(1.2 * rate, 9 / el.bar.clientWidth * duration());
-      const to = V.snap(timeAt(e) - drag.grab, marks(), reach);
-      // Do trecho de antes do arrasto: passar do limite e voltar devolve a outra ponta.
-      set(V.dragClip(drag.first, drag.edge, to, duration(), rate), { commit: false });
-    });
+      drag.x = e.clientX;
+      drag.free = e.altKey;
+      if (!drag.moved && Math.abs(drag.x - drag.x0) < CLICK) return;
+      drag.moved = true;
+      follow();
+    };
+    // Segurando uma ponta ou o trecho na borda, a barra anda, mais depressa quanto mais fora.
+    function creep(dt) {
+      if (!drag?.moved || drag.span || drag.edge === 'pan') return;
+      const box = el.bar.getBoundingClientRect();
+      const out = drag.x < box.left + 20 ? drag.x - box.left - 20 : drag.x > box.right - 20 ? drag.x - box.right + 20 : 0;
+      if (!out) return;
+      const length = view.to - view.from;
+      const next = V.placeView(view.from + Math.max(-1, Math.min(1, out / 60)) * length * 0.9 * dt, length, duration(), rate);
+      if (next.from === view.from) return;
+      aim(next, true);
+      follow();
+    }
     const drop = (e) => {
       if (drag?.id !== e.pointerId) return;
-      const { edge } = drag;
+      const { edge, moved, span, x } = drag;
       drag = null;
+      el.cut.classList.remove('is-pulling', 'is-dragging');
+      if (edge === 'pan') { if (!moved) host.seek(Math.max(0, Math.min(duration() - 0.05, timeAt(el.bar, x, view)))); return; }
+      // Um clique leva a música até ali, também fora do trecho; numa ponta, só a seleciona.
+      if (!moved) {
+        if (edge === 'move' && !span) host.seek(Math.min(clip.end - 0.05, timeAt(el.bar, x, view)));
+        return;
+      }
       set(clip, { from: near(edge) });
+      settle(edge === 'move' ? 'start' : edge);
     };
-    el.bar.addEventListener('pointerup', drop);
-    el.bar.addEventListener('pointercancel', drop);
-    for (const [node, edge] of [[el.start, 'start'], [el.end, 'end']]) {
+    for (const node of [el.bar, el.map]) {
+      node.addEventListener('pointermove', trail);
+      node.addEventListener('pointerup', drop);
+      node.addEventListener('pointercancel', drop);
+    }
+    el.bar.addEventListener('wheel', (e) => {
+      if (!clip || working || drag || e.ctrlKey) return;
+      e.preventDefault();
+      const px = (v) => v * (e.deltaMode === 1 ? 30 : e.deltaMode === 2 ? 300 : 1);
+      const aside = e.shiftKey ? px(e.deltaY || e.deltaX) : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? px(e.deltaX) : 0;
+      if (aside) {
+        const length = goal.to - goal.from;
+        byHand = true;
+        aim(V.placeView(goal.from + aside / el.bar.clientWidth * length, length, duration(), rate));
+      } else zoom(Math.exp(Math.max(-240, Math.min(240, px(e.deltaY))) * 0.0022), timeAt(el.bar, e.clientX, goal));
+    }, { passive: false });
+    // Pelos botões, a ampliação gira em torno da última ponta mexida, se ela está à vista.
+    let last = 'start';
+    const pivot = () => (clip[last] >= goal.from && clip[last] <= goal.to ? clip[last] : (goal.from + goal.to) / 2);
+    host.holdable($('clipIn'), () => zoom(0.7, pivot()));
+    host.holdable($('clipOut'), () => zoom(1 / 0.7, pivot()));
+
+    for (const [node, edge] of [[el.start, 'start'], [el.end, 'end'], [el.block, 'move']]) {
+      const side = edge === 'end' ? 'end' : 'start';
+      const step = edge === 'move' ? 1 : 0.1;
+      node.addEventListener('focus', () => { last = side; if (!drag && clip) settle(side); });
       node.addEventListener('keydown', (e) => {
-        if (working || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (working || drag || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === ' ') { e.preventDefault(); if (!e.repeat) el.play.click(); return; }
-        const value = clip[edge];
-        const line = (dir) => (dir > 0 ? marks().find((t) => t > value + 0.05) ?? duration() : marks().filter((t) => t < value - 0.05).pop() ?? 0);
+        if (e.key === '+' || e.key === '=' || e.key === '-') { e.preventDefault(); zoom(e.key === '-' ? 1 / 0.7 : 0.7, pivot()); return; }
+        const value = clip[side], by = (e.shiftKey ? step / 10 : step) * rate;
         const to = {
-          ArrowLeft: value - 0.1 * rate, ArrowDown: value - 0.1 * rate, ArrowRight: value + 0.1 * rate, ArrowUp: value + 0.1 * rate,
-          PageDown: line(-1), PageUp: line(1), Home: 0, End: duration(),
+          ArrowLeft: value - by, ArrowDown: value - by, ArrowRight: value + by, ArrowUp: value + by,
+          PageDown: line(value, -1), PageUp: line(value, 1), Home: 0, End: duration(),
         }[e.key];
         if (to == null) return;
         e.preventDefault();
@@ -584,16 +824,61 @@ window.LyricsVideo = (() => {
         move(edge, to);
       });
     }
-    for (const [id, edge, by] of [['clipStartLess', 'start', -1], ['clipStartMore', 'start', 1], ['clipEndLess', 'end', -1], ['clipEndMore', 'end', 1]]) {
-      host.holdable($(id), () => move(edge, clip[edge] + by * 0.1 * rate));
+    for (const [name, edge] of [['Start', 'start'], ['End', 'end']]) {
+      const act = (id, to) => host.holdable($(`clip${name}${id}`), () => { last = edge; move(edge, to(clip[edge])); });
+      act('Less', (value) => value - 0.1 * rate);
+      act('More', (value) => value + 0.1 * rate);
+      act('Line', (value) => line(value, -1));
+      act('Next', (value) => line(value, 1));
+      $(`clip${name}Here`).addEventListener('click', () => here(edge));
+      const field = el[`${edge}Text`];
+      // Digitar o tempo: vale no Enter ou ao sair do campo; Esc desfaz.
+      const reset = () => paint();
+      const read = () => {
+        if (field.value.trim() === host.timeText(clip[edge])) { reset(); return true; }
+        const t = host.readTime(field.value);
+        if (t == null) {
+          field.setAttribute('aria-invalid', 'true');
+          el[`${edge}Words`].textContent = `Digite o tempo como ${host.timeText(clip[edge])}`;
+          return false;
+        }
+        last = edge;
+        move(edge, t);
+        return true;
+      };
+      field.addEventListener('focus', () => field.select());
+      field.addEventListener('blur', () => { if (on && clip) read(); });
+      field.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); if (read()) field.select(); }
+        // Um tempo não tem espaço nem letra: aqui também tocam e marcam.
+        else if (e.key === ' ') { e.preventDefault(); if (!e.repeat) el.play.click(); }
+        else if (e.key === 'Escape' && field.value !== host.timeText(clip[edge])) { e.preventDefault(); e.stopPropagation(); reset(); field.select(); }
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (read()) move(edge, clip[edge] + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 0.01 : 0.1) * rate);
+        }
+      });
     }
+    // Marca a ponta onde a música está. O começo não interrompe o que toca.
+    function here(edge) {
+      last = edge;
+      set(V.markClip(clip, edge, host.time(), duration(), rate), { from: null });
+      if (edge === 'end') host.seek(near('end'));
+      settle(edge);
+    }
+    document.addEventListener('keydown', (e) => {
+      if (!on || working || drag || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !/^[ab]$/i.test(e.key)) return;
+      if (e.target !== el.startText && e.target !== el.endText && e.target instanceof Element && e.target.closest('input, textarea, select')) return;
+      e.preventDefault();
+      here(e.key.toLowerCase() === 'a' ? 'start' : 'end');
+    });
     for (const seconds of LENGTHS) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn btn--preset';
       button.textContent = `${seconds} s`;
       button.dataset.seconds = String(seconds);
-      button.addEventListener('click', () => set(V.fitClip(clip.start, clip.start + seconds * rate, duration(), rate)));
+      button.addEventListener('click', () => fresh(() => set(V.fitClip(clip.start, clip.start + seconds * rate, duration(), rate))));
       el.lengths.append(button);
     }
 
@@ -631,6 +916,7 @@ window.LyricsVideo = (() => {
       if (host.time() < clip.start - 0.05 || host.time() >= clip.end - 0.05) host.seek(clip.start);
       host.play();
     });
+    el.preview.addEventListener('click', () => { if (clip && !working) el.play.click(); });
     el.back.addEventListener('click', () => host.onBack());
 
     /* ── gerar ── */
@@ -641,12 +927,18 @@ window.LyricsVideo = (() => {
       el.make.classList.toggle('btn--outline', value);
       el.progress.hidden = !value;
       progress(0);
-      el.root.querySelectorAll('button').forEach((button) => { if (button !== el.make) button.disabled = value; });
-      for (const node of [el.start, el.end]) { node.tabIndex = value ? -1 : 0; node.setAttribute('aria-disabled', String(value)); }
+      el.left.textContent = '';
+      el.root.querySelectorAll('button, input').forEach((node) => { if (node !== el.make) node.disabled = value; });
+      for (const node of [el.start, el.end, el.block]) { node.tabIndex = value ? -1 : 0; node.setAttribute('aria-disabled', String(value)); }
     }
     function progress(p) {
       el.progress.setAttribute('aria-valuenow', String(Math.round(p * 100)));
       el.progress.firstElementChild.style.scale = `${p} 1`;
+    }
+    function paintLeft(p, elapsed) {
+      const left = V.timeLeft(elapsed, p);
+      const text = `${Math.floor(p * 100)}%${left ? `, ${left > 1 ? 'faltam' : 'falta'} cerca de ${left} s` : ''}`;
+      if (el.left.textContent !== text) el.left.textContent = text;
     }
     async function make() {
       if (working) { working.abort(); return; }
@@ -656,6 +948,7 @@ window.LyricsVideo = (() => {
       const name = host.fileName(host.heading().title);
       const seconds = V.span(clip, rate);
       host.pause();
+      paint();
       busy(true);
       say('Preparando o som…');
       // Cancelar vale na hora, sem esperar o som ou a capa.
@@ -672,10 +965,11 @@ window.LyricsVideo = (() => {
         const film = makeScene(canvas);
         const shown = el.preview.getContext('2d');
         say('Gerando o vídeo…');
+        const since = performance.now();
         const blob = await encode({
           canvas, sound, seconds, signal,
           draw: (t) => film.draw(t, wanted),
-          onProgress: (p) => { progress(p); shown.setTransform(1, 0, 0, 1, 0, 0); shown.drawImage(canvas, 0, 0, el.preview.width, el.preview.height); },
+          onProgress: (p) => { progress(p); paintLeft(p, (performance.now() - since) / 1000); shown.setTransform(1, 0, 0, 1, 0, 0); shown.drawImage(canvas, 0, 0, el.preview.width, el.preview.height); },
         });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -733,8 +1027,14 @@ window.LyricsVideo = (() => {
       scene = null;
       loadCover();
       scene = makeScene(el.preview);
+      drag = null;
+      last = 'start';
       set(usable ? { ...before } : firstClip());
-      drawWave();
+      frameClip(true);
+      shown = { ...clip };
+      drift = { start: 0, end: 0 };
+      gather();
+      at0 = 0;
       el.play.focus({ preventScroll: true, focusVisible: false });
       able = await supported();
       if (!on) return;
@@ -748,6 +1048,8 @@ window.LyricsVideo = (() => {
       working = null;
       busy(false);
       drag = null;
+      el.cut.classList.remove('is-pulling', 'is-dragging');
+      waves = null;
       veil = null;
       scene = null;
       el.root.hidden = true;
@@ -756,29 +1058,45 @@ window.LyricsVideo = (() => {
     // Esc cancela a geração; parado, volta para a letra.
     function back() { if (working) working.abort(); else host.onBack(); }
 
+    let at0 = 0;
     function frame() {
       if (!on || !scene || working || host.song() !== song) return;
       if (rate !== host.rate()) {
         rate = host.rate();
         set(V.fitClip(clip.start, clip.end, duration(), rate), { from: host.time() });
+        gather();
+        settle();
       }
       if (playing !== host.playing()) {
         playing = host.playing();
         el.play.textContent = playing ? 'Pausar' : 'Tocar trecho';
       }
-      const time = drag ? (drag.edge === 'end' ? clip.end - 0.05 : clip.start) : host.time();
+      const time = drag?.moved && drag.edge !== 'pan' ? (drag.edge === 'end' ? clip.end - 0.05 : clip.start) : host.time();
       const at = Math.max(clip.start, Math.min(clip.end, time));
       const box = el.preview.getBoundingClientRect();
       const width = Math.min(WIDTH, Math.max(180, Math.round(box.width * Math.min(2, devicePixelRatio || 1))));
       if (el.preview.width !== width) { el.preview.width = width; el.preview.height = Math.round(width * HEIGHT / WIDTH); }
       scene.draw((at - clip.start) / rate, timing());
       paintVeil();
-      el.now.style.left = `${at / (duration() || 1) * 100}%`;
+      const now = performance.now(), dt = at0 ? Math.min(0.05, (now - at0) / 1000) : 0;
+      at0 = now;
+      creep(dt);
+      glide(dt);
+      drawBar();
+      el.now.style.left = `${share(time) * 100}%`;
+      el.now.classList.toggle('is-away', time < view.from || time > view.to);
+      const clock = [(at - clip.start) / rate, V.span(clip, rate)].map((t) => t.toFixed(1).replace('.', ',')).join(' de ');
+      if (el.clock.textContent !== `${clock} s`) el.clock.textContent = `${clock} s`;
     }
-    new ResizeObserver(() => { if (on) drawWave(); }).observe(el.wave);
+    new ResizeObserver(() => { if (on) gather(); }).observe(el.wave);
 
     // O ajuste do tempo da letra muda a cena.
-    function refresh() { if (on && !working) scene = makeScene(el.preview); }
+    function refresh() {
+      if (!on || working) return;
+      scene = makeScene(el.preview);
+      paint();
+      gather();
+    }
 
     // Um .lrc solto no meio da geração jogaria o vídeo fora.
     function refuse() {

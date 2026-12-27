@@ -792,25 +792,55 @@ SOFTWARE.
       <canvas class="clip__preview" id="clipPreview" width="540" height="960" role="img" aria-label="Prévia do vídeo"></canvas>
       <div class="clip__panel">
         <h3 class="lyrics__form-title" id="clipTitle">Criar vídeo</h3>
-        <p class="lyrics__hint">Arraste as pontas para escolher o trecho. Elas grudam no começo das linhas da letra.</p>
-        <div class="clip__bar" id="clipBar">
-          <canvas class="clip__wave" id="clipWave" aria-hidden="true"></canvas>
-          <div class="clip__range" id="clipRange">
-            <div class="clip__edge" id="clipStart" role="slider" tabindex="0" aria-label="Início do vídeo"></div>
-            <div class="clip__edge clip__edge--end" id="clipEnd" role="slider" tabindex="0" aria-label="Fim do vídeo"></div>
+        <p class="lyrics__hint">Arraste as pontas do trecho. Elas grudam nas linhas da letra<span class="clip__mouse">; com Alt, andam livres</span>.<span class="clip__touch"> Na barra fina, arraste o trecho pela música.</span></p>
+        <div class="clip__cut">
+          <div class="clip__top">
+            <div class="clip__map" id="clipMap" title="Arraste para levar o trecho pela música">
+              <canvas class="clip__wave" id="clipMapWave" aria-hidden="true"></canvas>
+              <div class="clip__block" id="clipBlock" role="slider" tabindex="0" aria-label="Lugar do trecho na música"></div>
+            </div>
+            <span class="clip__zoom" aria-hidden="true">Zoom</span>
+            <button class="btn btn--ghost btn--icon" id="clipOut" type="button" title="Afastar" aria-label="Afastar"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-minus"/></svg></button>
+            <button class="btn btn--ghost btn--icon" id="clipIn" type="button" title="Aproximar" aria-label="Aproximar"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button>
           </div>
-          <div class="clip__now" id="clipNow" aria-hidden="true"></div>
+          <div class="clip__bar" id="clipBar">
+            <canvas class="clip__wave" id="clipWave" aria-hidden="true"></canvas>
+            <div class="clip__range" id="clipRange"></div>
+            <div class="clip__now" id="clipNow" aria-hidden="true"></div>
+            <div class="clip__edge" id="clipStart" role="slider" tabindex="0" aria-label="Início do vídeo"></div>
+            <div class="clip__edge" id="clipEnd" role="slider" tabindex="0" aria-label="Fim do vídeo"></div>
+          </div>
         </div>
-        <div class="clip__times">
-          <div class="clip__time" role="group" aria-label="Ajuste fino do início"><span aria-hidden="true">Início</span><button class="btn btn--ghost btn--icon" id="clipStartLess" type="button" title="Começar antes" aria-label="Começar antes"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-minus"/></svg></button><span class="mono" id="clipStartText"></span><button class="btn btn--ghost btn--icon" id="clipStartMore" type="button" title="Começar depois" aria-label="Começar depois"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button></div>
-          <div class="clip__time" role="group" aria-label="Ajuste fino do fim"><span aria-hidden="true">Fim</span><button class="btn btn--ghost btn--icon" id="clipEndLess" type="button" title="Terminar antes" aria-label="Terminar antes"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-minus"/></svg></button><span class="mono" id="clipEndText"></span><button class="btn btn--ghost btn--icon" id="clipEndMore" type="button" title="Terminar depois" aria-label="Terminar depois"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button></div>
+        <div class="clip__sides">
+          <div class="clip__side" role="group" aria-label="Início do vídeo">
+            <div class="clip__side-head"><span aria-hidden="true">Início</span><button class="btn btn--ghost" id="clipStartHere" type="button" title="Começar onde a música está (A)">Marcar aqui</button></div>
+            <div class="clip__time">
+              <button class="btn btn--ghost btn--icon" id="clipStartLine" type="button" title="Começar uma linha antes" aria-label="Começar uma linha antes"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-chevron-left"/></svg></button>
+              <button class="btn btn--ghost btn--icon" id="clipStartLess" type="button" title="Começar 0,1 s antes" aria-label="Começar 0,1 s antes"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-minus"/></svg></button>
+              <input class="txt" id="clipStartText" type="text" aria-label="Tempo do início do vídeo" aria-describedby="clipStartWords" autocomplete="off" spellcheck="false" />
+              <button class="btn btn--ghost btn--icon" id="clipStartMore" type="button" title="Começar 0,1 s depois" aria-label="Começar 0,1 s depois"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button>
+              <button class="btn btn--ghost btn--icon" id="clipStartNext" type="button" title="Começar uma linha depois" aria-label="Começar uma linha depois"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-chevron-right"/></svg></button>
+            </div>
+            <p class="clip__line" id="clipStartWords"></p>
+          </div>
+          <div class="clip__side" role="group" aria-label="Fim do vídeo">
+            <div class="clip__side-head"><span aria-hidden="true">Fim</span><button class="btn btn--ghost" id="clipEndHere" type="button" title="Terminar onde a música está (B)">Marcar aqui</button></div>
+            <div class="clip__time">
+              <button class="btn btn--ghost btn--icon" id="clipEndLine" type="button" title="Terminar uma linha antes" aria-label="Terminar uma linha antes"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-chevron-left"/></svg></button>
+              <button class="btn btn--ghost btn--icon" id="clipEndLess" type="button" title="Terminar 0,1 s antes" aria-label="Terminar 0,1 s antes"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-minus"/></svg></button>
+              <input class="txt" id="clipEndText" type="text" aria-label="Tempo do fim do vídeo" aria-describedby="clipEndWords" autocomplete="off" spellcheck="false" />
+              <button class="btn btn--ghost btn--icon" id="clipEndMore" type="button" title="Terminar 0,1 s depois" aria-label="Terminar 0,1 s depois"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button>
+              <button class="btn btn--ghost btn--icon" id="clipEndNext" type="button" title="Terminar uma linha depois" aria-label="Terminar uma linha depois"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-chevron-right"/></svg></button>
+            </div>
+            <p class="clip__line" id="clipEndWords"></p>
+          </div>
         </div>
         <div class="clip__lengths" id="clipLengths" role="group" aria-label="Duração do vídeo"></div>
         <div class="clip__lengths clip__looks" id="clipLooks" role="group" aria-label="Animação da letra">
           <button class="btn btn--preset" type="button" data-deep="no" aria-pressed="true">Letra plana</button>
           <button class="btn btn--preset" type="button" data-deep="yes" aria-pressed="false">Com profundidade</button>
         </div>
-        <p class="lyrics__hint" id="clipInfo"></p>
+        <p class="lyrics__hint"><span class="mono clip__clock" id="clipClock"></span><span id="clipInfo"></span></p>
         <div class="lyrics__actions">
           <button class="btn btn--primary" id="clipMake" type="button">Gerar vídeo</button>
           <button class="btn btn--outline" id="clipPlay" type="button">Tocar trecho</button>
@@ -818,7 +848,7 @@ SOFTWARE.
         </div>
         <div class="clip__status">
           <div class="clip__progress" id="clipProgress" role="progressbar" aria-label="Geração do vídeo" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-          <p class="lyrics__message" id="clipMessage" role="status" hidden></p>
+          <p class="lyrics__message"><span id="clipMessage" role="status" hidden></span> <span id="clipLeft" aria-hidden="true"></span></p>
         </div>
       </div>
     </section>

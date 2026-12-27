@@ -417,7 +417,15 @@ Depois da última palavra, a linha final fica acesa na tela até a música acaba
 
 ### Vídeo da letra
 
-Numa letra com marcação de tempo, "Criar vídeo" abre o corte: arraste as pontas do trecho, escolha 15, 30, 60 ou 90 segundos ou ajuste de 0,1 em 0,1 segundo. As pontas grudam no começo das linhas. A letra pode sair plana ou com profundidade. A prévia ao lado mostra o vídeo como ele vai sair, e o trecho toca em repetição. Se já houver um trecho A-B no editor, com até 90 segundos, o corte começa por ele.
+Numa letra com marcação de tempo, "Criar vídeo" abre o corte. A barra fina mostra a música inteira: arraste nela para escolher o lugar do trecho. A barra de baixo mostra o trecho ampliado, com a letra escrita sob a onda: arraste as pontas para acertar o corte. As pontas grudam no começo das linhas; segure `Alt` para soltá-las. Também dá para escolher 15, 30, 60 ou 90 segundos. A letra pode sair plana ou com profundidade. A prévia ao lado mostra o vídeo como ele vai sair, e o trecho toca em repetição. Se já houver um trecho A-B no editor, com até 90 segundos, o corte começa por ele.
+
+Outros jeitos de acertar o corte:
+
+- Digite o tempo de cada ponta, como `1:51,7`, e aperte `Enter`. `Esc` desfaz.
+- Os botões em volta do tempo andam 0,1 s ou uma linha da letra. Embaixo aparece a frase em que a ponta cai.
+- `A` e `B`, ou "Marcar aqui", marcam o começo e o fim onde a música está. O trecho toca em repetição; para marcar além dele, clique na barra ampliada depois do fim ou antes do começo com a música tocando, e ela segue dali.
+- A roda do mouse aproxima e afasta a barra ampliada, e com `Shift` anda para os lados.
+- Com uma ponta selecionada, as setas andam 0,1 s, com `Shift` 0,01 s, e `Page Up` e `Page Down` vão de linha em linha.
 
 "Gerar vídeo" salva um MP4 em pé (1080 × 1920, 30 quadros por segundo, H.264 e AAC) com o som na velocidade e com os efeitos do momento, a capa e a letra. O navegador faz tudo; nem a música nem o vídeo saem do computador. Funciona no Chrome e no Edge no Windows e no macOS, aberto no computador em que o VARISPEED roda. Pelo endereço da rede (`http://192.168...`) o navegador não libera o codificador. No Linux e no Firefox falta o codificador de AAC. Nesses casos a tela avisa e o botão fica desabilitado.
 

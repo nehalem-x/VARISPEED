@@ -2906,6 +2906,10 @@
     peaks: () => state.peaks,
     buffer: () => (state.loaded ? state.buffer : null),
     timeText: (t) => outTimeText(t),
+    readTime: (text) => {
+      const t = Core.parseTime(text, { format: cfg('tl.format'), sampleRate: state.meta.sampleRate });
+      return t == null ? null : t * rulerRate();
+    },
     fileName: (title) => `${Core.sanitizeStem(title, state.meta.title)}.mp4`,
     sound: clipSound,
     onOpen: () => {

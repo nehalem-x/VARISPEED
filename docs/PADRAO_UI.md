@@ -163,7 +163,7 @@ Na lista de letras encontradas, cada item diz em palavras o que muda a escolha: 
 
 Quando a última palavra termina, a linha final vira o desfecho: acende, as letras sobem numa onda uma única vez e depois só uma luz passa por ela de tempos em tempos, até a música acabar. Na coluna, as outras linhas somem e voltam ao rolar.
 
-"Criar vídeo" troca a letra por duas colunas: a prévia em pé e o painel do corte. Na barra, a onda da música inteira fica apagada e o trecho, claro, com uma ponta de 4 px em cada lado e área de toque de 28 px. O botão principal vira "Cancelar" enquanto gera, com a barra de progresso logo abaixo. O lugar da barra e do aviso já fica reservado, para o painel não pular.
+"Criar vídeo" troca a letra por duas colunas: a prévia em pé e o painel do corte. A barra fina de cima mostra a música inteira e o lugar do trecho. A de baixo mostra o trecho ampliado: a onda fica apagada fora dele e clara dentro, com uma ponta de 4 px em cada lado e área de toque de 28 px, e a letra aparece sob a onda, cada linha a partir do instante em que começa. A janela ampliada e as pontas andam com uma mola sem balanço quando um botão muda o corte; no arrasto, a ponta segue o ponteiro. Com movimento reduzido, a mudança é imediata. O botão principal vira "Cancelar" enquanto gera, com a barra de progresso logo abaixo. O lugar da barra e do aviso já fica reservado, para o painel não pular.
 
 Os três pontos dos trechos sem voz são redondos, como os do indicador de espera. Em volta deles gira uma fita de treze fios finos e brancos, com uma luz que corre por ela. A batida acelera a volta e abre a fita um pouco, sempre com subida e descida graduais. Com movimento reduzido, ficam só os pontos. Os demais controles seguem os cantos retos.
 
@@ -203,7 +203,7 @@ Transições importantes começam rápido e terminam numa cauda longa, de um jei
 
 ## Barras de rolagem
 
-Toda região rolável usa `scrollbar-width: thin`, trilho transparente e indicador neutro definido pelo tema. A regra é global, incluindo Biblioteca, detalhes, configurações, inspector e relatórios. A inicialização usa o mesmo padrão com os tokens próprios de seu tema. Navegadores sem suporte às propriedades padrão usam o fallback WebKit de 6 px, sem borda, com cantos retos e reforço discreto no hover. Em cores forçadas, a cor retorna ao padrão do sistema operacional.
+Toda região rolável usa `scrollbar-width: thin`, trilho transparente e indicador neutro definido pelo tema. A regra é global, incluindo Biblioteca, detalhes, configurações, inspector e relatórios. A inicialização usa o mesmo padrão com os tokens próprios de seu tema. Navegadores sem suporte às propriedades padrão usam o fallback WebKit de 6 px, sem borda, com cantos retos e reforço discreto no hover. A letra e o painel "Criar vídeo" rolam sem mostrar a barra. Em cores forçadas, a cor retorna ao padrão do sistema operacional.
 
 
 ## Família de ícones
