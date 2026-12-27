@@ -12,6 +12,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -82,8 +83,12 @@ _ESCAPE = re.compile(r"\\(?:U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|.)")
 
 
 def _json_escape(match: re.Match[str]) -> str:
-    code = match[1] or match[2]
-    return json.dumps(chr(int(code, 16)))[1:-1] if code else match[0]
+    if not (match[1] or match[2]):
+        return match[0]
+    code = int(match[1] or match[2], 16)
+    if code > sys.maxunicode:
+        raise ValueError("caractere que não existe")  # chr() muda de erro entre versões do Python
+    return json.dumps(chr(code))[1:-1]
 
 
 def _scalar(value: str) -> str:
