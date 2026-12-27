@@ -3657,7 +3657,7 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px var(--space-4);
   width: 100%;
-  padding: var(--space-3) 0;
+  padding: var(--space-3);
   border: 0;
   border-top: var(--border) solid rgb(255 255 255 / 0.14);
   background: none;
@@ -3666,7 +3666,7 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   text-align: left;
   cursor: pointer;
 }
-.lyrics__result:focus-visible { outline: none; box-shadow: inset var(--focus-width) 0 0 #fff; padding-left: var(--space-3); }
+.lyrics__result:focus-visible { outline: none; box-shadow: inset var(--focus-width) 0 0 #fff; }
 @media (hover: hover) and (pointer: fine) { .lyrics__result:hover { background: rgb(255 255 255 / 0.08); } }
 .lyrics__result-title { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .lyrics__result-artist, .lyrics__result-first { overflow: hidden; color: var(--text-2); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
