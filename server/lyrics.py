@@ -1,5 +1,8 @@
 """Busca de letras no LRCLIB (https://lrclib.net), um banco aberto e sem chave.
 
+Parte das músicas traz o tempo de cada palavra, num campo em YAML (lyricsfile). Ele vira
+LRC com marcas de palavra, o mesmo formato dos arquivos .lrc que a tela já lê.
+
 Só roda quando a pessoa pede a busca. Saem deste computador o título e o artista
 digitados; a comparação de duração é feita na tela, com o que voltou.
 """
@@ -8,6 +11,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,6 +22,7 @@ TIMEOUT_SECONDS = 12
 MAX_BYTES = 4 * 1024 * 1024
 MAX_TEXT = 200_000
 MAX_RESULTS = 20
+MAX_LINE = 2_000
 
 
 class LyricsError(Exception):
@@ -63,7 +68,104 @@ def _fetch(params: dict[str, str]) -> Any:
 
 
 def _text(value: Any, limit: int = 300) -> str:
-    return value[:limit] if isinstance(value, str) else ""
+    # Metade de um emoji cortado não cabe em UTF-8 e derrubaria a resposta inteira.
+    return value[:limit].encode(errors="ignore").decode() if isinstance(value, str) else ""
+
+
+_FIELD = re.compile(r"^( *)(- +)?([a-z_]+):(?: +(.*))?$")
+
+
+_WHOLE = re.compile(r"""'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^'"].*|""")
+
+
+_ESCAPE = re.compile(r"\\(?:U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|.)")
+
+
+def _json_escape(match: re.Match[str]) -> str:
+    code = match[1] or match[2]
+    return json.dumps(chr(int(code, 16)))[1:-1] if code else match[0]
+
+
+def _scalar(value: str) -> str:
+    if not _WHOLE.fullmatch(value):
+        raise ValueError("aspas abertas")
+    if value[:1] == "'":
+        return value[1:-1].replace("''", "'")
+    if value[:1] == '"':
+        text = str(json.loads(_ESCAPE.sub(_json_escape, value)))
+        text.encode()  # meio emoji não é texto
+        return text
+    if value[:1] in tuple("|>&*!{}[]%@`#"):
+        raise ValueError("forma de texto não prevista")
+    return value
+
+
+def _lines(lyricsfile: str) -> list[dict[str, Any]]:
+    """Lê só a lista `lines` do arquivo. Qualquer coisa fora do formato esperado é ValueError."""
+    body = lyricsfile.replace("\r\n", "\n").split("\n")
+    start = next((i for i, line in enumerate(body) if line.rstrip() == "lines:"), None)
+    if start is None:
+        raise ValueError("sem linhas")
+    lines: list[dict[str, Any]] = []
+    margin = -1
+    item: dict[str, Any] = {}
+    rest = iter(body[start + 1:])
+    for source in rest:
+        if not source.strip():
+            continue
+        match = _FIELD.match(source.rstrip())
+        if not match:
+            raise ValueError("linha fora do formato")
+        indent, dash, name, value = len(match[1]), match[2], match[3], match[4] or ""
+        if not indent and not dash:
+            break  # começou outro campo do arquivo
+        if dash:
+            margin = indent if margin < 0 else margin
+            if indent > margin and not lines:
+                raise ValueError("palavra sem linha")
+            item = {}
+            (lines if indent == margin else lines[-1].setdefault("words", [])).append(item)
+        elif lines and indent == margin + 2:
+            item = lines[-1]
+        if name == "text":
+            # Um texto comprido entre aspas pode continuar nas linhas de baixo.
+            while value[:1] in ("'", '"') and not _WHOLE.fullmatch(value):
+                more = next(rest, "").strip()
+                if not more or value.endswith("\\") or len(value) > MAX_LINE:
+                    raise ValueError("aspas abertas")
+                value += f" {more}"
+            if len(value) > MAX_LINE:
+                raise ValueError("linha comprida demais")
+            item["text"] = " ".join(_scalar(value).split("\n"))
+        elif name in ("start_ms", "end_ms"):
+            item[name] = int(value)
+    return lines
+
+
+def _stamp(ms: int) -> str:
+    if ms < 0:
+        raise ValueError("tempo negativo")
+    return f"{ms // 60000:02d}:{ms // 1000 % 60:02d}.{ms % 1000:03d}"
+
+
+def _word_lrc(lyricsfile: Any) -> str:
+    """LRC com o tempo de cada palavra, ou vazio quando o registro não tem isso."""
+    if not isinstance(lyricsfile, str) or "words:" not in lyricsfile:
+        return ""
+    if re.search(r"^ +offset_ms: *-?0*[1-9]", lyricsfile, re.M):
+        return ""  # raro; o LRC comum do mesmo registro já vem ajustado
+    try:
+        out, timed = [], False
+        for line in _lines(lyricsfile):
+            text, words = line["text"], line.get("words") or []
+            if words and " ".join("".join(word["text"] for word in words).split()) == " ".join(text.split()):
+                text, timed = "".join(f"<{_stamp(word['start_ms'])}>{word['text']}" for word in words), True
+            end = f"<{_stamp(line['end_ms'])}>" if text.strip() and "end_ms" in line else ""
+            out.append(f"[{_stamp(line['start_ms'])}]{text.rstrip()}{end}")
+    except (KeyError, ValueError):
+        return ""
+    found = "\n".join(out)
+    return found if timed and len(found) <= MAX_TEXT else ""
 
 
 def _results(data: Any) -> list[dict[str, Any]]:
@@ -75,13 +177,15 @@ def _results(data: Any) -> list[dict[str, Any]]:
         if not synced and not plain:
             continue  # instrumental, ou registro sem letra
         duration = item.get("duration")
+        timed = _word_lrc(item.get("lyricsfile"))
         found.append({
             "id": item.get("id"),
             "title": _text(item.get("trackName")),
             "artist": _text(item.get("artistName")),
             "album": _text(item.get("albumName")),
             "duration": float(duration) if isinstance(duration, (int, float)) else 0.0,
-            "synced": synced,
+            "synced": timed or synced,
+            "words": bool(timed),
             "plain": plain,
         })
     return found[:MAX_RESULTS]

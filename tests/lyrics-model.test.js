@@ -11,7 +11,7 @@ test('LRC: tempos, metadados, várias marcas na mesma linha e palavras marcadas'
   ].join('\r\n'));
   assert.equal(parsed.synced, true);
   assert.deepEqual(parsed.lines, [
-    { t: 10.5, text: 'Primeira linha' }, { t: 20.5, text: 'Refrão de mentira' },
+    { t: 10.5, text: 'Primeira linha', words: [{ t: 10.5, from: 0, to: 8 }, { t: 11, from: 9, to: 14 }] }, { t: 20.5, text: 'Refrão de mentira' },
     { t: 30.75, text: 'Terceira' }, { t: 60.25, text: 'Refrão de mentira' },
   ]);
 });
@@ -38,6 +38,118 @@ test('arquivo enorme é cortado em vez de travar a tela', () => {
   const parsed = L.parse(Array.from({ length: 9000 }, (_, i) => `[${Math.floor(i / 60)}:${i % 60}.00]${'a'.repeat(900)}`).join('\n'));
   assert.equal(parsed.lines.length, L.MAX_LINES);
   assert.equal(parsed.lines[0].text.length, L.MAX_CHARS);
+});
+
+const wordsOf = (lrc) => { const { text, words } = L.parse(lrc).lines[0]; return words && words.map(({ t, end, from, to }) => [text.slice(from, to), t, ...(end ? [end] : [])]); };
+test('palavras: espaço de qualquer lado, sílabas, pausas e fim da voz', () => {
+  assert.deepEqual(wordsOf('[00:01.00]<00:01.00>Um <00:01.50>dois'), [['Um', 1], ['dois', 1.5]]);
+  assert.deepEqual(wordsOf('[00:01.00] <00:01.00> Um <00:01.50> dois  '), [['Um', 1], ['dois', 1.5]]);
+  assert.deepEqual(wordsOf('[00:01.00]Um <00:01.50>do<00:01.80>is, sim'), [['Um', 1], ['do', 1.5], ['is, sim', 1.8]]);
+  // Uma marca sem texto fecha a palavra anterior; a do fim fecha a linha.
+  const line = L.parse('[00:01.00]<00:01.00>Um<00:01.20> <00:03.00>dois<00:03.400>').lines[0];
+  assert.deepEqual([line.text, line.end, line.words.map((word) => word.end)], ['Um dois', 3.4, [1.2, 3.4]]);
+  assert.deepEqual(L.parse('[00:01.00]Um dois<00:03.40>').lines, [{ t: 1, text: 'Um dois', end: 3.4 }]);
+});
+test('palavras: marcas que não servem deixam a linha comum', () => {
+  assert.equal(wordsOf('[00:01.00]<00:01.00>Uma frase inteira'), undefined);
+  assert.equal(wordsOf('[00:01.00]<00:02.00>Fora <00:01.00>de <00:03.00>ordem'), undefined);
+  assert.equal(L.parse('[00:01.00]<00:02.00>Fora <00:01.00>de <00:03.00>ordem').lines[0].text, 'Fora de ordem');
+  assert.deepEqual(wordsOf('[00:01.00]<00:01.00>Oi'), [['Oi', 1]]);
+});
+test('palavras: offset, refrão repetido e tradução na mesma linha', () => {
+  assert.deepEqual(wordsOf('[offset:500]\n[00:02.00]<00:02.00>Um <00:02.50>dois<00:03.00>'), [['Um', 1.5], ['dois', 2, 2.5]]);
+  const again = L.parse('[00:02.00][00:12.00]<00:02.00>Um <00:02.50>dois<00:03.00>').lines;
+  assert.deepEqual(again.map((line) => [line.t, line.end, ...line.words.map((word) => word.t)]), [[2, 3, 2, 2.5], [12, 13, 12, 12.5]]);
+  const both = L.parse('[00:02.00]<00:02.00>Um <00:02.50>dois\n[00:02.00]One two').lines;
+  assert.deepEqual([both.length, both[0].text, both[0].words.length], [1, 'Um dois\nOne two', 2]);
+});
+test('palavras: a luz anda com a voz, sem tranco, e termina antes de a linha trocar', () => {
+  const [row] = L.rows(L.parse('[00:01.00]<00:01.00>Um <00:01.50>dois <00:05.00>fim\n[00:06.00]Depois').lines);
+  const [um, dois, fim] = row.words;
+  assert.equal(um.end, 1.5);
+  assert.ok(dois.end < 3, 'na pausa, a luz termina a palavra e espera');
+  assert.ok(fim.end <= 5.7);
+  let before = 0;
+  for (let t = 0.9; t < 6; t += 1 / 60) {
+    const lit = row.words.reduce((sum, word) => sum + L.sung(word, t), 0);
+    assert.ok(lit >= before - 1e-9 && lit - before < 0.25, `salto em ${t}`);
+    before = lit;
+  }
+  assert.ok(Math.abs(before - 3) < 1e-9);
+  assert.equal(L.sung(um, 0.9), 0);
+  assert.ok(Math.abs(L.sung(um, 1.25) - 0.5) < 1e-9);
+  // Palavras coladas ou no mesmo instante também acendem.
+  const tight = L.rows(L.parse('[00:01.00]<00:01.00>A <00:01.00>b\n[00:01.10]C').lines)[0].words;
+  assert.ok(tight.every((word) => word.end > word.t && Number.isFinite(L.sung(word, 1.05))));
+});
+test('palavras: cada letra sabe a palavra dela, em qualquer escrita', () => {
+  const glyphsOf = (lrc, part = 0) => {
+    const [row] = L.rows(L.parse(lrc).lines);
+    const parts = row.text.split('\n');
+    const start = parts.slice(0, part).reduce((sum, text) => sum + text.length + 1, 0);
+    const { groups } = L.linePieces(parts[part]);
+    return L.wordGlyphs(groups, row.words, start).map(({ t, end, glyphs }) => { assert.ok(end > t); return [t, glyphs.map((i) => groups.flat()[i]).join('')]; });
+  };
+  assert.deepEqual(glyphsOf('[00:01.00]<00:01.00>Oi <00:02.00>vo<00:02.50>cê'), [[1, 'Oi'], [2, 'vo'], [2.5, 'cê']]);
+  assert.deepEqual(glyphsOf('[00:01.00]<00:01.00>夜は<00:02.00>明るい'), [[1, '夜は'], [2, '明るい']]);
+  assert.deepEqual(glyphsOf('[00:01.00]<00:01.00>لي<00:01.50>لة <00:02.00>صافية'), [[1, 'ليلة'], [2, 'صافية']]);
+  assert.deepEqual(glyphsOf('[00:01.00]<00:01.00>Um <00:02.00>dois\n[00:01.00]One two', 1), []);
+});
+test('palavras: o fim da linha abre o respiro na hora certa', () => {
+  const rows = L.rows(L.parse('[00:01.00]<00:01.00>Um <00:01.50>dois<00:02.00>\n[00:09.00]<00:09.00>Mais <00:09.50>um<00:10.20>').lines);
+  assert.deepEqual(rows.map(({ gap, t, end }) => [Boolean(gap), t, end]), [[false, 1, 2.5], [true, 2.5, 9], [false, 9, Infinity]]);
+  assert.equal(rows[2].voiced, 10.2);
+  assert.equal(L.finaleAt(rows, 60), 10.2);
+  assert.equal(L.finaleAt(rows, 10), 9, 'a luz do desfecho cabe antes do fim da música');
+  // Um fim de linha errado no banco não tira a frase da tela antes de ela ser cantada.
+  const early = L.rows(L.parse('[00:01.00]<00:01.00>Uma <00:02.00>frase <00:03.00>inteira<00:01.10>\n[00:12.00]Outra').lines);
+  assert.ok(early[0].end > early[0].words[2].end && early[0].words[2].end > 3.4);
+  assert.ok(L.rows(L.parse('[00:01.00]Texto comum da linha<00:01.05>\n[00:12.00]Outra').lines)[0].end >= 2);
+});
+test('palavras: a última usa quase todo o tempo dela, mesmo curta', () => {
+  const [row] = L.rows(L.parse('[00:01.00]<00:01.00>Uma <00:02.00>vez<00:02.33>\n[00:02.33]Outra').lines);
+  const { t, end } = row.words[1];
+  assert.ok(end - t > 0.2 && end < 2.33);
+});
+test('palavras: a linha só sai com a última palavra quase acesa, em qualquer velocidade', () => {
+  for (const [lrc, least] of [
+    ['[00:10.00]<00:10.00>Um <00:11.00>dois <00:12.00>tres<00:12.40>\n[00:12.40]Outra', 0.75],
+    ['[00:10.00]<00:10.00>Um <00:11.00>dois <00:12.00>tres<00:13.50>\n[00:14.00]Outra', 0.99],
+  ]) for (const rate of [0.5, 1, 1.5, 2]) {
+    const rows = L.rows(L.parse(lrc).lines).slice(1); // sem o respiro da introdução
+    let heard = 10;
+    while (!L.lineCue(rows, heard + L.LEAD * rate, rate).out) heard += 0.002;
+    assert.ok(L.sung(rows[0].words[2], heard) >= least, `${rate}: ${L.sung(rows[0].words[2], heard)}`);
+    // O vídeo usa startOf para o mesmo instante.
+    assert.equal(L.cueRow(rows, L.startOf(rows, 1, rate) + 0.001, rate), 1);
+    while (L.cueRow(rows, heard + L.LEAD * rate, rate) === 0) heard += 0.002;
+    assert.ok(heard <= rows[1].t + 0.004, 'a próxima não atrasa');
+  }
+  // Sem palavras, a troca continua adiantada como sempre.
+  const plain = L.rows(L.parse('[00:01.00]Um\n[00:05.00]Dois').lines);
+  assert.deepEqual([4.99, 5].map((t) => L.cueRow(plain, t, 2)), [0, 1]);
+});
+test('palavras: o desfecho espera a frase, mesmo com uma linha vazia antes', () => {
+  const rows = L.rows(L.parse('[00:01.00]<00:01.00>Um <00:02.00>coração\n[00:02.40]').lines);
+  assert.ok(L.finaleAt(rows, 60) >= rows[0].words[1].end);
+});
+test('muitos tempos numa linha só não travam a leitura', () => {
+  const start = performance.now();
+  assert.ok(L.parse(`${'[0:0]'.repeat(20000)}${'<0:0>a '.repeat(15000)}`).lines.length >= 1);
+  assert.ok(performance.now() - start < 1000);
+});
+test('palavras: duas vozes no mesmo tempo acendem cada uma no seu ritmo', () => {
+  const [row] = L.rows(L.parse('[00:01.00]<00:01.00>Um <00:02.00>dois\n[00:01.00]<00:01.00>One <00:02.00>two\n[00:06.00]Depois').lines);
+  assert.deepEqual(row.words.map(({ t, end }) => end - t > 0.6), [true, true, true, true]);
+});
+test('palavras: num refrão, as marcas valem para o tempo de onde saíram', () => {
+  const lines = L.parse('[01:12.00][00:12.00]<00:12.00>Um <00:13.00>dois<00:14.00>').lines;
+  assert.deepEqual(lines.map((line) => [line.t, line.end, ...line.words.map((word) => word.t)]), [[12, 14, 12, 13], [72, 74, 72, 73]]);
+});
+test('uma linha enorme de marcas não trava a leitura', () => {
+  const start = performance.now();
+  const [line] = L.parse(`[00:01.00]${'<00:01.00>abc de '.repeat(60000)}`).lines;
+  assert.ok(performance.now() - start < 1000 && line.text.length <= L.MAX_CHARS);
 });
 
 const rowsOf = (lrc) => L.rows(L.parse(lrc).lines);
@@ -109,6 +221,10 @@ test('resultados: com tempo e duração parecida vêm primeiro', () => {
     found({ id: 1, synced: '' }), found({ id: 2, duration: 260 }), found({ id: 3, duration: 201 }), found({ id: 4, artist: 'Outra', duration: 200 }),
   ];
   assert.deepEqual(L.rank(list, { title: 'noite clara', artist: 'banda x', duration: 200 }).map((r) => r.id), [3, 4, 2, 1]);
+});
+test('resultados: o tempo por palavra desempata, e a duração pesa mais', () => {
+  const list = [found({ id: 1 }), found({ id: 2, words: true, duration: 201 }), found({ id: 3, words: true, duration: 209 })];
+  assert.deepEqual(L.rank(list, { title: 'Noite Clara', artist: 'Banda X', duration: 200 }).map((r) => r.id), [2, 1, 3]);
 });
 test('só escolhe sozinho quando nome, artista, tempo e duração batem', () => {
   const song = { title: 'Noite clara', artist: 'BANDA X', duration: 200 };

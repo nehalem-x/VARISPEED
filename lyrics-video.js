@@ -15,13 +15,16 @@ window.LyricsVideo = (() => {
   const WIDTH = 1080, HEIGHT = 1920, FPS = 30;
   const RATE = 48000;
   const FRAME = 1024;           // amostras por pacote de AAC
-  const LEAD = 0.12;            // o mesmo adiantamento da tela da letra
+  const { LEAD } = window.LyricsModel; // o mesmo adiantamento da tela da letra
   const AWAY = WIDTH * 4;       // longe do quadro
   const SIDE = 96;              // margem do texto
   const TAIL = 0.4;             // uma linha que só apareceria no fim não entra
   const EARLY = 0.15;           // o corte cai um pouco antes da linha, para não comer a primeira sílaba
   const LENGTHS = [15, 30, 60, 90];
   const RTL = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u;
+  const DIM = 0.42;             // a parte da frase que ainda não foi cantada, como na tela
+  const BANDS = 12;             // fatias de uma letra borrada com a luz passando
+  const EDGE = 0.6;             // borda da luz, em tamanhos de letra
   const FONT = () => getComputedStyle(document.documentElement).getPropertyValue('--font-display');
 
   /* ── cena ──
@@ -59,7 +62,7 @@ window.LyricsVideo = (() => {
         let x = (rtl ? 1 : -1) * line.width / 2;
         for (const i of line.items) {
           const left = rtl ? x - words[i].width : x;
-          for (const glyph of words[i].glyphs) glyphs.push({ char: glyph.char, x: left + glyph.x + glyph.w / 2, y: (n + 0.5) * size * 1.16 });
+          for (const glyph of words[i].glyphs) glyphs.push({ char: glyph.char, x: left + glyph.x + glyph.w / 2, y: (n + 0.5) * size * 1.16, w: glyph.w });
           x += (rtl ? -1 : 1) * (words[i].width + gap);
         }
       });
@@ -79,7 +82,14 @@ window.LyricsVideo = (() => {
         if (tall <= 980 && blocks.every((block) => block.width <= WIDTH - SIDE * 2)) break;
       }
       let y = 0;
+      let start = 0;
       blocks.forEach((block, j) => {
+        // A luz atravessa a palavra: cada letra sabe a distância dela até o começo.
+        if (list[i].words) for (const { t, end, glyphs } of Model.wordGlyphs(Model.linePieces(texts[j]).groups, list[i].words, start)) {
+          const word = { t, end, width: 0 };
+          for (const n of glyphs) { Object.assign(block.glyphs[n], { word, at: word.width }); word.width += block.glyphs[n].w; }
+        }
+        start += texts[j].length + 1;
         if (j) y += block.size * 0.3;
         block.y = y;
         y += block.height;
@@ -103,7 +113,22 @@ window.LyricsVideo = (() => {
       return { alpha: 1 - 0.16 * dim * (1 - light), glow: 0.25 * dim + (1 - 0.25 * dim) * light, lift };
     }
 
-    function drawRow(i, age, gone, end, rate) {
+    // A tinta de uma letra: branca, apagada ou no meio da luz que passa.
+    function ink(glyph, size, time) {
+      if (!glyph.word) return { fill: '#fff', at: () => 1 };
+      const edge = EDGE * size;
+      const head = Model.sung(glyph.word, time) * (glyph.word.width + edge) - glyph.at;
+      if (head <= 0) return { fill: `rgb(255 255 255 / ${DIM})`, at: () => DIM };
+      if (head >= glyph.w + edge) return { fill: '#fff', at: () => 1 };
+      const side = RTL.test(glyph.char) ? -1 : 1;
+      const x = side * (head - glyph.w / 2);
+      const fill = c.createLinearGradient(x - side * edge, 0, x, 0);
+      fill.addColorStop(0, '#fff');
+      fill.addColorStop(1, `rgb(255 255 255 / ${DIM})`);
+      return { fill, passing: true, at: (dx) => DIM + (1 - DIM) * Math.min(1, Math.max(0, side * (x - dx) / edge)) };
+    }
+
+    function drawRow(i, time, age, gone, end, rate) {
       const { blocks, height } = row(i, rate);
       const top = 1010 - height / 2;
       c.textAlign = 'center';
@@ -137,11 +162,27 @@ window.LyricsVideo = (() => {
           c.shadowOffsetX = AWAY * k;
           if (shine?.glow > 0.004) for (const [blur, force] of [[0.12, 0.7], [0.42, 0.7], [1, 0.5]]) shade(blur * block.size, force * shine.glow * alpha);
           const solid = alpha * (shine ? shine.alpha : 1);
-          if (pose.blur > 0.12) shade(pose.blur * 2, solid);
+          const { fill, passing, at } = ink(glyph, block.size, time);
+          if (pose.blur > 0.12 && passing) {
+            // A sombra tem uma cor só: em fatias, ela segue a luz que passa pela letra.
+            const side = glyph.w / 2 + pose.blur * 4;
+            const step = side * 2 / BANDS;
+            for (let b = 0; b < BANDS; b++) {
+              const [from, to] = [b, b + 1].map((n) => Math.round((x - side + n * step) * k) / k);
+              c.save();
+              c.beginPath();
+              c.rect(from, y - block.size * 2, to - from, block.size * 4);
+              c.clip();
+              shade(pose.blur * 2, solid * at((from + to) / 2 - x));
+              c.restore();
+            }
+          } else if (pose.blur > 0.12) shade(pose.blur * 2, solid * at(0));
           c.shadowColor = 'transparent';
           if (pose.blur > 0.12) return;
           c.globalAlpha = solid;
+          c.fillStyle = fill;
           put(0);
+          c.fillStyle = '#fff';
           c.globalAlpha = 1;
         });
       });
@@ -204,18 +245,19 @@ window.LyricsVideo = (() => {
       const first = clip.start + offset + (EARLY + LEAD) * rate;
       const now = Math.max(time + LEAD * rate, first);
       const until = clip.end + offset - TAIL * rate;
-      let i = Model.activeRow(list, now);
-      while (i > 0 && list[i].t > until && list[i].t > first) i--;
+      const start = (n) => Model.startOf(list, n, rate);
+      let i = Model.cueRow(list, now, rate);
+      while (i > 0 && list[i].t > until && start(i) > first) i--;
       const item = list[i];
       if (!item) return;
-      const next = list[i + 1] && list[i + 1].t <= until ? (list[i + 1].t - now) / rate : Infinity;
-      const age = (now - item.t) / rate;
+      const next = list[i + 1] && list[i + 1].t <= until ? (start(i + 1) - now) / rate : Infinity;
+      const age = (now - start(i)) / rate;
       // A linha que já estava na tela no começo aparece pronta: esse quadro vira a capa do vídeo.
-      const ready = item.t <= first;
+      const ready = start(i) <= first;
       if (item.gap) { drawGap(item, time, ready ? 9 : age, next, seconds); return; }
       const leave = Model.lineTiming(list, i, rate).leave;
       const end = i === list.length - 1 ? (time - Model.finaleAt(list, duration + offset, rate)) / rate : -1;
-      drawRow(i, ready ? 1e6 : age * 1000, leave - next * 1000, end, rate);
+      drawRow(i, time, ready ? 1e6 : age * 1000, leave - next * 1000, end, rate);
     }
     return { draw };
   }

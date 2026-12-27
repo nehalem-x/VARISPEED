@@ -25,6 +25,45 @@ SONG = {
 }
 
 
+WORDS = """version: '1.0'
+metadata:
+  title: 'lines: um título'
+  artist: Banda X
+  instrumental: false
+lines:
+- text: 'Linha de mentira: sim'
+  start_ms: 61005
+  end_ms: 64250
+  words:
+  - text: 'Linha '
+    start_ms: 61005
+  - text: 'de '
+    start_ms: 61400
+  - text: men
+    start_ms: 61900
+  - text: 'tira: '
+    start_ms: 62300
+  - text: sim
+    start_ms: 63000
+- text: ''
+  start_ms: 65000
+- text: Yes
+  start_ms: 66000
+  words:
+  - text: Yes
+    start_ms: 66000
+- text: 'D''água "fria"'
+  start_ms: 70000
+  end_ms: 71000
+plain: |-
+  Linha de mentira
+"""
+WORDS_LRC = "\n".join([
+    "[01:01.005]<01:01.005>Linha <01:01.400>de <01:01.900>men<01:02.300>tira: <01:03.000>sim<01:04.250>",
+    "[01:05.000]", "[01:06.000]<01:06.000>Yes", "[01:10.000]D'água \"fria\"<01:11.000>",
+])
+
+
 class FakeWeb:
     def __init__(self, *replies):
         self.replies = list(replies)
@@ -72,6 +111,36 @@ class LyricsSearchTests(unittest.TestCase):
         found = self.search(web, "Noite")
         self.assertEqual([(r["duration"], r["synced"]) for r in found], [(0.0, "")])
         self.assertEqual(self.search(FakeWeb({"erro": 1}), "Noite"), [])
+
+    def test_word_times_become_marks_in_the_lrc(self):
+        indented = 'version: "1.0"\nlines:\n  - text: "Oi, \\"noite\\""\n    start_ms: 500\n    words:\n      - text: "Oi, "\n        start_ms: 500\n      - text: "\\"noite\\""\n        start_ms: 900\n'
+        for source, expected in ((WORDS, WORDS_LRC), (WORDS.replace("de mentira: sim'", "de\n    mentira: sim'"), WORDS_LRC), (WORDS.replace("\n", "\r\n"), WORDS_LRC), (indented, '[00:00.500]<00:00.500>Oi, <00:00.900>"noite"')):
+            with self.subTest(source=source[:14]):
+                found = self.search(FakeWeb([{**SONG, "lyricsfile": source}]), "Noite")
+                self.assertEqual((found[0]["words"], found[0]["synced"]), (True, expected))
+
+    def test_escaped_characters_in_word_files(self):
+        def read(text):
+            return lyrics._word_lrc(f'lines:\n- text: {text}\n  start_ms: 0\n  words:\n  - text: {text}\n    start_ms: 0\n')
+
+        self.assertEqual(read(r'"\U0001F3B5 a\xE7\u00e3o \\ fim"'), "[00:00.000]<00:00.000>\U0001f3b5 a\u00e7\u00e3o \\ fim")
+        self.assertEqual(read(r'"Oi \ud83d"'), "")
+        self.assertEqual(read(r'"\UFFFFFFFF"'), "")
+        found = lyrics._results([{"trackName": "Oi \ud83d", "syncedLyrics": "[00:01.00]Um \ud83d"}])
+        json.dumps(found, ensure_ascii=False).encode()
+
+    def test_strange_word_files_fall_back_to_the_common_lrc(self):
+        broken = (
+            None, 5, "", "words:", "lines: []\nplain: 'words:'", WORDS.replace("start_ms: 61900", "start_ms: depois"),
+            WORDS.replace("text: men\n", "text: |-\n      men\n"), WORDS.replace("text: men\n", "text: men\n      tira\n"),
+            WORDS.replace("mentira: sim'", "mentira: sim"), WORDS.replace("start_ms: 61005\n  end_ms", "end_ms"), WORDS.replace("61400", "-61400"), WORDS.replace("  instrumental", "  offset_ms: 300\n  instrumental"),
+            "lines:\n- text: sem palavras\n  start_ms: 10\n  words: []\n",
+            "lines:\n- text: uma coisa\n  start_ms: 10\n  words:\n  - text: outra\n    start_ms: 10\n",
+        )
+        for source in broken:
+            with self.subTest(source=str(source)[:60]):
+                found = self.search(FakeWeb([{**SONG, "lyricsfile": source}]), "Noite")
+                self.assertEqual((found[0]["words"], found[0]["synced"]), (False, SONG["syncedLyrics"]))
 
     def test_failures_become_messages(self):
         def http(code, retry=None):

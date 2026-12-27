@@ -3568,6 +3568,24 @@ html:has(.lyrics.is-on) { overflow: hidden; }
 .lyrics__row.is-near { will-change: transform; }
 .lyrics__row.is-on > span { opacity: 1; filter: blur(0); scale: 1; transition-duration: 200ms, 200ms, 520ms; }
 button.lyrics__row { cursor: pointer; }
+/* Palavra por palavra: a parte cantada é branca e o resto fica apagado. A luz é um
+   degradê recortado pelas letras, e --at diz até onde ela chegou. A sobra dos lados é
+   para o recorte não comer acentos e pontas de letras, e a margem devolve o espaço. */
+.lyrics__word { --edge: 0.6em; --pad: 0.35em; --at: 0em; margin-inline: -0.35em; padding: 0.3em 0.35em; }
+.lyrics__shown .lyrics__word { margin-block: -0.3em; }
+.lyrics__shown { --dim: 0.42; }
+.lyrics__row.has-words > span { transition-property: opacity, filter, scale, --dim; transition-duration: 320ms, 320ms, 520ms, 320ms; }
+.lyrics__row.has-words.is-on > span { --dim: 0.42; transition-duration: 200ms, 200ms, 520ms, 200ms; }
+.lyrics__row:is(.is-on, .is-leaving, .is-fading) .lyrics__word,
+.lyrics__shown .lyrics__word {
+  --sung-to: right;
+  background: linear-gradient(to var(--sung-to), rgb(255 255 255 / var(--tone)) calc(var(--at) - var(--edge)), rgb(255 255 255 / var(--dim)) var(--at)) no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lyrics__under { color: rgb(255 255 255 / calc(0.2 + 0.8 * var(--dim))); }
+:is(.lyrics__row, .lyrics__shown) .lyrics__word.is-rtl { --sung-to: left; }
 /* rolando com a mão, tudo fica legível */
 .lyrics[data-free] .lyrics__row:not(.is-on) > span { opacity: 0.56; filter: blur(0); }
 @media (hover: hover) and (pointer: fine) {
@@ -3575,6 +3593,10 @@ button.lyrics__row { cursor: pointer; }
 }
 button.lyrics__row:focus-visible { outline: none; }
 button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shadow: inset 0 calc(var(--focus-width) * -1) 0 #fff; }
+
+/* registradas, as opacidades da parte cantada e da apagada mudam aos poucos */
+@property --tone { syntax: '<number>'; inherits: false; initial-value: 1; }
+@property --dim { syntax: '<number>'; inherits: true; initial-value: 1; }
 
 /* três pontos: a linha só ocupa espaço enquanto o intervalo toca */
 /* A fita que gira em volta dos pontos precisa de espaço dos lados e em cima. */
@@ -3757,6 +3779,7 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   content: attr(data-glow);
   position: absolute;
   inset: 0;
+  padding: inherit;
   color: transparent;
   text-shadow: 0 0 0.12em rgb(255 255 255 / 0.9), 0 0 0.42em rgb(255 255 255 / 0.75), 0 0 1em rgb(255 255 255 / 0.5);
   opacity: 0;
@@ -3776,6 +3799,15 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
 }
 .lyrics__row.is-final [data-glow] {
   animation: lyricsHaze 2s var(--ease-sway) both, lyricsShine 6s var(--ease-sway) var(--glow-at, 0ms) infinite;
+}
+.lyrics__row.is-final .lyrics__word[data-glow] { animation-name: lyricsWordHaze, lyricsWordShine; }
+@keyframes lyricsWordHaze {
+  from { --tone: 1; text-shadow: 0 0 0.12em rgb(255 255 255 / 0), 0 0 0.45em rgb(255 255 255 / 0); }
+  to { --tone: 0.84; text-shadow: 0 0 0.12em rgb(255 255 255 / 0.22), 0 0 0.45em rgb(255 255 255 / 0.18); }
+}
+@keyframes lyricsWordShine {
+  17% { --tone: 1; text-shadow: 0 0 0.12em rgb(255 255 255 / 0.9), 0 0 0.45em rgb(255 255 255 / 0.8); }
+  52% { --tone: 0.84; text-shadow: 0 0 0.12em rgb(255 255 255 / 0.22), 0 0 0.45em rgb(255 255 255 / 0.18); }
 }
 @keyframes lyricsDim { from { opacity: 1; } to { opacity: 0.84; } }
 @keyframes lyricsLight { 17% { opacity: 1; } 52% { opacity: 0.84; } }
@@ -3853,6 +3885,7 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   .lyrics[data-view='line'] .lyrics__heading { top: calc(var(--ctl-h) + var(--space-5)); max-width: calc(100% - 2 * var(--space-5)); }
 }
 @media (prefers-contrast: more) {
+  .lyrics__shown, .lyrics__row.has-words.is-on > span { --dim: 0.62; }
   .lyrics__art { display: none; }
   .lyrics__row > span,
   .lyrics[data-final]:not([data-free]) .lyrics__row:not(.is-on, :focus-visible) > span { opacity: 0.78; filter: none; }

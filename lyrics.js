@@ -16,7 +16,7 @@ window.LyricsView = (() => {
   const Motion = window.Motion;
   const Orbit = window.LyricsOrbit;
   const $ = (id) => document.getElementById(id);
-  const LEAD = 0.12;            // a cor começa a mudar um pouco antes da voz
+  const { LEAD } = Model;       // a cor começa a mudar um pouco antes da voz
   const FREE_MS = 4000;         // quem rolou a letra tem este tempo para ler
   const IDLE_MS = 3000;
   const RTL = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u;
@@ -246,12 +246,17 @@ window.LyricsView = (() => {
           node.setAttribute('aria-hidden', 'true');
           inner.append(...[0, 1, 2].map(() => document.createElement('i')));
         } else {
-          if (synced && i === list.length - 1) inner.append(...splitWords(row.text)); else inner.textContent = row.text;
+          if (row.words) {
+            inner.append(...markWords(row));
+            node.classList.add('has-words');
+          } else if (synced && i === list.length - 1) inner.append(...splitWords(row.text));
+          else inner.textContent = row.text;
           if (synced) { node.type = 'button'; node.tabIndex = -1; node.dataset.row = String(i); }
         }
         node.append(inner);
         el.text.append(node);
-        return { el: node, inner, ...(row.gap ? { dots: Array.from(inner.children), rings: addRings(node) } : {}), top: 0, d: 0, v: 0, goal: 0, release: 0 };
+        return { el: node, inner, ...(row.gap ? { dots: Array.from(inner.children), rings: addRings(node) } : {}),
+          ...(row.words ? { words: row.words.map((word, j) => ({ ...word, el: inner.children[j] })) } : {}), top: 0, d: 0, v: 0, goal: 0, release: 0 };
       });
       el.root.dataset.timed = synced ? 'yes' : 'no';
       el.text.scrollTop = 0;
@@ -374,6 +379,74 @@ window.LyricsView = (() => {
       Orbit.draw(c, width / 2, height / 2, width / 2 / Orbit.REACH.x, sound, show);
     }
 
+    /* ── palavra por palavra ──
+       A frase fica apagada e acende da esquerda para a direita, no tempo da voz. Cada
+       palavra leva um degradê próprio, e só a posição dele muda. */
+    const LEAVE_MS = 360;
+    const BLEND = 0.22;       // segundos para a luz chegar ao lugar novo depois de um salto
+    let told = null;          // { of, time, now, lit, from, since } da linha que está acendendo
+    let voice = Orbit.createClock();
+    function markWords(row) {
+      const out = [];
+      let at = 0;
+      for (const { from, to } of row.words) {
+        const piece = document.createElement('span');
+        piece.className = 'lyrics__word';
+        piece.textContent = row.text.slice(from, to);
+        if (RTL.test(piece.textContent)) piece.classList.add('is-rtl');
+        out.push(row.text.slice(at, from), piece);
+        at = to;
+      }
+      // A tradução que vem embaixo não tem tempo: fica legível, sem disputar com a voz.
+      const under = row.text.indexOf('\n', at);
+      out.push(under < 0 ? row.text.slice(at) : row.text.slice(at, under));
+      if (under >= 0) {
+        const rest = document.createElement('span');
+        rest.className = 'lyrics__under';
+        rest.textContent = row.text.slice(under);
+        out.push(rest);
+      }
+      return out;
+    }
+    // pieces: { t, end, put(aceso) }
+    function tell(of, pieces, now) {
+      const time = voice(host.time(), now, host.rate(), host.playing()) + (record?.offset || 0);
+      const goal = pieces.map((piece) => (reduced() ? Number(time >= piece.t) : Model.sung(piece, time)));
+      const offset = record?.offset || 0;
+      if (told?.of !== of) told = { of, time, now, offset, lit: goal, from: null, since: 0 };
+      // Buscar outro ponto da mesma linha, ou ajustar o tempo da letra, leva a luz até lá aos poucos.
+      const jumped = offset !== told.offset || Math.abs(time - told.time) > 0.1 + 3 * host.rate() * Math.min(0.1, now - told.now);
+      if (jumped && !reduced()) { told.from = told.lit; told.since = now; }
+      const k = told.from ? Math.min(1, (now - told.since) / BLEND) : 1;
+      if (k === 1) told.from = null;
+      const ease = k * k * (3 - 2 * k);
+      told.lit = told.from ? goal.map((value, i) => told.from[i] + (value - told.from[i]) * ease) : goal;
+      told.time = time;
+      told.offset = offset;
+      told.now = now;
+      pieces.forEach((piece, i) => {
+        const lit = Math.round(told.lit[i] * 1000) / 1000;
+        if (piece.lit === lit) return;
+        piece.lit = lit;
+        piece.put(lit);
+      });
+    }
+    function wordPieces(words) {
+      return words.map((word) => ({ ...word, put: (lit) => word.el.style.setProperty('--at', `calc(var(--pad) + ${lit} * (100% - var(--pad) + var(--edge)))`) }));
+    }
+    // A linha que sai volta ao tom das outras sem que a parte apagada salte.
+    function leaveWords(n) {
+      if (!n?.words) return;
+      clearTimeout(n.leaving);
+      n.el.classList.add('is-leaving');
+      n.leaving = setTimeout(() => n.el.classList.remove('is-leaving'), LEAVE_MS);
+    }
+    function tellRow(n, now) {
+      if (!n?.words) return;
+      n.pieces ??= wordPieces(n.words);
+      tell(n, n.pieces, now);
+    }
+
     function paintGap(n, row, now) {
       if (!n?.dots) return;
       paintRings(n, row, now);
@@ -394,16 +467,21 @@ window.LyricsView = (() => {
       if (el.root.dataset.mode === 'clip') { video.frame(); return; }
       if (!synced || !nodes.length || el.root.dataset.mode !== 'text') return;
       if (lineView()) { paintLine(now); paintFinale(now); return; }
-      const next = Model.activeRow(list, clock() + LEAD * host.rate());
+      const next = Model.cueRow(list, clock() + LEAD * host.rate(), host.rate());
       if (next !== active) {
         const left = nodes[active];
         // Sai do respiro pelo CSS: os pontos encolhem e somem.
         if (left?.dots) { left.inner.style.scale = ''; }
         ribbon = null;
+        leaveWords(left);
+        clearTimeout(nodes[next]?.leaving);
+        nodes[next]?.el.classList.remove('is-leaving');
+        tellRow(nodes[next], now);
         moveTo(next, { cascade: next === active + 1 });
       }
       step(performance.now() / 1000, dt);
       paintGap(nodes[active], list[active], now);
+      tellRow(nodes[active], now);
       paintFinale(now);
     }
 
@@ -428,13 +506,15 @@ window.LyricsView = (() => {
       if (!soft || reduced()) { fading(); return; }
       // Tudo volta ao normal a partir de onde a luz estava.
       const pieces = Array.from(node.querySelectorAll('[data-glow]'), (piece) => {
-        const { color, opacity, translate, textShadow } = getComputedStyle(piece);
-        return { piece, now: inner ? { color, textShadow } : { opacity, translate }, glow: getComputedStyle(piece, '::after').opacity };
+        const style = getComputedStyle(piece);
+        const { color, opacity, translate, textShadow } = style;
+        const tone = piece.classList.contains('lyrics__word') ? { '--tone': style.getPropertyValue('--tone') } : { color };
+        return { piece, now: inner ? { ...tone, textShadow } : { opacity, translate }, glow: getComputedStyle(piece, '::after').opacity };
       });
       node.classList.replace('is-final', 'is-fading');
       const options = { duration: FADE_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)' };
       for (const { piece, now, glow } of pieces) {
-        piece.animate([now, inner ? { color: '#fff', textShadow: '0 0 0.12em rgb(255 255 255 / 0), 0 0 0.45em rgb(255 255 255 / 0)' } : { opacity: 1, translate: '0 0' }], options);
+        piece.animate([now, inner ? { ...('--tone' in now ? { '--tone': '1' } : { color: '#fff' }), textShadow: '0 0 0.12em rgb(255 255 255 / 0), 0 0 0.45em rgb(255 255 255 / 0)' } : { opacity: 1, translate: '0 0' }], options);
         if (!inner) piece.animate({ opacity: [glow, 0] }, { ...options, pseudoElement: '::after' });
       }
       timer = setTimeout(fading, FADE_MS + 40);
@@ -449,7 +529,7 @@ window.LyricsView = (() => {
       })]);
     }
     function light(node, inner) {
-      const pieces = inner ? Array.from(inner.children) : Array.from(node.querySelectorAll('.eph:not(.eph--space)'));
+      const pieces = inner ? Array.from(inner.children).filter((piece) => !piece.classList.contains('lyrics__under')) : Array.from(node.querySelectorAll('.eph:not(.eph--space)'));
       pieces.forEach((piece, i) => {
         piece.dataset.glow = piece.textContent;
         piece.style.setProperty('--glow-at', `${Math.round(i * Math.min(inner ? 190 : 70, 2400 / pieces.length))}ms`);
@@ -516,6 +596,25 @@ window.LyricsView = (() => {
       if (layer.dots) layer.el.classList.add('is-on');
       else for (const phrase of layer.el.children) Motion.recall(phrase);
     }
+    /* Aqui cada letra é uma caixa. A luz atravessa a palavra inteira: cada letra recebe
+       a posição dela contada da própria borda, em em, que não muda com a janela. */
+    const EDGE = 0.6;         // largura da borda da luz, a mesma do CSS
+    const PAD = 0.35;
+    function glyphPieces(phrase, groups, words, start) {
+      const boxes = Array.from(phrase.querySelectorAll('.eph'));
+      const size = parseFloat(getComputedStyle(phrase).fontSize) || 1;
+      return Model.wordGlyphs(groups, words, start).map(({ t, end, glyphs }) => {
+        let width = 0;
+        const own = glyphs.map((i) => {
+          const x = width;
+          width += boxes[i].offsetWidth / size;
+          return { el: boxes[i], x };
+        });
+        const rtl = RTL.test(own.map((glyph) => glyph.el.textContent).join(''));
+        for (const { el: box } of own) { box.classList.add('lyrics__word'); if (rtl) box.classList.add('is-rtl'); }
+        return { t, end, put: (lit) => own.forEach((glyph) => glyph.el.style.setProperty('--at', `${(lit * (width + EDGE + PAD) - glyph.x + PAD).toFixed(3)}em`)) };
+      });
+    }
     function showLine(row) {
       if (shown.layer && !shown.out) leaveLine(JUMP_MS);
       // Arrastar a posição passa por muitas linhas: as que ainda somem saem já.
@@ -541,6 +640,8 @@ window.LyricsView = (() => {
       node.style.setProperty('--fit', Model.lineFit(item.text).toFixed(3));
       const { enter, stretch } = Model.lineTiming(list, row, host.rate());
       shown.layer = { el: node, ready: performance.now() / 1000 + (enter + 240 * stretch) / 1000 };
+      const pieces = [];
+      let start = 0;
       for (const text of item.text.split('\n')) {
         const phrase = document.createElement('p');
         const { groups, tight } = Model.linePieces(text);
@@ -550,7 +651,10 @@ window.LyricsView = (() => {
         Motion.status(phrase, text, {
           persist: true, caret: false, groups, intensity: LINE_FORCE, stretch, fit: enter, maxEnter: 0,
         });
+        if (item.words) pieces.push(...glyphPieces(phrase, groups, item.words, start));
+        start += text.length + 1;
       }
+      if (pieces.length) shown.layer.pieces = pieces;
     }
     function paintLine(now) {
       const cue = Model.lineCue(list, clock() + LEAD * host.rate(), host.rate());
@@ -563,6 +667,7 @@ window.LyricsView = (() => {
       else if (shown.out && !out) keepLine();
       else if (out && !shown.out) leaveLine(Model.lineTiming(list, cue.row, host.rate()).leave);
       if (shown.layer?.dots && !shown.out) paintGap(shown.layer, list[shown.row], now);
+      if (shown.layer?.pieces) tell(shown.layer, shown.layer.pieces, now);
     }
     function layout() {
       const form = el.root.dataset.mode === 'form';
@@ -706,7 +811,7 @@ window.LyricsView = (() => {
     function enter() {
       if (!synced) return;
       if (lineView()) { clearLine(); return; } // a linha entra no próximo quadro
-      active = Model.activeRow(list, clock() + LEAD * host.rate());
+      active = Model.cueRow(list, clock() + LEAD * host.rate(), host.rate());
       mark();
       measure();
       el.text.scrollTop = target();

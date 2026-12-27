@@ -84,6 +84,7 @@ Letra da música:
 
 - O botão do microfone ou `T` abre a letra em tela cheia, com a capa e as cores dela escorrendo no fundo.
 - A letra acompanha a música em qualquer velocidade, com movimento suave, e um clique numa linha leva até ela.
+- Nas músicas com o tempo de cada palavra, a letra acende palavra por palavra junto com a voz, também no vídeo.
 - Também dá para ver uma linha por vez, sozinha no centro da tela, com a animação de texto do VARISPEED. `V` troca entre ela e a coluna.
 - Nos trechos sem voz, linhas finas giram em volta dos três pontos e aceleram nas batidas da música.
 - Quando a voz termina e a música continua, a última linha fica acesa na tela, com uma luz passando por ela.
