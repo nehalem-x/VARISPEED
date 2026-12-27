@@ -738,13 +738,15 @@ window.LyricsView = (() => {
         shown.layer = { el: node, inner, rings, dots: Array.from(inner.children) };
         return;
       }
+      const turn = deep ? host.turn() : null; // cada linha da frase se mexe do seu jeito
       node.classList.toggle('is-deep', deep);
+      node.classList.toggle('is-turning', Boolean(turn));
       node.style.setProperty('--fit', Model.lineFit(item.text).toFixed(3));
       const timing = Model.lineTiming(list, row, host.rate(), deep);
       const [enter, stretch, arrive] = swap ? [Math.min(timing.enter, 120), Math.min(timing.stretch, 1), 0] : [timing.enter, timing.stretch, timing.arrive];
       const born = performance.now() / 1000;
       const part = () => ({ now: 0, speed: 0, left: { d: 0, v: 0 } }); // left é o que falta desfazer de uma saída interrompida
-      shown.layer = { el: node, deep, ready: born + (enter + 240 * stretch) / 1000, born, arrive, words: [], pose: { push: part(), dim: part() } };
+      shown.layer = { el: node, deep, ready: born + (enter + 240 * stretch) / 1000, born, arrive, words: [], turn, seed: row, rows: [], pose: { push: part(), dim: part() } };
       layers.add(shown.layer);
       const pieces = [];
       let start = 0;
@@ -796,13 +798,16 @@ window.LyricsView = (() => {
     let space = { unit: 0, view: 0 };
     let tilted = false;
     let presence = 0;         // a câmera começa e para aos poucos quando a exibição muda
+    let swing = 0;            // presence sem arranque nem freada
     let lean = { yaw: 0, pitch: 0 };
     const STRAIGHT = 0.002;
     function leaning(now, dt) {
       const goal = deep && !reduced() ? 1 : 0;
       presence = reduced() ? 0 : presence + (goal - presence) * (1 - Math.exp(-dt * 2.5));
-      const { yaw, pitch } = Model.camera(now);
-      lean = { yaw: yaw * presence, pitch: pitch * presence };
+      const { yaw, pitch } = Model.camera(now, host.turn() ? 1 : 0);
+      // Parte e chega parada: sem isso, a virada das linhas começaria de repente.
+      swing = presence * presence * (3 - 2 * presence);
+      lean = { yaw: yaw * swing, pitch: pitch * swing };
       return lean;
     }
     // Cria a sombra de cada palavra e devolve as que vêm para a frente com a voz.
@@ -828,8 +833,10 @@ window.LyricsView = (() => {
         let x = word.el.offsetWidth / 2 - middle[0], y = word.el.offsetHeight / 2 - middle[1];
         for (let node = word.el; node && node !== el.stage; node = node.offsetParent) { x += node.offsetLeft; y += node.offsetTop; }
         const size = parseFloat(getComputedStyle(word.el).fontSize) || unit;
-        Object.assign(word, { x, y, size, front: Model.reach(size, word.el.offsetWidth, unit) });
+        const width = word.el.offsetWidth;
+        Object.assign(word, { x, y, size, width, front: Model.reach(size, width, unit) });
       }
+      for (const layer of layers) if (layer.turn) layer.rows = Model.splitRows(layer.words, layer.seed, unit, middle[0], layer.turn.own);
     }
     function paintDepth(now, dt) {
       for (const layer of layers) if (!layer.el.isConnected) layers.delete(layer);
@@ -851,10 +858,12 @@ window.LyricsView = (() => {
           pose[key].now = out[key] + pose[key].left.d;
           if (dt) pose[key].speed = (pose[key].now - before) / dt;
         }
+        for (const row of layer.rows) row.turn = Model.rowTurn(row, now, Math.min(layer.turn.force, row.limit) * swing, layer.turn.own);
         for (const word of words) {
+          const turn = word.row?.turn;
           const come = Model.entering((now - born) * 1000, word.delay, arrive);
-          const { x, y, z, shade } = Model.place(word, { up: word.up, ...come, push: pose.push.now, dim: pose.dim.now }, unit, lean);
-          word.el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px)`;
+          const { x, y, z, shade } = Model.place(word, { up: word.up, ...come, push: pose.push.now, dim: pose.dim.now }, unit, lean, turn);
+          word.el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px)${turn ? ` rotateX(${turn.pitch.toFixed(3)}deg) rotateY(${turn.yaw.toFixed(3)}deg) rotateZ(${turn.roll.toFixed(3)}deg)` : ''}`;
           word.shade.style.transform = `translate3d(0, ${shade.y.toFixed(4)}em, ${shade.z.toFixed(2)}px)`;
           word.shade.style.opacity = shade.alpha.toFixed(3);
         }

@@ -3891,6 +3891,9 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
 }
 /* Perto da câmera a linha cresce um pouco e precisa de folga dos lados. */
 .lyrics__shown.is-deep { max-width: min(94%, 1280px); }
+/* Virada, a ponta da linha vem para perto e precisa de mais folga, dos lados e em cima.
+   Uma palavra mais larga que isso alarga a caixa, para continuar no centro. */
+.lyrics__shown.is-turning { min-width: min-content; max-width: min(94%, max(60%, 9em), 1280px); line-height: 1.24; }
 .lyrics__shown p { margin: 0; }
 /* O espaço vai metade para cada lado da palavra: no fim da linha, ele tiraria o texto do centro. */
 .lyrics__shown p:not(.is-tight) .eph--space { display: none; }

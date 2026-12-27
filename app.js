@@ -2896,6 +2896,7 @@
     views: window.Settings.GROUPS.flatMap((group) => group.fields || []).find((field) => field.k === 'lyrics.view').opts,
     view: () => cfg('lyrics.view'),
     setView: (view) => window.Settings.set('lyrics.view', view),
+    turn: () => (cfg('lyrics.motion') === 'whole' ? null : { force: cfg('lyrics.force'), own: cfg('lyrics.motion') === 'own' ? 1 : 0 }),
     // O vídeo usa o trecho A-B: ele já repete tocando e já sabe ser exportado.
     region: () => state.region,
     regionStart: () => state.regionStart,

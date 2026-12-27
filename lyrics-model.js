@@ -391,7 +391,8 @@
   const DEPTH = { view: 8.3, back: -0.28, front: 0.35, far: -3.6, past: 2.4, shade: -0.83 };
   const smooth = (x) => { const p = clamp(x, 0, 1); return p * p * (3 - 2 * p); };
   // Dois balanços de tempos diferentes: a câmera flutua e não parece um pêndulo.
-  const camera = (t) => ({ yaw: 5.2 * Math.sin(t * 0.52) + 2.2 * Math.sin(t * 0.31 + 1), pitch: 1.8 * Math.sin(t * 0.37 + 0.6) });
+  // calm é quanto ela sossega quando cada linha já se mexe por conta própria.
+  const camera = (t, calm = 0) => ({ yaw: (5.2 * Math.sin(t * 0.52) + 2.2 * Math.sin(t * 0.31 + 1)) * (1 - 0.65 * calm), pitch: 1.8 * Math.sin(t * 0.37 + 0.6) });
   // Quanto a palavra já veio para a frente. Começa um pouco antes da voz e passa do fim dela.
   const lift = (word, time) => smooth((time - word.t + LEAD) / (Math.max(0.5, word.end - word.t) + 0.35));
   // Uma mola sem balanço que parte parada: a letra já aparece antes de a palavra andar.
@@ -413,30 +414,123 @@
      o lugar dela depois de cantada (reach). Perto da câmera tudo se afasta do centro: o
      deslocamento desfaz isso, e os centros seguem só o avanço da linha. Assim uma palavra
      que chega depois não passa por cima da vizinha, nem com a câmera virada (lean). A palavra
-     sem tempo já fica na frente. */
-  function place(word, { up, come, deep, line, push, dim }, unit, lean) {
+     sem tempo já fica na frente. turn vira a linha da palavra (rowTurn). */
+  function place(word, { up, come, deep, line, push, dim }, unit, lean, turn = null) {
     const back = DEPTH.back * word.size, view = DEPTH.view * unit;
     const z = (word.timed ? back + (word.front - back) * up : 0) + deep * unit;
-    const stay = (view - z) / (view - line * unit) - 1;
+    const home = turn ? aim(word, turn, unit) : { x: word.x, y: word.y, z: 0 };
+    const stay = (view - home.z - z) / (view - home.z - line * unit);
     const near = word.timed ? up : 0.6;
     const [side, tall] = [lean.yaw, lean.pitch].map((deg) => (line - deep) * unit * Math.tan(deg * Math.PI / 180));
     return {
-      x: word.x * stay + side, y: word.y * stay - tall, z: z + push * unit,
+      x: home.x * stay + side - word.x, y: home.y * stay - tall - word.y, z: home.z + z + push * unit,
       shade: { y: 0.05 + 0.08 * near, z: DEPTH.shade * unit, alpha: 0.42 * near * come * come * (1 - Math.min(1, dim)) },
     };
   }
+  // O mesmo que rotateX(pitch) rotateY(yaw) rotateZ(roll) no CSS.
+  function rotate({ x, y, z = 0 }, { yaw, pitch, roll = 0 }) {
+    const [sy, cy, sp, cp, sr, cr] = [yaw, pitch, roll].flatMap((deg) => [Math.sin(deg * Math.PI / 180), Math.cos(deg * Math.PI / 180)]);
+    const flat = x * cr - y * sr, tall = x * sr + y * cr;
+    const side = flat * cy + z * sy, deep = z * cy - flat * sy;
+    return { x: side, y: tall * cp - deep * sp, z: tall * sp + deep * cp };
+  }
   /* O mesmo que perspective(view) rotateX(pitch) rotateY(yaw) no CSS. Devolve o ponto na
-     tela e a matriz que deforma o que está em volta dele. */
-  function project({ x, y, z }, { yaw, pitch }, view) {
-    const [sy, cy, sp, cp] = [yaw, pitch].flatMap((deg) => [Math.sin(deg * Math.PI / 180), Math.cos(deg * Math.PI / 180)]);
-    const side = x * cy + z * sy, deep = z * cy - x * sy;
-    const tall = y * cp - deep * sp, near = y * sp + deep * cp;
-    const scale = view / (view - near), k = scale * scale / view;
+     tela e a matriz que deforma o que está em volta dele, já com a linha virada (turn). */
+  function project(at, lean, view, turn = STRAIGHT) {
+    const { x, y, z } = rotate(at, lean);
+    const [across, down] = [{ x: 1, y: 0 }, { x: 0, y: 1 }].map((step) => rotate(rotate(step, turn), lean));
+    const scale = view / (view - z), k = scale * scale / view;
     return {
-      x: side * scale, y: tall * scale, scale,
-      a: cy * scale - side * k * sy * cp, b: sy * sp * scale - tall * k * sy * cp,
-      c: side * k * sp, d: cp * scale + tall * k * sp,
+      x: x * scale, y: y * scale, scale,
+      a: across.x * scale + x * k * across.z, b: across.y * scale + y * k * across.z,
+      c: down.x * scale + x * k * down.z, d: down.y * scale + y * k * down.z,
     };
+  }
+
+  /* ── cada linha do seu jeito ──
+     Com profundidade, cada linha da frase vira em volta do próprio centro. Vistas de cima,
+     as vizinhas formam um x: uma afunda à esquerda enquanto a outra afunda à direita. Com
+     own, cada uma ainda tem um movimento só dela, que muda de uma frase para a outra. */
+  const STRAIGHT = { yaw: 0, pitch: 0, roll: 0 };
+  // O que cada jeito soma, com a força em 13 graus: giros em graus, x e z em tamanhos de letra.
+  const WAYS = [
+    { yaw: 2.4, pitch: 0, roll: 0, x: 0.2, z: 0.18 }, { yaw: 1.6, pitch: 0, roll: 0, x: 0, z: 0.7 },
+    { yaw: 2, pitch: 8, roll: 0, x: 0, z: 0 }, { yaw: 1.8, pitch: 0, roll: 1.5, x: 0, z: 0.3 },
+  ];
+  const FORCE = 22;  // a maior força das configurações, em graus
+  const CALM = 0.3;  // até esta distância do meio, em tamanhos de letra, a perspectiva age inteira
+  const wayOf = (row) => (row.i + row.seed) % WAYS.length;
+  function rowTurn(row, t, force, own) {
+    const phase = Math.PI * (row.i + Math.floor(row.i / 2) / Math.ceil(row.count / 2));
+    const turn = { x: 0, y: 0, z: 0, pitch: 0, roll: 0, yaw: -force * Math.tanh(1.4 * Math.sin(t * 0.42 + 0.9 + phase)) / Math.tanh(1.4) };
+    const life = own * force / 13, tame = row.tame ?? 1, way = wayOf(row), most = WAYS[way];
+    const wave = (speed, from) => Math.sin(t * speed + from) * life;
+    if (way === 0) {
+      turn.x = most.x * wave(0.61, phase);
+      turn.z = most.z * wave(0.83, 1);
+      turn.yaw += most.yaw * wave(0.9, 0);
+    } else if (way === 1) {
+      turn.z = most.z * wave(0.55, 2 + phase);
+      turn.yaw += most.yaw * wave(0.71, 2);
+    } else if (way === 2) {
+      turn.pitch = most.pitch * tame * wave(0.68, 1 + phase);
+      turn.y = 0.05 * wave(0.5, 0);
+      turn.yaw += most.yaw * wave(0.47, 4);
+    } else {
+      turn.roll = most.roll * tame * wave(0.58, 3);
+      turn.z = most.z * wave(0.44, phase);
+      turn.yaw += most.yaw * wave(0.79, 1);
+    }
+    // Longe do meio da tela, a perspectiva jogaria a ponta de perto em cima da vizinha.
+    turn.roll += (row.far || 0) * Math.sin(turn.yaw * Math.PI / 180) * 180 / Math.PI;
+    return turn;
+  }
+  /* limit é a maior força em que a ponta da linha, no ponto mais perto da câmera, ainda cabe
+     na tela. tame segura o quanto a linha inclina, para ela não cobrir a vizinha. half é
+     metade da linha, room é metade da tela e size, a letra dela, em letras do palco. */
+  function rowRoom(row, half, room, size, own) {
+    const most = WAYS[wayOf(row)];
+    const reached = (force) => {
+      const life = own * force / 13, angle = (force + most.yaw * life + 2.6) * Math.PI / 180;
+      const near = DEPTH.view - half * Math.sin(angle) - most.z * life - DEPTH.front;
+      return { life, angle, scale: near > 0 ? DEPTH.view / near : Infinity };
+    };
+    const fits = (force) => {
+      const { life, angle, scale } = reached(force);
+      return (half * Math.cos(angle) + most.x * life) * scale < room && scale < 1.7;
+    };
+    let limit = 0, high = FORCE;
+    for (let n = 0; n < 12; n++) { const middle = (limit + high) / 2; if (fits(middle)) limit = middle; else high = middle; }
+    const { life, angle, scale } = reached(limit);
+    const tilt = half / size * Math.sin((most.roll + most.pitch * Math.sin(angle)) * life * Math.PI / 180);
+    // Com duas linhas, a ponta de perto de uma encontra sempre a de longe da outra.
+    const free = (row.count > 2 ? 0.66 : 0.92) - 0.36 * scale;
+    return { limit, tame: tilt > 0 ? clamp(free / tilt, 0, 1) : 1 };
+  }
+  /* Separa as palavras nas linhas em que a frase quebrou. Cada palavra guarda a dela em
+     row: o centro, o que cabe na tela (rowRoom) e far, o quanto ela passa de CALM, em
+     distâncias da câmera. seed é o número da frase na letra. */
+  function splitRows(words, seed, unit, room, own) {
+    const lines = [];
+    let last = null;
+    for (const word of words) {
+      if (!last || Math.abs(word.y - last.y) > 0.3 * word.size) lines.push([]);
+      lines[lines.length - 1].push(word);
+      last = word;
+    }
+    return lines.map((line, i) => {
+      const left = Math.min(...line.map((word) => word.x - word.width / 2)), right = Math.max(...line.map((word) => word.x + word.width / 2));
+      const row = { i, count: lines.length, seed, x: (left + right) / 2, y: line[0].y };
+      row.far = (row.y - clamp(row.y, -CALM * line[0].size, CALM * line[0].size)) / (DEPTH.view * unit);
+      Object.assign(row, rowRoom(row, (right - left) / 2 / unit, room / unit, line[0].size / unit, own));
+      for (const word of line) word.row = row;
+      return row;
+    });
+  }
+  // O centro da palavra depois de a linha virar.
+  function aim(word, turn, unit) {
+    const { x, y, far } = word.row, spot = rotate({ x: word.x - x, y: word.y - y }, turn);
+    return { x: x + turn.x * word.size + spot.x, y: y + turn.y * word.size + spot.y - far * turn.z * unit, z: turn.z * unit + spot.z };
   }
 
   /* ── desfecho ──
@@ -478,5 +572,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, place, project, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, splitRows, place, project, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, lengthText, offsetText };
 });

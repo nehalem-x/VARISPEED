@@ -469,10 +469,137 @@ test('profundidade: a saída vem para a câmera, não a atravessa e apaga a somb
   assert.equal(L.place(wordAt(0, 100), { ...still, dim: 1.2 }, 100, straight).shade.alpha, 0);
   assert.equal(L.place(wordAt(0, 100), { ...still, up: 0 }, 100, straight).shade.alpha, 0);
 });
+/* ── cada linha do seu jeito ── */
+// Uma frase com linhas destas larguras, em tamanhos de letra, com as palavras de cada uma.
+function phraseOf(lines, { size = 100, room = 800, own = 1, seed = 0 } = {}) {
+  const words = lines.flatMap((line, n) => {
+    let x = -(line.reduce((sum, em) => sum + em, 0) + 0.34 * (line.length - 1)) * size / 2;
+    return line.map((em) => {
+      const word = { ...wordAt(x + em * size / 2, em * size, size), y: (n - (lines.length - 1) / 2) * size * 1.24 };
+      x += (em + 0.34) * size;
+      return word;
+    });
+  });
+  return { words, rows: L.splitRows(words, seed, 100, room, own) };
+}
+const FRASE = [[2.2, 1.1], [1.4, 3.1], [2.9, 1.2], [3.6]];
+test('cada linha: as palavras se separam nas linhas em que a frase quebrou', () => {
+  const { words, rows } = phraseOf(FRASE);
+  assert.deepEqual(words.map((word) => word.row.i), [0, 0, 1, 1, 2, 2, 3]);
+  assert.ok(rows.every((row) => row.count === 4 && Math.abs(row.x) < 1e-9));
+});
+test('cada linha: vizinhas viram para lados opostos e nenhuma repete a outra', () => {
+  for (const count of [2, 3, 4, 5, 6]) {
+    const rows = Array.from({ length: count }, (_, i) => ({ i, count, seed: 3 }));
+    const seen = Array.from({ length: 1200 }, (_, n) => rows.map((row) => L.rowTurn(row, n / 10, 22, 0).yaw));
+    for (let i = 0; i + 1 < count; i += 2) assert.ok(seen.every((yaw) => Math.abs(yaw[i] + yaw[i + 1]) < 1e-9), 'cada par forma um x');
+    for (let a = 0; a < count; a++) for (let b = a + 1; b < count; b++) {
+      assert.ok(seen.some((yaw) => Math.abs(yaw[a] - yaw[b]) > 15), `${count}: ${a} e ${b}`);
+    }
+    // Com o movimento próprio, linhas vizinhas nunca têm o mesmo jeito.
+    const own = rows.map((row) => { const { pitch, roll, x, z } = L.rowTurn(row, 2, 22, 1); return [pitch, roll, x, z].map((v) => Number(v !== 0)).join(''); });
+    own.forEach((way, i) => assert.ok(!i || way !== own[i - 1]));
+  }
+});
+test('cada linha: o movimento é contínuo e devagar, e sem força não existe', () => {
+  for (let seed = 0; seed < 4; seed++) {
+    const row = { i: 0, count: 2, seed };
+    let last = L.rowTurn(row, 0, 22, 1), speed = null;
+    for (let t = 1 / 60; t < 120; t += 1 / 60) {
+      const now = L.rowTurn(row, t, 22, 1);
+      const next = Object.keys(now).map((key) => (now[key] - last[key]) * 60);
+      assert.ok(Math.abs(next[Object.keys(now).indexOf('yaw')]) < 22, 'graus por segundo');
+      if (speed) next.forEach((v, i) => assert.ok(Math.abs(v - speed[i]) < 0.4));
+      [last, speed] = [now, next];
+    }
+    assert.ok(Object.values(L.rowTurn(row, 5, 0, 1)).every((v) => Math.abs(v) < 1e-12));
+  }
+});
+test('cada linha: a linha vira como um bloco, em volta do próprio centro', () => {
+  const words = [-150, 150].map((x) => ({ ...wordAt(x, 100, 100), timed: false, y: 60 }));
+  L.splitRows(words, 0, 100, 800, 1);
+  const straight = { yaw: 0, pitch: 0 }, pose = { up: 0, come: 1, deep: 0, line: 0, push: 0, dim: 0 };
+  const turn = { x: 0, y: 0, z: 0, yaw: 20, pitch: 0, roll: 0 }, rad = 20 * Math.PI / 180;
+  for (const word of words) {
+    // Sem avanço, sobra só o giro: a ponta esquerda vem para perto e a direita afunda.
+    const to = L.place(word, pose, 100, straight, turn);
+    assert.ok(Math.abs(to.z + word.x * Math.sin(rad)) < 1e-9, `z ${to.z}`);
+    assert.ok(Math.abs(word.x + to.x - word.x * Math.cos(rad)) < 1e-9, `x ${to.x}`);
+    // Vir para a frente ao ser cantada não tira a palavra do lugar na tela.
+    const seen = [0, 1].map((up) => {
+      const at = L.place({ ...word, timed: true }, { ...pose, up }, 100, straight, turn);
+      return L.project({ x: word.x + at.x, y: word.y + at.y, z: at.z }, straight, 830).x;
+    });
+    assert.ok(Math.abs(seen[0] - seen[1]) < 1e-9, `${seen}`);
+  }
+});
+test('cada linha: a câmera balança menos para os lados e igual na vertical', () => {
+  for (let t = 0; t < 60; t += 0.7) {
+    const [whole, calm] = [L.camera(t), L.camera(t, 1)];
+    assert.ok(Math.abs(calm.yaw - 0.35 * whole.yaw) < 1e-9);
+    assert.equal(calm.pitch, whole.pitch);
+  }
+});
+test('cada linha: a ponta de perto cabe na tela', () => {
+  for (const own of [0, 1]) for (const room of [500, 640, 800]) for (let seed = 0; seed < 4; seed++) {
+    const { words } = phraseOf([[3, 1.5, 3], [2.4, 2], [1.2, 0.8]], { room, own, seed });
+    for (let t = 0; t < 60; t += 0.3) for (const word of words) {
+      const turn = L.rowTurn(word.row, t, Math.min(22, word.row.limit), own), lean = L.camera(t, 1);
+      const to = L.place(word, still, 100, lean, turn);
+      for (const side of [-0.5, 0.5]) {
+        const edge = L.rotate({ x: side * word.width, y: 0 }, turn);
+        const { x } = L.project({ x: word.x + to.x + edge.x, y: word.y + to.y + edge.y, z: to.z + edge.z }, lean, 830);
+        assert.ok(Math.abs(x) < room, `${own} ${room} ${t} ${x}`);
+      }
+    }
+  }
+  assert.equal(phraseOf([[9, 9]], { room: 600 }).rows[0].limit, 0, 'maior que a tela, fica reta');
+});
+test('cada linha: uma linha não cobre a vizinha', () => {
+  const cases = [[2, 1, 8.8], [3, 0.95, 9.2], [4, 0.8, 9.2], [4, 1, 7.2], [5, 0.72, 8.4], [6, 0.6, 8.6]];
+  for (const [count, em, wide] of cases) for (let seed = 0; seed < 4; seed++) {
+    const size = em * 100;
+    const { words, rows } = phraseOf(Array(count).fill(Array(9).fill((wide / em - 0.34 * 8) / 9)), { size, seed });
+    for (let t = 0; t < 150; t += 0.7) {
+      const lean = L.camera(t, 1);
+      // Pontos no alto e no pé de cada palavra, contados em tamanhos da letra.
+      const [tops, feet] = [-0.36, 0.36].map((tall) => rows.map((row) => words.filter((word) => word.row === row).map((word) => {
+        const turn = L.rowTurn(row, t, Math.min(22, row.limit), 1);
+        const to = L.place(word, still, 100, lean, turn), end = L.rotate({ x: 0, y: tall * size }, turn);
+        return L.project({ x: word.x + to.x + end.x, y: word.y + to.y + end.y, z: to.z + end.z }, lean, 830);
+      })));
+      for (let i = 1; i < count; i++) for (const top of tops[i]) {
+        const n = feet[i - 1].findIndex((foot, j, all) => all[j + 1] && foot.x <= top.x && all[j + 1].x >= top.x);
+        if (n < 0) continue;
+        const [a, b] = feet[i - 1].slice(n, n + 2);
+        const foot = a.y + (b.y - a.y) * (top.x - a.x) / (b.x - a.x);
+        assert.ok(top.y - foot > -0.09 * size, `${count} ${seed} ${t} ${i} ${(top.y - foot) / size}`);
+      }
+    }
+  }
+});
+test('cada linha: as palavras não se encostam, nem chegando', () => {
+  for (let seed = 0; seed < 4; seed++) {
+    const { words } = phraseOf(FRASE, { seed });
+    for (let from = 0; from < 16; from += 1.9) for (let age = 0; age <= 2400; age += 1000 / 30) {
+      const t = from + age / 1000, lean = L.camera(t, 1);
+      const ends = words.map((word, i) => {
+        const turn = L.rowTurn(word.row, t, Math.min(22, word.row.limit), 1);
+        const to = L.place(word, { ...still, up: i % 2, ...L.entering(age, 1100 * i / words.length, 1100) }, 100, lean, turn);
+        return [-0.5, 0.5].map((side) => {
+          const edge = L.rotate({ x: side * word.width, y: 0 }, turn);
+          return L.project({ x: word.x + to.x + edge.x, y: word.y + to.y + edge.y, z: to.z + edge.z }, lean, 830).x;
+        });
+      });
+      for (let i = 1; i < words.length; i++) if (words[i - 1].row === words[i].row) assert.ok(ends[i][0] > ends[i - 1][1], `${seed} ${from} ${age} ${i} ${ends[i][0] - ends[i - 1][1]}`);
+    }
+  }
+});
 test('profundidade: a conta do vídeo é a mesma do CSS', () => {
   const view = 900, rad = Math.PI / 180;
   const times = (a, b) => a.map((row) => b[0].map((_, j) => row.reduce((sum, v, n) => sum + v * b[n][j], 0)));
-  for (const cam of [{ yaw: 6, pitch: -2 }, { yaw: -7, pitch: 1.5 }]) {
+  const flat = { yaw: 0, pitch: 0, roll: 0 };
+  for (const [cam, turn] of [[{ yaw: 6, pitch: -2 }, flat], [{ yaw: -7, pitch: 1.5 }, flat], [{ yaw: 2, pitch: 1 }, { yaw: 26, pitch: -13, roll: 2.5 }]]) {
     const [cy, sy, cp, sp] = [Math.cos(cam.yaw * rad), Math.sin(cam.yaw * rad), Math.cos(cam.pitch * rad), Math.sin(cam.pitch * rad)];
     // As matrizes da especificação de transform: perspective(), rotateX() e rotateY().
     const matrix = [
@@ -480,10 +607,17 @@ test('profundidade: a conta do vídeo é a mesma do CSS', () => {
       [[1, 0, 0, 0], [0, cp, -sp, 0], [0, sp, cp, 0], [0, 0, 0, 1]],
       [[cy, 0, sy, 0], [0, 1, 0, 0], [-sy, 0, cy, 0], [0, 0, 0, 1]],
     ].reduce(times);
-    const css = ({ x, y, z }) => { const [px, py, , w] = times(matrix, [[x], [y], [z], [1]]).flat(); return [px / w, py / w]; };
+    // rotateX() rotateY() rotateZ() da palavra, em volta do centro dela.
+    const [ty, uy, tp, up, tr, ur] = [turn.yaw, turn.pitch, turn.roll].flatMap((deg) => [Math.sin(deg * rad), Math.cos(deg * rad)]);
+    const spin = [[[1, 0, 0], [0, up, -tp], [0, tp, up]], [[uy, 0, ty], [0, 1, 0], [-ty, 0, uy]], [[ur, -tr, 0], [tr, ur, 0], [0, 0, 1]]].reduce(times);
+    const css = ({ x, y, z }, [dx, dy] = [0, 0]) => {
+      const [ox, oy, oz] = times(spin, [[dx], [dy], [0]]).flat();
+      const [px, py, , w] = times(matrix, [[x + ox], [y + oy], [z + oz], [1]]).flat();
+      return [px / w, py / w];
+    };
     for (const at of [{ x: 210, y: -40, z: 25 }, { x: -480, y: 160, z: -300 }]) {
-      const p = L.project(at, cam, view), h = 1e-4, [x, y] = css(at);
-      const [ax, ay] = css({ ...at, x: at.x + h }), [bx, by] = css({ ...at, y: at.y + h });
+      const p = L.project(at, cam, view, turn), h = 1e-4, [x, y] = css(at);
+      const [ax, ay] = css(at, [h, 0]), [bx, by] = css(at, [0, h]);
       [[p.x, x], [p.y, y], [p.a, (ax - x) / h], [p.b, (ay - y) / h], [p.c, (bx - x) / h], [p.d, (by - y) / h]]
         .forEach(([a, b]) => assert.ok(Math.abs(a - b) < 1e-4, `${a} ${b}`));
     }

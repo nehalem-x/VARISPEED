@@ -88,6 +88,7 @@ Letra da música:
 - Quando a voz segura uma palavra, as letras dela sobem e brilham uma depois da outra, e voltam ao lugar aos poucos.
 - Também dá para ver uma linha por vez, sozinha no centro da tela, com a animação de texto do VARISPEED.
 - "Uma linha com profundidade" é outra forma de ver: a linha chega de longe, as palavras vêm para a frente quando são cantadas e a câmera balança devagar. `V` passa pela coluna, pela linha e por essa. O vídeo sai plano ou com profundidade, à sua escolha.
+- Com profundidade, cada linha da frase se mexe do seu jeito, e as vizinhas viram para lados opostos. O tipo e a força do movimento ficam em Configurações → Visual → Interface e valem também para o vídeo.
 - Nos trechos sem voz, linhas finas giram em volta dos três pontos e aceleram nas batidas da música.
 - Quando a voz termina e a música continua, a última linha fica acesa na tela, com uma luz passando por ela.
 - "Criar vídeo" corta um trecho e gera um MP4 em pé com a música, a capa e a letra animada, pronto para o status do WhatsApp.
