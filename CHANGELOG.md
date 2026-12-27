@@ -90,6 +90,7 @@ Letra da música:
 - Quando a voz termina e a música continua, a última linha fica acesa na tela, com uma luz passando por ela.
 - "Criar vídeo" corta um trecho e gera um MP4 em pé com a música, a capa e a letra animada, pronto para o status do WhatsApp.
 - A busca no LRCLIB só acontece quando você pede. Também dá para abrir ou arrastar um arquivo `.lrc`.
+- A lista de letras encontradas junta as repetidas, mostra primeiro as que têm a duração da sua música e traz o primeiro verso de cada uma. Se o título do vídeo veio com música e artista trocados, a busca corrige.
 - Se a letra estiver adiantada ou atrasada, os botões de tempo corrigem, e o ajuste fica guardado.
 
 Novidades na Biblioteca:

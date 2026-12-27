@@ -151,6 +151,8 @@ No modo "Uma linha por vez", a tela fica só com a linha atual e o fundo. Títul
 
 Com o tempo das palavras, a linha atual começa com 42% de opacidade e fica branca da esquerda para a direita, com uma borda suave de pouco mais de meia letra. A luz espera nas pausas da voz e nada muda de lugar nem de tamanho. Buscar outro ponto da mesma linha leva a luz até lá em 0,22 s. Com movimento reduzido, cada palavra acende de uma vez. Sem esse tempo, a linha inteira acende, como sempre.
 
+Na lista de letras encontradas, cada item diz em palavras o que muda a escolha: como a letra acompanha a música e a diferença de duração. O álbum só aparece quando não repete o título. As letras com outra duração ficam atrás de "Ver outras versões".
+
 Quando a última palavra termina, a linha final vira o desfecho: acende, as letras sobem numa onda uma única vez e depois só uma luz passa por ela de tempos em tempos, até a música acabar. Na coluna, as outras linhas somem e voltam ao rolar.
 
 "Criar vídeo" troca a letra por duas colunas: a prévia em pé e o painel do corte. Na barra, a onda da música inteira fica apagada e o trecho, claro, com uma ponta de 4 px em cada lado e área de toque de 28 px. O botão principal vira "Cancelar" enquanto gera, com a barra de progresso logo abaixo. O lugar da barra e do aviso já fica reservado, para o painel não pular.

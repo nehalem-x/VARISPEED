@@ -226,6 +226,35 @@ test('resultados: o tempo por palavra desempata, e a duração pesa mais', () =>
   const list = [found({ id: 1 }), found({ id: 2, words: true, duration: 201 }), found({ id: 3, words: true, duration: 209 })];
   assert.deepEqual(L.rank(list, { title: 'Noite Clara', artist: 'Banda X', duration: 200 }).map((r) => r.id), [2, 1, 3]);
 });
+test('resultados: cópias viram uma e as que combinam ficam separadas', () => {
+  const song = { title: 'Noite Clara', artist: 'Banda X', duration: 200 };
+  const timed = '[00:01.00]Um verso\n[00:05.00]Outro';
+  const { best, others } = L.arrange([
+    found({ id: 1, synced: timed }), found({ id: 2, synced: timed.replace('Um verso', 'um  verso!'), album: 'Coletânea', duration: 201 }),
+    found({ id: 3, synced: timed.replace('05.00', '07.00') }), found({ id: 4, synced: timed, duration: 260 }), found({ id: 5, synced: '', plain: 'Um verso\nOutro' }),
+    found({ id: 6, synced: '[00:01.00]', plain: '' }), found({ id: 7, synced: timed, duration: 0 }),
+  ], song);
+  assert.deepEqual(best.map((item) => [item.result.id, item.kind, item.first]), [[1, 'lines', 'Um verso'], [3, 'lines', 'Um verso']]);
+  assert.deepEqual(others.map((item) => [item.result.id, item.kind, item.off]), [[7, 'lines', null], [4, 'lines', 60], [5, 'text', 0]]);
+  const named = L.arrange([found({ title: 'Banda X - Noite Clara (Official Video)', album: 'Noite Clara' }), found({ title: 'Noite Clara (Ao Vivo)', album: 'Turnê', synced: timed })], song).best;
+  assert.deepEqual(named.map((item) => [item.title, item.album]), [['Noite Clara', ''], ['Noite Clara (Ao Vivo)', 'Turnê']]);
+  assert.deepEqual([0, -1, 2, -45, 65, null].map(L.offText), ['Mesma duração', 'Mesma duração', '2 s mais longa', '45 s mais curta', '1:05 mais longa', '']);
+});
+test('resultados: tempos diferentes no meio não são cópia, e fica a que combina', () => {
+  const song = { title: 'Noite Clara', artist: 'Banda X', duration: 200 };
+  const timed = '[00:01.00]Um\n[00:30.00]Dois\n[01:20.00]Três';
+  const ids = (items) => items.map((item) => item.result.id);
+  assert.deepEqual(ids(L.arrange([found({ id: 1, synced: timed }), found({ id: 2, synced: timed.replace('00:30', '00:12') })], song).best), [1, 2]);
+  const near = L.arrange([found({ id: 1, synced: timed, duration: 204 }), found({ id: 2, title: 'Noite Clara (Ao Vivo)', synced: timed, duration: 202.9 })], song);
+  assert.deepEqual([ids(near.best), ids(near.others)], [[2], []]);
+});
+test('nomes trocados no título do vídeo voltam para o lugar', () => {
+  const song = { title: 'Banda X', artist: 'Noite Clara', duration: 200 };
+  assert.deepEqual(L.orient([found({}), found({ title: 'Outra' })], song), { title: 'Noite Clara', artist: 'Banda X', duration: 200 });
+  assert.equal(L.orient([found({}), found({ title: 'Banda X', artist: 'Noite Clara' })], song), song);
+  assert.equal(L.orient([found({ title: 'Nada', artist: 'Ninguém' })], song), song);
+  assert.equal(L.orient([], { title: 'Banda X', artist: '', duration: 1 }).title, 'Banda X');
+});
 test('só escolhe sozinho quando nome, artista, tempo e duração batem', () => {
   const song = { title: 'Noite clara', artist: 'BANDA X', duration: 200 };
   assert.equal(L.sureMatch(found({ duration: 202 }), song), true);

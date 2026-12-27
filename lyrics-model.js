@@ -250,6 +250,48 @@
   const sureMatch = (result, song) => Boolean(result && result.synced && song.artist
     && same(result.title, song.title) && near(result.artist, song.artist) && drift(result, song) <= 3);
 
+  /* Alguns vídeos escrevem "música - artista", e o palpite sai trocado. Quando os
+     resultados só batem com os nomes invertidos, vale a ordem deles. */
+  function orient(results, song) {
+    const turned = { ...song, title: song.artist, artist: song.title };
+    const fits = (names) => results.some((result) => same(result.title, names.title) && near(result.artist, names.artist));
+    return song.artist && !fits(song) && fits(turned) ? turned : song;
+  }
+
+  /* O banco guarda a mesma letra várias vezes. Cópias com o mesmo texto, os mesmos
+     tempos e quase a mesma duração viram uma; as que combinam com a duração da música
+     vêm separadas das outras versões. */
+  const FIT = 3;
+  function arrange(results, song) {
+    const seen = [];
+    for (const result of rank(results, song)) {
+      const { synced, lines } = parse(result.synced || result.plain);
+      const verses = lines.filter((line) => line.text);
+      if (!verses.length) continue;
+      const kind = result.words ? 'words' : synced ? 'lines' : 'text';
+      const look = { text: fold(verses.map((line) => line.text).join(' ')), kind, times: verses.map((line) => line.t || 0), duration: result.duration };
+      const copy = seen.findIndex(({ look: other }) => other.kind === look.kind && other.text === look.text
+        && Math.abs(other.duration - look.duration) <= 2 && other.times.length === look.times.length
+        && other.times.every((t, i) => Math.abs(t - look.times[i]) <= 1));
+      const known = result.duration > 0 && song.duration > 0;
+      const off = known ? Math.round(result.duration - song.duration) : null;
+      const clean = guessSong({ title: result.title, byline: result.artist });
+      const title = same(clean.artist, result.artist) ? clean.title : result.title;
+      const album = near(result.album, title) ? '' : result.album;
+      const fits = known && synced && Math.abs(result.duration - song.duration) <= FIT;
+      if (copy >= 0 && (!fits || seen[copy].item.fits)) continue;
+      const entry = { look, item: { result, title, album, kind, off, fits, first: verses[0].text.split('\n')[0] } };
+      if (copy >= 0) seen[copy] = entry; else seen.push(entry);
+    }
+    const items = seen.map(({ item }) => item);
+    return { best: items.filter((item) => item.fits), others: items.filter((item) => !item.fits) };
+  }
+  function offText(off) {
+    if (off === null) return '';
+    if (Math.abs(off) <= 1) return 'Mesma duração';
+    return `${Math.abs(off) < 60 ? `${Math.abs(off)} s` : lengthText(Math.abs(off))} mais ${off > 0 ? 'longa' : 'curta'}`;
+  }
+
   const songKey = ({ name = '', duration = 0 } = {}) => `${fold(name)}|${Math.round(duration)}`;
 
   /* ── movimento ──
@@ -331,5 +373,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, LEAD, cueRow, startOf, parse, rows, sung, wordGlyphs, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, lineFit, finaleAt, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, wordGlyphs, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, lineFit, finaleAt, lengthText, offsetText };
 });

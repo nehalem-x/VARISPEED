@@ -3669,8 +3669,11 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
 .lyrics__result:focus-visible { outline: none; box-shadow: inset var(--focus-width) 0 0 #fff; padding-left: var(--space-3); }
 @media (hover: hover) and (pointer: fine) { .lyrics__result:hover { background: rgb(255 255 255 / 0.08); } }
 .lyrics__result-title { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.lyrics__result-artist { overflow: hidden; color: var(--text-2); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
-.lyrics__result-time, .lyrics__result-kind { color: var(--text-2); font-size: var(--text-xs); text-align: right; white-space: nowrap; }
+.lyrics__result-artist, .lyrics__result-first { overflow: hidden; color: var(--text-2); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.lyrics__result-time, .lyrics__result-kind { align-self: center; color: var(--text-2); font-size: var(--text-xs); text-align: right; white-space: nowrap; }
+.lyrics__result-kind.is-best, [aria-current] > .lyrics__result-kind { color: var(--text); font-weight: 600; }
+.lyrics__result-first { grid-column: 1 / -1; margin-top: var(--space-1); opacity: 0.8; }
+.lyrics__more { margin-top: var(--space-2); }
 
 /* ajuste, trocar e fechar */
 .lyrics__tools {
@@ -3709,7 +3712,8 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
   .lyrics__artist { margin-top: 0; font-size: var(--text-md); }
   .lyrics__text, .lyrics__form { grid-row: 2; grid-column: 1; }
   .lyrics__text { padding: 11vh var(--lyrics-pad) 74vh; }
-  .lyrics__form { align-self: start; padding: var(--space-3) var(--lyrics-pad) 200px; }
+  /* A lista some antes de chegar aos controles, que ficam por cima. */
+  .lyrics__form { align-self: start; padding: var(--space-3) var(--lyrics-pad) 200px; -webkit-mask-image: linear-gradient(to top, transparent 132px, #000 176px); mask-image: linear-gradient(to top, transparent 132px, #000 176px); }
   .lyrics__controls {
     position: absolute;
     z-index: 2;

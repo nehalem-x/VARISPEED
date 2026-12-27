@@ -803,6 +803,7 @@ window.LyricsView = (() => {
     }
     function show() {
       build();
+      markUse();
       paintOffset();
       setMode(record ? 'text' : 'form');
       if (record && isOpen) enter();
@@ -853,11 +854,13 @@ window.LyricsView = (() => {
     }
     el.makeVideo.addEventListener('click', openVideo);
 
-    async function use(text, source) {
+    async function use(text, source, id) {
       const parsed = Model.parse(text);
       if (!parsed.lines.length) return false;
       cancelSearch();
-      record = { key: song.key, text, offset: 0, source, savedAt: Date.now() };
+      record = { key: song.key, text, source, id, savedAt: Date.now(), ...naming,
+        offset: record?.text === text ? record.offset : 0 }; // voltar à mesma letra não perde o ajuste
+      if (naming) head(naming);
       say();
       show();
       // A letra some junto com o formulário que tinha o foco.
@@ -874,25 +877,70 @@ window.LyricsView = (() => {
       el.search.disabled = false;
       el.search.removeAttribute('aria-busy');
     }
-    function paintResults(results) {
+    const KIND = { words: 'Palavra por palavra', lines: 'Linha por linha', text: 'Só o texto' };
+    let naming = null;        // os nomes na ordem certa, quando o título do vídeo veio trocado
+    let offered = [];         // { button, label, text, kind, id } de cada letra na lista
+    function markUse() {
+      const same = offered.filter(({ text }) => record?.text === text);
+      const current = same.find(({ id }) => id === record.id) || same[0];
+      for (const item of offered) {
+        const { button, label, kind } = item;
+        const inUse = item === current;
+        if (inUse) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
+        label.textContent = inUse ? `Em uso, ${KIND[kind].toLowerCase()}` : KIND[kind];
+      }
+    }
+    function paintResults(found) {
       el.results.textContent = '';
-      el.results.hidden = !results.length;
-      for (const result of results) {
+      el.results.hidden = !found.length;
+      offered = [];
+      for (const { result, title, album, kind, off, first } of found) {
         const item = document.createElement('li');
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'lyrics__result';
         const part = (cls, text) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; return s; };
+        const text = result.synced || result.plain;
+        const label = part(`lyrics__result-kind${kind === 'words' ? ' is-best' : ''}`, '');
         button.append(
-          part('lyrics__result-title', result.title || 'Sem título'),
-          part('lyrics__result-time mono', result.duration ? Model.lengthText(result.duration) : ''),
-          part('lyrics__result-artist', [result.artist, result.album].filter(Boolean).join(', ')),
-          part('lyrics__result-kind', result.synced ? 'Acompanha a música' : 'Só o texto'),
+          part('lyrics__result-title', title || 'Sem título'),
+          label,
+          part('lyrics__result-artist', [result.artist, album].filter(Boolean).join(', ')),
+          part('lyrics__result-time', Model.offText(off)),
+          part('lyrics__result-first', first),
         );
-        button.addEventListener('click', () => { use(result.synced || result.plain, 'lrclib'); });
+        button.addEventListener('click', () => { use(text, 'lrclib', result.id); });
         item.append(button);
         el.results.append(item);
+        offered.push({ button, label, text, kind, id: result.id });
       }
+      markUse();
+    }
+    /* Primeiro as que têm a duração da música; o resto espera um clique. */
+    function offer({ best, others }) {
+      const length = song.duration > 0 ? Model.lengthText(song.duration) : '';
+      const total = best.length + others.length;
+      paintResults(best.length ? best : others);
+      if (!best.length) {
+        const one = total === 1;
+        const apart = others.every(({ off }) => off !== null && Math.abs(off) > Model.FIT);
+        const why = others.every(({ kind }) => kind === 'text') ? ', só com o texto'
+          : apart ? `${one ? ', com duração diferente da' : ', nenhuma com a duração da'} sua música, que é de ${length}` : '';
+        say(`${one ? 'Uma letra encontrada' : `${total} letras encontradas`}${why}.`);
+      }
+      else say(`${best.length === 1 ? 'Uma letra combina' : `${best.length} letras combinam`} com a duração desta música (${length}).`);
+      if (!best.length || !others.length) return;
+      const item = document.createElement('li');
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'btn btn--ghost lyrics__more';
+      more.textContent = others.length === 1 ? 'Ver outra versão' : `Ver outras ${others.length} versões`;
+      more.addEventListener('click', (e) => {
+        paintResults([...best, ...others]);
+        el.results.children[best.length].firstElementChild.focus({ focusVisible: e.detail === 0 });
+      });
+      item.append(more);
+      el.results.append(item);
     }
     el.form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -910,14 +958,21 @@ window.LyricsView = (() => {
       el.search.disabled = true;
       el.search.setAttribute('aria-busy', 'true');
       try {
-        const wanted = { ...query, duration: asked.duration };
-        const found = Model.rank(await searchOnline(query, control.signal), wanted);
+        const results = await searchOnline(query, control.signal);
         if (searching !== control) return;
         cancelSearch();
-        if (!found.length) { say('Nenhuma letra com esse título e artista. Confira a escrita ou abra um arquivo .lrc.'); return; }
-        paintResults(found);
-        if (!record && Model.sureMatch(found[0], wanted) && await use(found[0].synced, 'lrclib')) return;
-        say(found.length === 1 ? 'Uma letra encontrada.' : `${found.length} letras encontradas. Escolha uma.`);
+        const wanted = Model.orient(results, { ...query, duration: asked.duration });
+        if (wanted.title !== query.title) {
+          naming = { title: wanted.title, artist: wanted.artist };
+          el.askTitle.value = naming.title;
+          el.askArtist.value = naming.artist;
+        }
+        const found = Model.arrange(results, wanted);
+        const first = (found.best[0] || found.others[0])?.result;
+        if (!first) { say('Nenhuma letra com esse título e artista. Confira a escrita ou abra um arquivo .lrc.'); return; }
+        const sure = !record && Model.sureMatch(first, wanted);
+        offer(found);
+        if (sure) await use(first.synced, 'lrclib', first.id);
       } catch (err) {
         if (searching !== control) return;
         cancelSearch();
@@ -969,6 +1024,13 @@ window.LyricsView = (() => {
       image.onerror = () => { if (el.coverImage.dataset.src === wanted) art.set(null); };
       image.src = wanted;
     }
+    function head({ title, artist }) {
+      el.title.textContent = title;
+      el.artist.textContent = artist;
+      el.artist.hidden = !artist;
+      el.askTitle.value = title;
+      el.askArtist.value = artist;
+    }
     async function songChanged() {
       const info = host.song();
       const token = ++loadToken;
@@ -982,17 +1044,18 @@ window.LyricsView = (() => {
       if (!info) { song = null; close(); return; }
       const guess = Model.guessSong(info);
       song = { key: Model.songKey(info), duration: info.duration };
-      el.title.textContent = guess.title;
-      el.artist.textContent = guess.artist;
-      el.artist.hidden = !guess.artist;
-      el.askTitle.value = guess.title;
-      el.askArtist.value = guess.artist;
+      naming = null;
+      head(guess);
       el.askTitle.removeAttribute('aria-invalid');
       if (isOpen) setCover(info.thumbnail);
       const asked = song;
       const saved = await store.get(song.key).catch(() => null);
       if (token !== loadToken || song !== asked || record) return;
       if (saved && typeof saved.text === 'string') record = { ...saved, offset: Number(saved.offset) || 0 };
+      if (record && typeof record.title === 'string') {
+        naming = { title: record.title, artist: String(record.artist || '') };
+        head(naming);
+      }
       show();
     }
 
