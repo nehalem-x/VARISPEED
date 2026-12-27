@@ -405,6 +405,8 @@ O botão do microfone ou `T` abre a letra em tela cheia, com a capa ao lado. A l
 
 Quando a letra traz o tempo de cada palavra, a linha acende da esquerda para a direita junto com a voz, em todas as formas de ver e no vídeo. As outras letras acendem a linha inteira. Isso vale para letras buscadas a partir de agora: se a sua foi salva antes, use "Trocar letra" e busque de novo.
 
+Nessas letras, quando a voz segura uma palavra, cada letra dela sobe, cresce um pouco e brilha, uma depois da outra. O app reconhece a palavra prolongada pelo tempo que ela dura. Com "reduzir movimento", as letras ficam no lugar.
+
 A busca só acontece quando você clica em "Buscar letra". O backend envia o título e o artista ao [LRCLIB](https://lrclib.net), um banco de letras aberto, e nada mais. A lista mostra primeiro as letras com a duração da sua música e diz se cada uma acompanha palavra por palavra, linha por linha ou se é só o texto. Também dá para abrir ou arrastar um arquivo `.lrc` ou `.txt`; marcas de palavra no formato `<00:10.50>` funcionam. A letra e o ajuste de tempo ficam guardados neste navegador. Letras sem marcação de tempo aparecem como texto comum.
 
 Há três formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. "Uma linha com profundidade" também mostra só a linha atual, mas ela chega de longe, cada palavra vem para a frente quando é cantada, com uma sombra atrás, e a câmera balança devagar. Com "reduzir movimento", a letra fica parada. `V` ou o botão ao lado de "Criar vídeo" passa de uma para a outra nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.

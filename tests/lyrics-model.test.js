@@ -82,6 +82,54 @@ test('palavras: a luz anda com a voz, sem tranco, e termina antes de a linha tro
   const tight = L.rows(L.parse('[00:01.00]<00:01.00>A <00:01.00>b\n[00:01.10]C').lines)[0].words;
   assert.ok(tight.every((word) => word.end > word.t && Number.isFinite(L.sung(word, 1.05))));
 });
+const spoken = (lrc) => { const [row] = L.rows(L.parse(lrc).lines); return row.words.map((word) => [row.text.slice(word.from, word.to), Boolean(word.held), Math.round((word.end - word.t) * 100) / 100]); };
+test('palavra prolongada: conta o tempo por letra, e não só a duração', () => {
+  // A última vale pelo fim marcado; no meio, pela palavra seguinte.
+  assert.deepEqual(spoken('[00:01.00]<00:01.00>Uma <00:01.40>aurora<00:03.40>').map(([, held]) => held), [false, true]);
+  assert.deepEqual(spoken('[00:01.00]<00:01.00>Vem <00:02.60>comigo<00:03.10>'), [['Vem', true, 1.6], ['comigo', false, 0.5]]);
+  assert.equal(spoken('[00:01.00]<00:01.00>Um <00:01.40>extraordinariamente<00:03.10>')[1][1], false, 'comprida, mas cantada no ritmo');
+  assert.equal(spoken('[00:01.00]<00:01.00>Um <00:01.40>dia<00:02.10>')[1][1], false);
+  // Vírgula antes do silêncio, silêncio longo e várias palavras numa marca não são voz sustentada.
+  for (const lrc of ['Vem, <00:03.00>sim<00:03.20>', 'Vem <00:05.00>sim<00:05.20>', 'Vem para ca <00:03.40>sim<00:03.60>']) assert.equal(spoken(`[00:01.00]<00:01.00>${lrc}`)[0][1], false, lrc);
+  // Sem um tempo marcado, o fim da palavra é só um palpite e não prova nada.
+  for (const lrc of ['Hey... <00:09.00>dia<00:09.20>', '(oh!) <00:09.00>dia<00:09.20>', 'Sim <00:01.40>ah...']) assert.ok(spoken(`[00:01.00]<00:01.00>${lrc}`).every(([, held]) => !held), lrc);
+  // O mesmo tempo dá a mesma resposta em qualquer ponto da música.
+  for (const at of [1, 10, 33, 61, 125]) assert.equal(L.rows([{ t: at, text: 'dia', words: [{ t: at, end: at + 1.1, from: 0, to: 3 }] }]).at(-1).words[0].held, true, String(at));
+  for (let i = 100; i < 6000; i += 7) {
+    const at = i / 100;
+    assert.equal(L.rows([{ t: at, text: 'Vem sim', words: [{ t: at, from: 0, to: 3 }, { t: (i + 250) / 100, from: 4, to: 7 }] }]).at(-1).words[0].held, true, String(at));
+  }
+  // O apóstrofo faz parte da palavra; em japonês, chinês e coreano cada sinal já é uma sílaba.
+  assert.equal(spoken("[00:01.00]<00:01.00>dançan' <00:03.40>ali<00:03.80>")[0][1], true);
+  assert.deepEqual(['夜の坂道を<00:02.20>', '夜<00:02.20>', '산길에서<00:02.30>'].map((text) => spoken(`[00:01.00]<00:01.00>${text}`)[0][1]), [false, true, false]);
+  // O fim da linha às vezes inclui silêncio: a luz e o efeito não esperam por ele.
+  const [, held, lasts] = spoken('[00:01.00]<00:01.00>Uma <00:01.40>aurora<00:09.40>')[1];
+  assert.ok(held && lasts <= 4);
+});
+test('palavra prolongada: cada letra sobe quando a luz chega e volta sem tranco', () => {
+  for (const lasts of [1.1, 1.6, 2.4, 4]) {
+    const word = { t: 10, end: 10 + lasts, held: true };
+    const tops = [];
+    for (const at of [0, 0.4, 0.8]) {
+      let top = [0, 0], before = 0, speed = 0;
+      for (let t = 9; t < word.end + 1; t += 1 / 60) {
+        const up = L.swell(word, at, t);
+        assert.ok(up >= 0 && up <= 1);
+        assert.ok(Math.abs(up - before) < 0.09, `salto de ${up - before} em ${t} (${lasts})`);
+        assert.ok(Math.abs(up - before - speed) < 0.02, `tranco em ${t} (${lasts})`);
+        speed = up - before;
+        before = up;
+        if (up > top[0]) top = [up, t];
+      }
+      assert.ok(top[0] > 0.4, `${lasts} ${at}: ${top[0]}`);
+      assert.equal(before, 0, 'no fim, a letra está no lugar');
+      assert.equal(L.swell(word, at, word.end + L.SETTLE), 0);
+      tops.push(top[1]);
+    }
+    assert.ok(tops[0] < tops[1] && tops[1] < tops[2], 'uma letra depois da outra');
+  }
+  assert.equal(L.swell({ t: 10, end: 12 }, 0, 11), 0, 'palavra comum não se mexe');
+});
 test('palavras: cada letra sabe a palavra dela, em qualquer escrita', () => {
   const glyphsOf = (lrc, part = 0) => {
     const [row] = L.rows(L.parse(lrc).lines);

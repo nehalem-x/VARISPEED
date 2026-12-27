@@ -85,6 +85,7 @@ Letra da música:
 - O botão do microfone ou `T` abre a letra em tela cheia, com a capa e as cores dela escorrendo no fundo.
 - A letra acompanha a música em qualquer velocidade, com movimento suave, e um clique numa linha leva até ela.
 - Nas músicas com o tempo de cada palavra, a letra acende palavra por palavra junto com a voz, também no vídeo.
+- Quando a voz segura uma palavra, as letras dela sobem e brilham uma depois da outra, e voltam ao lugar aos poucos.
 - Também dá para ver uma linha por vez, sozinha no centro da tela, com a animação de texto do VARISPEED.
 - "Uma linha com profundidade" é outra forma de ver: a linha chega de longe, as palavras vêm para a frente quando são cantadas e a câmera balança devagar. `V` passa pela coluna, pela linha e por essa. O vídeo sai plano ou com profundidade, à sua escolha.
 - Nos trechos sem voz, linhas finas giram em volta dos três pontos e aceleram nas batidas da música.

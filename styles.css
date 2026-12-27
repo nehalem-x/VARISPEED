@@ -3584,6 +3584,31 @@ button.lyrics__row { cursor: pointer; }
   background-clip: text;
   color: transparent;
 }
+/* Palavra prolongada: cada letra sobe, cresce um pouco e brilha quando a luz chega. --up
+   vai de 0 a 1. O brilho fica atrás da letra e só muda de opacidade. */
+.lyrics__run, [data-held='word'] { white-space: nowrap; }
+.lyrics__letter {
+  --up: 0;
+  display: inline-block;
+  translate: 0 calc(var(--up) * -0.07em);
+  scale: calc(1 + var(--up) * 0.07);
+  transform-origin: 50% 80%;
+}
+.lyrics__row .lyrics__letter { margin-block: -0.3em; }
+.lyrics__letter::before {
+  content: attr(data-char);
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  padding: inherit;
+  color: transparent;
+  text-shadow: 0 0 0.14em rgb(255 255 255 / 0.55), 0 0 0.45em rgb(255 255 255 / 0.5);
+  opacity: var(--up);
+  pointer-events: none;
+}
+/* Em camada própria, a letra anda entre os pixels e o brilho não é redesenhado. */
+.lyrics__row:is(.is-on, .is-leaving) .lyrics__letter, .lyrics__shown .lyrics__letter { will-change: translate, scale; }
+.lyrics__row:is(.is-on, .is-leaving) .lyrics__letter::before, .lyrics__shown .lyrics__letter::before { will-change: opacity; }
 .lyrics__under { color: rgb(255 255 255 / calc(0.2 + 0.8 * var(--dim))); }
 :is(.lyrics__row, .lyrics__shown) .lyrics__word.is-rtl { --sung-to: left; }
 /* rolando com a mão, tudo fica legível */

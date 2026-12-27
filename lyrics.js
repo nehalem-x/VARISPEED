@@ -231,6 +231,7 @@ window.LyricsView = (() => {
     /* ── linhas ── */
     function build() {
       el.text.textContent = '';
+      settling.clear();
       active = -1;
       following = true;
       clearTimeout(freeTimer);
@@ -244,13 +245,18 @@ window.LyricsView = (() => {
         const node = document.createElement(row.gap ? 'div' : synced ? 'button' : 'p');
         node.className = row.gap ? 'lyrics__row lyrics__row--gap' : 'lyrics__row';
         const inner = document.createElement('span');
+        let words;
         if (row.gap) {
           node.setAttribute('aria-hidden', 'true');
           inner.append(...[0, 1, 2].map(() => document.createElement('i')));
         } else {
           if (row.words) {
-            inner.append(...markWords(row));
+            const { out, pieces } = markWords(row);
+            inner.append(...out);
+            words = row.words.map((word, j) => ({ ...word, el: pieces[j] }));
             node.classList.add('has-words');
+            // Letra por letra, a leitura em voz alta soletraria a palavra.
+            if (pieces.some((piece) => piece.dataset.held)) node.setAttribute('aria-label', row.text);
           } else if (synced && i === list.length - 1) inner.append(...splitWords(row.text));
           else inner.textContent = row.text;
           if (synced) { node.type = 'button'; node.tabIndex = -1; node.dataset.row = String(i); }
@@ -258,7 +264,7 @@ window.LyricsView = (() => {
         node.append(inner);
         el.text.append(node);
         return { el: node, inner, ...(row.gap ? { dots: Array.from(inner.children), rings: addRings(node) } : {}),
-          ...(row.words ? { words: row.words.map((word, j) => ({ ...word, el: inner.children[j] })) } : {}), top: 0, d: 0, v: 0, goal: 0, release: 0 };
+          ...(words ? { words } : {}), top: 0, d: 0, v: 0, goal: 0, release: 0 };
       });
       el.root.dataset.timed = synced ? 'yes' : 'no';
       el.text.scrollTop = 0;
@@ -394,13 +400,30 @@ window.LyricsView = (() => {
     }
     function markWords(row) {
       const out = [];
+      const pieces = [];
+      // Árabe, hebraico e outras escritas ligadas ficam como texto corrido: em caixas, as
+      // letras se separam e a ordem da frase muda.
+      const whole = Model.joined(row.text.slice(0, row.words[row.words.length - 1].to));
       let at = 0;
-      for (const { from, to } of row.words) {
+      for (const word of row.words) {
+        const { from, to } = word;
+        const held = word.held && !whole;
         const piece = document.createElement('span');
-        piece.className = 'lyrics__word';
-        piece.textContent = row.text.slice(from, to);
-        if (RTL.test(piece.textContent)) piece.classList.add('is-rtl');
-        out.push(row.text.slice(at, from), piece);
+        const text = row.text.slice(from, to);
+        // Na palavra prolongada cada letra se mexe, então cada uma é uma caixa.
+        if (held) piece.append(...Model.linePieces(text).groups.flat().map(letterBox));
+        else { piece.className = 'lyrics__word'; piece.textContent = text; }
+        if (RTL.test(text)) piece.classList.add('is-rtl');
+        const between = row.text.slice(at, from);
+        const before = pieces[pieces.length - 1];
+        // Sem espaço no meio, a linha não pode quebrar entre a palavra e o que está colado nela.
+        if (before && !between && !Model.linePieces(before.textContent + text).tight && (held || before.dataset.held)) {
+          let run = before.parentElement;
+          if (!run) { run = document.createElement('span'); run.className = 'lyrics__run'; out[out.lastIndexOf(before)] = run; run.append(before); }
+          run.append(piece);
+        } else out.push(between, piece);
+        if (held) piece.dataset.held = Model.linePieces(text).tight ? 'loose' : 'word';
+        pieces.push(piece);
         at = to;
       }
       // A tradução que vem embaixo não tem tempo: fica legível, sem disputar com a voz.
@@ -412,15 +435,48 @@ window.LyricsView = (() => {
         rest.textContent = row.text.slice(under);
         out.push(rest);
       }
-      return out;
+      return { out, pieces };
     }
+    function letterBox(char) {
+      const box = document.createElement('span');
+      box.className = 'lyrics__word';
+      box.textContent = char;
+      rise(box);
+      return box;
+    }
+    // O brilho é uma cópia da letra com a sombra pronta: só a opacidade dela anda.
+    function rise(box) {
+      box.classList.add('lyrics__letter');
+      box.dataset.char = box.textContent;
+    }
+    /* A luz atravessa a palavra inteira: cada letra recebe a posição dela contada da
+       própria borda, em em, que não muda com a janela. */
+    const EDGE = 0.6;         // largura da borda da luz, a mesma do CSS
+    const PAD = 0.35;
+    function sweep(boxes, size, pad = 0) {
+      let width = 0;
+      const own = boxes.map((el) => {
+        const x = width;
+        width += el.offsetWidth / size - pad * 2;
+        return { el, x };
+      });
+      return { own, width, put: (lit) => own.forEach(({ el: box, x }) => box.style.setProperty('--at', `${(lit * (width + EDGE + PAD) - x + PAD).toFixed(3)}em`)) };
+    }
+    // Uma peça por letra da palavra prolongada, para tell(). Sem movimento, ela não sobe.
+    const swells = ({ t, end, held }, { own, width }) => own.map(({ el: box, x }) => ({
+      t, end, held, still: 0, at: (word, time) => Model.swell(word, x / (width + EDGE), time), put: (up) => box.style.setProperty('--up', up),
+    }));
     // pieces: { t, end, put(valor), at(peça, tempo) }. Sem at, o valor é a luz da palavra.
     function tell(of, pieces, now) {
       const time = voiceAt(now);
-      const goal = pieces.map((piece) => (reduced() ? Number(time >= piece.t) : (piece.at || Model.sung)(piece, time)));
+      const goal = pieces.map((piece) => (reduced() ? piece.still ?? Number(time >= piece.t) : (piece.at || Model.sung)(piece, time)));
       const offset = record?.offset || 0;
       // Quem ficou sem acender por um tempo recomeça no lugar certo.
-      if (!of.told || now - of.told.now > 0.25) of.told = { time, now, offset, lit: goal, from: null, since: 0 };
+      if (!of.told || now - of.told.now > 0.25) {
+        // A letra erguida parte de onde está na tela, ou do lugar dela se acabou de aparecer.
+        const lit = goal.map((value, i) => (pieces[i].still === 0 && !reduced() ? pieces[i].lit ?? 0 : value));
+        of.told = { time, now, offset, lit, from: lit.some((value, i) => value !== goal[i]) ? lit : null, since: now };
+      }
       const { told } = of;
       // Buscar outro ponto da mesma linha, ou ajustar o tempo da letra, leva a luz até lá aos poucos.
       const jumped = offset !== told.offset || Math.abs(time - told.time) > 0.1 + 3 * host.rate() * Math.min(0.1, now - told.now);
@@ -439,8 +495,17 @@ window.LyricsView = (() => {
         piece.put(lit);
       });
     }
-    function wordPieces(words) {
-      return words.map((word) => ({ ...word, put: (lit) => word.el.style.setProperty('--at', `calc(var(--pad) + ${lit} * (100% - var(--pad) + var(--edge)))`) }));
+    function wordPieces(n) {
+      const size = parseFloat(getComputedStyle(n.inner).fontSize) || 1;
+      const rising = [];
+      n.pieces = n.words.map((word) => {
+        if (!word.el.dataset.held) return { ...word, put: (lit) => word.el.style.setProperty('--at', `calc(var(--pad) + ${lit} * (100% - var(--pad) + var(--edge)))`) };
+        const light = sweep(Array.from(word.el.children), size, PAD);
+        rising.push(...swells(word, light));
+        return { ...word, put: light.put };
+      });
+      // Contadas à parte: a linha que sai termina de assentar as letras.
+      if (rising.length) n.rising = { pieces: rising };
     }
     // A linha que sai volta ao tom das outras sem que a parte apagada salte.
     function leaveWords(n) {
@@ -451,8 +516,17 @@ window.LyricsView = (() => {
     }
     function tellRow(n, now) {
       if (!n?.words) return;
-      n.pieces ??= wordPieces(n.words);
+      if (!n.pieces) wordPieces(n);
       tell(n, n.pieces, now);
+      if (n.rising) settling.add(n.rising);
+    }
+    const settling = new Set(); // as linhas com letras erguidas, contando as que saíram
+    function paintRising(now) {
+      const current = nodes[active]?.rising;
+      for (const row of settling) {
+        tell(row, row.pieces, now);
+        if (row !== current && !row.told.from && row.pieces.every((piece) => !piece.lit)) settling.delete(row);
+      }
     }
 
     function paintGap(n, row, now) {
@@ -490,6 +564,7 @@ window.LyricsView = (() => {
       step(performance.now() / 1000, dt);
       paintGap(nodes[active], list[active], now);
       tellRow(nodes[active], now);
+      paintRising(now);
       paintFinale(now);
     }
 
@@ -522,7 +597,7 @@ window.LyricsView = (() => {
       node.classList.replace('is-final', 'is-fading');
       const options = { duration: FADE_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)' };
       for (const { piece, now, glow } of pieces) {
-        piece.animate([now, inner ? { ...('--tone' in now ? { '--tone': '1' } : { color: '#fff' }), textShadow: '0 0 0.12em rgb(255 255 255 / 0), 0 0 0.45em rgb(255 255 255 / 0)' } : { opacity: 1, translate: '0 0' }], options);
+        piece.animate([now, inner ? { ...('--tone' in now ? { '--tone': '1' } : { color: '#fff' }), textShadow: '0 0 0.12em rgb(255 255 255 / 0), 0 0 0.45em rgb(255 255 255 / 0)' } : { opacity: 1 }], options);
         if (!inner) piece.animate({ opacity: [glow, 0] }, { ...options, pseudoElement: '::after' });
       }
       timer = setTimeout(fading, FADE_MS + 40);
@@ -537,10 +612,13 @@ window.LyricsView = (() => {
       })]);
     }
     function light(node, inner) {
-      const pieces = inner ? Array.from(inner.children).filter((piece) => !piece.classList.contains('lyrics__under')) : Array.from(node.querySelectorAll('.eph:not(.eph--space)'));
-      pieces.forEach((piece, i) => {
-        piece.dataset.glow = piece.textContent;
-        piece.style.setProperty('--glow-at', `${Math.round(i * Math.min(inner ? 190 : 70, 2400 / pieces.length))}ms`);
+      const words = inner && nodes[nodes.length - 1].words;
+      const pieces = words ? words.map((word) => word.el) : inner ? Array.from(inner.children) : Array.from(node.querySelectorAll('.eph:not(.eph--space)'));
+      pieces.forEach((whole, i) => {
+        for (const piece of whole.dataset.held ? whole.children : [whole]) {
+          piece.dataset.glow = piece.textContent;
+          piece.style.setProperty('--glow-at', `${Math.round(i * Math.min(inner ? 190 : 70, 2400 / pieces.length))}ms`);
+        }
       });
       void node.offsetWidth;
       node.classList.add('is-final');
@@ -616,23 +694,16 @@ window.LyricsView = (() => {
       if (layer.dots) layer.el.classList.add('is-on');
       else for (const phrase of layer.el.children) Motion.recall(phrase);
     }
-    /* Aqui cada letra é uma caixa. A luz atravessa a palavra inteira: cada letra recebe
-       a posição dela contada da própria borda, em em, que não muda com a janela. */
-    const EDGE = 0.6;         // largura da borda da luz, a mesma do CSS
-    const PAD = 0.35;
+    // Aqui todas as letras são caixas.
     function glyphPieces(phrase, groups, words, start) {
       const boxes = Array.from(phrase.querySelectorAll('.eph'));
       const size = parseFloat(getComputedStyle(phrase).fontSize) || 1;
-      return Model.wordGlyphs(groups, words, start).map(({ t, end, glyphs }) => {
-        let width = 0;
-        const own = glyphs.map((i) => {
-          const x = width;
-          width += boxes[i].offsetWidth / size;
-          return { el: boxes[i], x };
-        });
-        const rtl = RTL.test(own.map((glyph) => glyph.el.textContent).join(''));
-        for (const { el: box } of own) { box.classList.add('lyrics__word'); if (rtl) box.classList.add('is-rtl'); }
-        return { t, end, put: (lit) => own.forEach((glyph) => glyph.el.style.setProperty('--at', `${(lit * (width + EDGE + PAD) - glyph.x + PAD).toFixed(3)}em`)) };
+      return Model.wordGlyphs(groups, words, start).flatMap(({ t, end, held, glyphs }) => {
+        const own = glyphs.map((i) => boxes[i]);
+        const light = sweep(own, size);
+        const rtl = RTL.test(own.map((box) => box.textContent).join(''));
+        for (const box of own) { box.classList.add('lyrics__word'); if (rtl) box.classList.add('is-rtl'); if (held) rise(box); }
+        return [{ t, end, put: light.put }, ...(held ? swells({ t, end, held }, light) : [])];
       });
     }
     // A animação escolhida mudou depois que a linha entrou.

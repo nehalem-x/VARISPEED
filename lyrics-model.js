@@ -135,14 +135,43 @@
      depois dela vem um trecho sem voz. */
   const WORD_REST = 0.3;
   const WORD_STAY = 0.5;
+  /* A voz pode segurar uma palavra. No fim da linha, o tempo marcado às vezes inclui o
+     silêncio depois dela, então ele tem um limite. No meio, só conta como voz a espera
+     curta e sem vírgula. */
+  const HOLD = { min: 1.1, letter: 0.23, wait: 2.5, max: 4 };
+  const SYLLABLE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+  const ms = (seconds) => Math.round(seconds * 1000) / 1000;
+  function isHeld(text, lasts) {
+    const d = ms(lasts);
+    // Nessas escritas cada sinal já é uma sílaba, e vale por duas letras.
+    const count = (text.match(/[\p{L}\p{N}]/gu) || []).length + (text.match(SYLLABLE) || []).length;
+    return d >= HOLD.min && d >= HOLD.letter * count && !/\s/.test(text);
+  }
   function wordSpans(line, next) {
     return line.words.map((word, i) => {
+      const text = line.text.slice(word.from, word.to);
       // Duas vozes podem dividir a linha, cada uma com os seus tempos em ordem.
       const after = line.words[i + 1]?.t >= word.t ? line.words[i + 1] : null;
       const natural = word.t + 0.4 + 0.14 * (word.to - word.from);
-      const end = word.end ?? Math.min(natural, after ? after.t : line.end > word.t ? line.end : Infinity);
-      return { from: word.from, to: word.to, t: word.t, end: Math.max(word.t + 0.08, after ? end : Math.min(end, next - Math.min(WORD_REST, (next - word.t) * 0.3))) };
+      const waits = after && ms(after.t - word.t) <= HOLD.wait && !/[^\p{L}\p{M}\p{N}'’]$/u.test(text) && isHeld(text, after.t - word.t);
+      const long = Math.max(natural, word.t + HOLD.max);
+      const said = Math.min(long, word.end ?? Math.min(waits ? after.t : natural, after ? after.t : line.end > word.t ? line.end : Infinity));
+      const end = Math.max(word.t + 0.08, after ? said : Math.min(said, next - Math.min(WORD_REST, (next - word.t) * 0.3)));
+      return { from: word.from, to: word.to, t: word.t, end, ...((waits || word.end) && isHeld(text, end - word.t) ? { held: true } : {}) };
     });
+  }
+  /* Quanto uma letra da palavra prolongada está erguida, de 0 a 1. at é a distância dela
+     até o começo da palavra, de 0 a 1. Ela sobe quando a luz chega, espera um pouco e
+     volta; todas já voltaram SETTLE segundos depois da voz. */
+  const SETTLE = 0.35;
+  function swell(word, at, time) {
+    if (!word.held) return 0;
+    const d = word.end - word.t;
+    const up = clamp(d * 0.3, 0.35, 0.9), down = up * 0.9;
+    const from = word.t - 0.1 + at * (d - up * 0.3);
+    const back = Math.min(from + up + d * 0.15, word.end + SETTLE - down);
+    const force = 0.55 + 0.45 * clamp((d - HOLD.min) / 1.2, 0, 1);
+    return force * smooth((time - from) / up) * (1 - smooth((time - back) / down));
   }
   // Quanto da palavra já foi cantado, de 0 a 1. As pontas são arredondadas, sem tranco.
   const SOFT = 0.05;
@@ -164,12 +193,13 @@
         if (out.at(-1)?.first !== first) out.push({ first, t: words[first].t, end: 0, glyphs: [] });
         const piece = out.at(-1);
         piece.end = Math.max(piece.end, words[mine.at(-1)].end);
+        piece.held = Boolean(words[first].held) && piece.end === words[first].end;
         piece.glyphs.push(n);
       }
       at = to;
       n++;
     }
-    return out.map(({ t, end, glyphs }) => ({ t, end, glyphs }));
+    return out.map(({ t, end, held, glyphs }) => ({ t, end, held, glyphs }));
   }
 
   // O tempo de cada grupo de letras, das marcas que caem dentro dele. Sem marca, null.
@@ -439,6 +469,7 @@
     });
     return { groups, tight: LOOSE.test(text) };
   }
+  const joined = (text) => WHOLE.test(text);
   const lineFit = (text) => clamp(Math.sqrt(34 / Math.max(1, text.length)), 0.4, 1);
 
   function lengthText(seconds) {
@@ -447,5 +478,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, place, project, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, lineFit, finaleAt, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, place, project, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, lengthText, offsetText };
 });

@@ -94,8 +94,8 @@ window.LyricsVideo = (() => {
       blocks.forEach((block, j) => {
         // A luz atravessa a palavra: cada letra sabe a distância dela até o começo.
         if (list[i].words) {
-          for (const { t, end, glyphs } of Model.wordGlyphs(block.groups, list[i].words, start)) {
-            const word = { t, end, width: 0 };
+          for (const { t, end, held, glyphs } of Model.wordGlyphs(block.groups, list[i].words, start)) {
+            const word = { t, end, held, width: 0 };
             for (const n of glyphs) { Object.assign(block.glyphs[n], { word, at: word.width }); word.width += block.glyphs[n].w; }
           }
           // E cada palavra sabe quando vem para a frente.
@@ -185,14 +185,23 @@ window.LyricsVideo = (() => {
           const shine = finale(end, n, block.glyphs.length);
           const alpha = pose.alpha * (j ? 0.74 : 1);
           const word = glyph.place.pose;
-          const spot = { x: glyph.x + pose.dx + word.x, y: glyph.y + pose.dy + word.y - (shine ? shine.lift * 0.05 * block.size : 0), z: word.z };
+          // Na palavra prolongada, a letra sobe, cresce e brilha como na tela.
+          const up = glyph.word?.held ? Model.swell(glyph.word, glyph.at / (glyph.word.width + EDGE * block.size), time) : 0;
+          const spot = { x: glyph.x + pose.dx + word.x, y: glyph.y + pose.dy + word.y - ((shine ? shine.lift * 0.05 : 0) + up * 0.07) * block.size, z: word.z };
           const seen = Model.project(spot, lean, VIEW);
           const x = WIDTH / 2 + seen.x, y = MIDDLE + seen.y;
           const put = (dx) => {
             c.save();
             into(spot, lean, dx);
             if (pose.rot) c.rotate(pose.rot * Math.PI / 180);
-            if (pose.scale !== 1) c.scale(pose.scale, pose.scale);
+            const grown = pose.scale * (1 + 0.07 * up);
+            if (grown !== 1) {
+              // Cresce a partir do pé da letra, como no CSS.
+              const foot = up ? 0.33 * block.size : 0;
+              c.translate(0, foot);
+              c.scale(grown, grown);
+              c.translate(0, -foot);
+            }
             c.fillText(glyph.char, 0, 0);
             c.restore();
           };
@@ -205,6 +214,7 @@ window.LyricsVideo = (() => {
           };
           c.shadowOffsetX = AWAY * k;
           if (shine?.glow > 0.004) for (const [blur, force] of [[0.12, 0.7], [0.42, 0.7], [1, 0.5]]) shade(blur * block.size, force * shine.glow * alpha);
+          if (up > 0.004) for (const [blur, force] of [[0.14, 0.55], [0.45, 0.5]]) shade(blur * block.size, force * up * alpha);
           const solid = alpha * (shine ? shine.alpha : 1);
           const { fill, passing, at } = ink(glyph, block.size, time);
           if (pose.blur > 0.12 && passing) {
