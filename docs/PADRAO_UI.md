@@ -149,7 +149,9 @@ A tela da letra é a única com cor de fundo: as cores vêm da capa, borradas e 
 
 No modo "Uma linha por vez", a tela fica só com a linha atual e o fundo. Título, posição, velocidade e volume aparecem ao mexer o mouse, tocar na tela ou usar o teclado. A linha entra e sai com a animação de texto do app, ampliada para o tamanho da letra.
 
-Com o tempo das palavras, a linha atual começa com 42% de opacidade e fica branca da esquerda para a direita, com uma borda suave de pouco mais de meia letra. A luz espera nas pausas da voz e nada muda de lugar nem de tamanho. Buscar outro ponto da mesma linha leva a luz até lá em 0,22 s. Com movimento reduzido, cada palavra acende de uma vez. Sem esse tempo, a linha inteira acende, como sempre.
+Esse modo e o vídeo têm profundidade. A câmera vira no máximo 7,4° para os lados e 1,8° na vertical, em ritmo irregular, e continua com a música pausada. A linha chega de longe em até 1,1 s e, ao sair, passa pela câmera enquanto se desfaz; a seguinte começa a chegar antes de ela sumir. Cada palavra vem para a frente ao ser cantada, no próprio lugar, com uma sombra suave atrás. Nas letras sem o tempo das palavras, a linha inteira fica na frente. As letras não têm espessura. Nenhuma mudança é instantânea, nem ao buscar outro ponto ou pausar no meio da saída. Com movimento reduzido, a letra e o fundo ficam parados.
+
+Com o tempo das palavras, a linha atual começa com 42% de opacidade e fica branca da esquerda para a direita, com uma borda suave de pouco mais de meia letra. A luz espera nas pausas da voz. Na coluna, nada muda de lugar nem de tamanho. Buscar outro ponto da mesma linha leva a luz até lá em 0,22 s. Com movimento reduzido, cada palavra acende de uma vez. Sem esse tempo, a linha inteira acende, como sempre.
 
 Na lista de letras encontradas, cada item diz em palavras o que muda a escolha: como a letra acompanha a música e a diferença de duração. O álbum só aparece quando não repete o título. As letras com outra duração ficam atrás de "Ver outras versões".
 

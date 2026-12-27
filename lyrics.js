@@ -126,17 +126,19 @@ window.LyricsView = (() => {
         screen.drawImage(bent.canvas, x + WAVE, 0, 1, h, x, dy - WAVE, 1, h);
       }
     }
-    function draw(ts, still) {
+    function draw(ts, still, lean) {
       const dt = drawn ? Math.min(0.25, (ts - drawn) / 1000) : 0;
       if (drawn && ts - drawn < ART_MS) return;
       drawn = ts;
       if (!still) turn += dt;
       for (const blob of blobs) blob.alpha = still ? (blob.leaving ? 0 : 1) : Math.max(0, Math.min(1, blob.alpha + (blob.leaving ? -dt : dt) / 1.2));
       blobs = blobs.filter((blob) => !blob.leaving || blob.alpha > 0);
-      paint(turn);
+      paint(turn, lean);
     }
-    // O fundo num instante. O vídeo da letra pede cada quadro por aqui.
-    function paint(t) {
+    // O fundo num instante. O vídeo da letra pede cada quadro por aqui. lean é a câmera da
+    // linha única: longe, o fundo anda para o lado contrário das letras.
+    function paint(t, lean = { yaw: 0, pitch: 0 }) {
+      const sx = lean.yaw * wide / 220, sy = lean.pitch * wide / -220;
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1;
       c.fillStyle = '#000';
@@ -144,10 +146,10 @@ window.LyricsView = (() => {
       for (const blob of blobs) {
         c.globalAlpha = blob.alpha;
         const a = t * Math.PI * 2;
-        spin(blob.flat, w / 2, h / 2, wide * 1.5, a / 48);
-        spin(blob.round, w * (0.7 + 0.24 * Math.sin(a / 19)), h * (0.36 + 0.28 * Math.cos(a / 15)), wide * 0.9, -a / 26);
-        spin(blob.round, w * (0.28 + 0.24 * Math.cos(a / 17)), h * (0.68 + 0.28 * Math.sin(a / 21)), wide * 0.9, a / 31);
-        spin(blob.round, w * (0.5 + 0.34 * Math.sin(a / 23 + 2)), h * (0.5 + 0.34 * Math.cos(a / 18 + 1)), wide * 0.6, -a / 22);
+        spin(blob.flat, sx + w / 2, sy + h / 2, wide * 1.5, a / 48);
+        spin(blob.round, sx + w * (0.7 + 0.24 * Math.sin(a / 19)), sy + h * (0.36 + 0.28 * Math.cos(a / 15)), wide * 0.9, -a / 26);
+        spin(blob.round, sx + w * (0.28 + 0.24 * Math.cos(a / 17)), sy + h * (0.68 + 0.28 * Math.sin(a / 21)), wide * 0.9, a / 31);
+        spin(blob.round, sx + w * (0.5 + 0.34 * Math.sin(a / 23 + 2)), sy + h * (0.5 + 0.34 * Math.cos(a / 18 + 1)), wide * 0.6, -a / 22);
       }
       // Branco sobre a capa mais clara ainda precisa de contraste.
       c.setTransform(1, 0, 0, 1, 0, 0);
@@ -384,8 +386,12 @@ window.LyricsView = (() => {
        palavra leva um degradê próprio, e só a posição dele muda. */
     const LEAVE_MS = 360;
     const BLEND = 0.22;       // segundos para a luz chegar ao lugar novo depois de um salto
-    let told = null;          // { of, time, now, lit, from, since } da linha que está acendendo
-    let voice = Orbit.createClock();
+    const voice = Orbit.createClock();
+    let voiced = { now: -1, time: 0 };
+    function voiceAt(now) {
+      if (voiced.now !== now) voiced = { now, time: voice(host.time(), now, host.rate(), host.playing()) };
+      return voiced.time + (record?.offset || 0);
+    }
     function markWords(row) {
       const out = [];
       let at = 0;
@@ -408,12 +414,14 @@ window.LyricsView = (() => {
       }
       return out;
     }
-    // pieces: { t, end, put(aceso) }
+    // pieces: { t, end, put(valor), at(peça, tempo) }. Sem at, o valor é a luz da palavra.
     function tell(of, pieces, now) {
-      const time = voice(host.time(), now, host.rate(), host.playing()) + (record?.offset || 0);
-      const goal = pieces.map((piece) => (reduced() ? Number(time >= piece.t) : Model.sung(piece, time)));
+      const time = voiceAt(now);
+      const goal = pieces.map((piece) => (reduced() ? Number(time >= piece.t) : (piece.at || Model.sung)(piece, time)));
       const offset = record?.offset || 0;
-      if (told?.of !== of) told = { of, time, now, offset, lit: goal, from: null, since: 0 };
+      // Quem ficou sem acender por um tempo recomeça no lugar certo.
+      if (!of.told || now - of.told.now > 0.25) of.told = { time, now, offset, lit: goal, from: null, since: 0 };
+      const { told } = of;
       // Buscar outro ponto da mesma linha, ou ajustar o tempo da letra, leva a luz até lá aos poucos.
       const jumped = offset !== told.offset || Math.abs(time - told.time) > 0.1 + 3 * host.rate() * Math.min(0.1, now - told.now);
       if (jumped && !reduced()) { told.from = told.lit; told.since = now; }
@@ -461,12 +469,12 @@ window.LyricsView = (() => {
       const now = ts / 1000;
       const dt = Math.min(0.05, Math.max(0, now - lastFrame));
       lastFrame = now;
-      art.draw(ts, reduced());
+      art.draw(ts, reduced(), leaning(now, dt));
       // Com pressa, a leitura anda mais por quadro.
       listen(waiting || el.root.dataset.mode === 'clip' ? 6 : 1.5);
       if (el.root.dataset.mode === 'clip') { video.frame(); return; }
       if (!synced || !nodes.length || el.root.dataset.mode !== 'text') return;
-      if (lineView()) { paintLine(now); paintFinale(now); return; }
+      if (lineView()) { paintLine(now); paintDepth(now, dt); paintFinale(now); return; }
       const next = Model.cueRow(list, clock() + LEAD * host.rate(), host.rate());
       if (next !== active) {
         const left = nodes[active];
@@ -559,6 +567,7 @@ window.LyricsView = (() => {
     let heard = { time: -1, at: 0 };
     function clearLine() {
       clearTimeout(shown.layer?.timer);
+      layers.clear();
       el.stage.textContent = '';
       el.lineText.textContent = '';
       shown = { row: -1, out: false, layer: null };
@@ -567,11 +576,15 @@ window.LyricsView = (() => {
       const { layer } = shown;
       shown.out = true;
       if (!layer) return;
+      layer.gone = { at: performance.now() / 1000, ms };
       // Acesa, a linha some inteira, com a luz junto.
       if (lit?.el === layer.el && !reduced()) {
         lit = null;
         delete el.root.dataset.final;
-        layer.el.animate({ opacity: [1, 0] }, { duration: LIT_OUT_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)', fill: 'forwards' }).onfinish = () => layer.el.remove();
+        layer.gone.ms = LIT_OUT_MS;
+        // Letra por letra: opacidade na linha inteira achataria a profundidade de uma vez.
+        for (const glyph of layer.el.querySelectorAll('.eph')) glyph.animate({ opacity: 0 }, { duration: LIT_OUT_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)', fill: 'forwards' });
+        layer.timer = setTimeout(() => layer.el.remove(), LIT_OUT_MS);
         return;
       }
       unlight();
@@ -593,6 +606,9 @@ window.LyricsView = (() => {
       if (!layer?.el.isConnected) { showLine(shown.row); return; }
       shown.out = false;
       clearTimeout(layer.timer);
+      // Volta de onde estiver, com a velocidade que tinha.
+      if (layer.gone && layer.pose) for (const part of Object.values(layer.pose)) part.left = { d: part.now, v: part.speed };
+      layer.gone = null;
       if (layer.dots) layer.el.classList.add('is-on');
       else for (const phrase of layer.el.children) Motion.recall(phrase);
     }
@@ -638,8 +654,11 @@ window.LyricsView = (() => {
         return;
       }
       node.style.setProperty('--fit', Model.lineFit(item.text).toFixed(3));
-      const { enter, stretch } = Model.lineTiming(list, row, host.rate());
-      shown.layer = { el: node, ready: performance.now() / 1000 + (enter + 240 * stretch) / 1000 };
+      const { enter, stretch, arrive } = Model.lineTiming(list, row, host.rate());
+      const born = performance.now() / 1000;
+      const part = () => ({ now: 0, speed: 0, left: { d: 0, v: 0 } }); // left é o que falta desfazer de uma saída interrompida
+      shown.layer = { el: node, ready: born + (enter + 240 * stretch) / 1000, born, arrive, words: [], pose: { push: part(), dim: part() } };
+      layers.add(shown.layer);
       const pieces = [];
       let start = 0;
       for (const text of item.text.split('\n')) {
@@ -648,13 +667,15 @@ window.LyricsView = (() => {
         phrase.classList.toggle('is-tight', tight);
         phrase.dir = RTL.test(text) ? 'rtl' : 'ltr';
         node.append(phrase);
-        Motion.status(phrase, text, {
+        const took = Motion.status(phrase, text, {
           persist: true, caret: false, groups, intensity: LINE_FORCE, stretch, fit: enter, maxEnter: 0,
         });
         if (item.words) pieces.push(...glyphPieces(phrase, groups, item.words, start));
+        pieces.push(...addDepth(shown.layer, phrase, item.words ? Model.groupTimes(groups, item.words, start) : [], took));
         start += text.length + 1;
       }
       if (pieces.length) shown.layer.pieces = pieces;
+      placeWords();
     }
     function paintLine(now) {
       const cue = Model.lineCue(list, clock() + LEAD * host.rate(), host.rate());
@@ -665,10 +686,89 @@ window.LyricsView = (() => {
       const out = cue.out && (host.playing() || now - heard.at < 0.1) && !reduced();
       if (cue.row !== shown.row) showLine(cue.row);
       else if (shown.out && !out) keepLine();
-      else if (out && !shown.out) leaveLine(Model.lineTiming(list, cue.row, host.rate()).leave);
+      else if (out && !shown.out) leaveLine(Model.lineTiming(list, cue.row, host.rate()).exit);
       if (shown.layer?.dots && !shown.out) paintGap(shown.layer, list[shown.row], now);
-      if (shown.layer?.pieces) tell(shown.layer, shown.layer.pieces, now);
+      for (const layer of layers) if (layer.pieces) tell(layer, layer.pieces, now);
     }
+
+    /* ── profundidade ──
+       A câmera flutua na frente da letra. Cada palavra é uma camada com a sombra dela
+       atrás, e aqui só mudam transform e a opacidade da sombra: o navegador não
+       redesenha as letras. As contas ficam em Model. */
+    const { DEPTH } = Model;
+    const layers = new Set(); // as linhas na tela, contando as que ainda saem
+    let space = { unit: 0, view: 0 };
+    let tilted = false;
+    let presence = 0;         // a câmera entra e sai do fundo aos poucos quando a vista muda
+    function leaning(now, dt) {
+      if (reduced()) { presence = 0; return { yaw: 0, pitch: 0 }; }
+      const goal = lineView() && el.root.dataset.mode === 'text' ? 1 : 0;
+      presence += (goal - presence) * (1 - Math.exp(-dt * 2.5));
+      const { yaw, pitch } = Model.camera(now);
+      return { yaw: yaw * presence, pitch: pitch * presence };
+    }
+    // Cria a sombra de cada palavra e devolve as que vêm para a frente com a voz.
+    function addDepth(layer, phrase, times, took) {
+      const letters = phrase.querySelectorAll('.eph').length;
+      let from = 0;
+      return Array.from(phrase.querySelectorAll('.eph-word')).flatMap((node, i) => {
+        const shade = document.createElement('span');
+        shade.className = 'lyrics__shade';
+        shade.dataset.text = node.textContent.trim();
+        node.prepend(shade);
+        const word = { el: node, shade, up: 0, timed: Boolean(times[i]), delay: took * from / letters };
+        from += node.querySelectorAll('.eph').length;
+        layer.words.push(word);
+        return times[i] ? [{ ...times[i], at: Model.lift, put: (up) => { word.up = up; } }] : [];
+      });
+    }
+    function placeWords() {
+      const unit = parseFloat(getComputedStyle(el.stage).fontSize) || 16;
+      space = { unit, view: unit * DEPTH.view };
+      const middle = [el.stage.offsetWidth / 2, el.stage.offsetHeight / 2];
+      for (const layer of layers) for (const word of layer.words) {
+        let x = word.el.offsetWidth / 2 - middle[0], y = word.el.offsetHeight / 2 - middle[1];
+        for (let node = word.el; node && node !== el.stage; node = node.offsetParent) { x += node.offsetLeft; y += node.offsetTop; }
+        const size = parseFloat(getComputedStyle(word.el).fontSize) || unit;
+        Object.assign(word, { x, y, size, front: Model.reach(size, word.el.offsetWidth, unit) });
+      }
+    }
+    function paintDepth(now, dt) {
+      for (const layer of layers) if (!layer.el.isConnected) layers.delete(layer);
+      if (reduced()) {
+        if (tilted) for (const node of [el.stage, ...el.stage.querySelectorAll('.eph-word, .lyrics__shade')]) { node.style.transform = ''; node.style.opacity = ''; }
+        tilted = false;
+        return;
+      }
+      tilted = true;
+      const { unit, view } = space;
+      const lean = Model.camera(now);
+      el.stage.style.transform = `perspective(${view || 1}px) rotateX(${lean.pitch.toFixed(4)}deg) rotateY(${lean.yaw.toFixed(4)}deg)`;
+      for (const layer of layers) {
+        const { gone, born, arrive, words, pose } = layer;
+        // Num salto a saída é curta, e a linha anda menos para não passar correndo.
+        const out = gone ? Model.leaving((now - gone.at) * 1000, gone.ms) : { push: 0, dim: 0 };
+        for (const key of ['push', 'dim']) {
+          const { left, now: before } = pose[key];
+          pose[key].left = Model.springStep(left.d, left.v, dt);
+          pose[key].now = out[key] + pose[key].left.d;
+          if (dt) pose[key].speed = (pose[key].now - before) / dt;
+        }
+        for (const word of words) {
+          const come = Model.entering((now - born) * 1000, word.delay, arrive);
+          const { x, y, z, shade } = Model.place(word, { up: word.up, ...come, push: pose.push.now, dim: pose.dim.now }, unit, lean);
+          word.el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px)`;
+          word.shade.style.transform = `translate3d(0, ${shade.y.toFixed(4)}em, ${shade.z.toFixed(2)}px)`;
+          word.shade.style.opacity = shade.alpha.toFixed(3);
+        }
+      }
+    }
+    // Escondido, o palco mede zero: ficam as medidas boas. Desenhar já evita um quadro fora do lugar.
+    new ResizeObserver(() => {
+      if (!el.stage.offsetWidth) return;
+      placeWords();
+      if (lineView()) paintDepth(performance.now() / 1000, 0);
+    }).observe(el.stage);
     function layout() {
       const form = el.root.dataset.mode === 'form';
       const clip = el.root.dataset.mode === 'clip';

@@ -3838,12 +3838,14 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
 /* uma linha por vez: só a linha atual, no centro. Música e controles aparecem
    com o mouse, o toque ou o teclado e somem depois. */
 .lyrics__line { position: relative; grid-area: 1 / 1; min-width: 0; min-height: 0; padding: 0 var(--lyrics-pad); }
-.lyrics__stage { display: grid; place-items: center; height: 100%; }
+/* O tamanho da letra fica no palco: a distância até a câmera é contada nele. */
+.lyrics__stage { position: relative; display: grid; place-items: center; height: 100%; font-size: clamp(2.25rem, min(6.4vw, 13vh), 6.5rem); pointer-events: none; }
+.lyrics__stage, .lyrics__shown, .lyrics__shown p, .lyrics__shown .eph-word { transform-style: preserve-3d; }
 .lyrics__shown {
   grid-area: 1 / 1;
-  max-width: min(100%, 1280px);
+  max-width: min(94%, 1280px);
   color: #fff;
-  font: 700 calc(clamp(2.25rem, min(6.4vw, 13vh), 6.5rem) * var(--fit, 1)) / 1.16 var(--font-display);
+  font: 700 calc(1em * var(--fit, 1)) / 1.16 var(--font-display);
   letter-spacing: -0.02em;
   text-align: center;
   text-wrap: balance;
@@ -3851,8 +3853,16 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
 .lyrics__shown p { margin: 0; }
 /* O espaço vai metade para cada lado da palavra: no fim da linha, ele tiraria o texto do centro. */
 .lyrics__shown p:not(.is-tight) .eph--space { display: none; }
-.lyrics__shown p:not(.is-tight) .eph-word { margin-inline: 0.13em; }
-.lyrics__shown p + p { margin-top: 0.3em; opacity: 0.74; font-size: 0.62em; }
+.lyrics__shown p:not(.is-tight) .eph-word { margin-inline: 0.17em; }
+/* A cor, e não a opacidade: opacidade no bloco achataria a profundidade das palavras. */
+.lyrics__shown p + p { margin-top: 0.3em; color: rgb(255 255 255 / 0.74); font-size: 0.62em; }
+.lyrics__shown p + p .lyrics__word { --tone: 0.74; --dim: 0.31; }
+.lyrics__shown .eph-word { position: relative; will-change: transform; }
+/* A frase não pode ter caixa: entre o parágrafo e as palavras, ela achataria a profundidade. */
+.lyrics__shown .eph-phrase { display: contents; }
+/* A sombra fica atrás da palavra e aparece quando ela vem para a frente. */
+.lyrics__shade { position: absolute; inset: 0; color: transparent; text-shadow: 0 0 0.2em rgb(0 0 0 / 0.9); white-space: pre; opacity: 0; will-change: transform, opacity; }
+.lyrics__shade::before { content: attr(data-text); }
 .lyrics__shown.lyrics__row--gap { height: auto; }
 .lyrics[data-view='line'] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .lyrics[data-view='line'] .lyrics__side { display: contents; }
@@ -3890,6 +3900,7 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
 }
 @media (prefers-contrast: more) {
   .lyrics__shown, .lyrics__row.has-words.is-on > span { --dim: 0.62; }
+  .lyrics__shown p + p .lyrics__word { --dim: 0.46; }
   .lyrics__art { display: none; }
   .lyrics__row > span,
   .lyrics[data-final]:not([data-free]) .lyrics__row:not(.is-on, :focus-visible) > span { opacity: 0.78; filter: none; }

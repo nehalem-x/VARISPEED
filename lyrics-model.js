@@ -172,6 +172,17 @@
     return out.map(({ t, end, glyphs }) => ({ t, end, glyphs }));
   }
 
+  // O tempo de cada grupo de letras, das marcas que caem dentro dele. Sem marca, null.
+  function groupTimes(groups, words, start = 0) {
+    let at = start;
+    return groups.map((group) => {
+      const from = at;
+      at += group.join('').length;
+      const mine = words.filter((word) => word.from < at && word.to > from);
+      return mine.length ? { t: Math.min(...mine.map((word) => word.t)), end: Math.max(...mine.map((word) => word.end)) } : null;
+    });
+  }
+
   function activeRow(list, time) {
     let lo = 0, hi = list.length;
     while (lo < hi) {
@@ -307,12 +318,19 @@
   const rowDelay = (row, active) => 0.08 + 0.05 * clamp(row - active + 1, 0, 9);
 
   /* ── uma linha só ──
-     A linha some um pouco antes da próxima, para uma não entrar por cima da outra.
+     A linha começa a sair um pouco antes da próxima e termina enquanto ela chega.
      Os prazos contam no relógio de quem ouve: a velocidade encurta ou alonga. */
   const LINE_OUT = 340;
   const GLYPH_MS = 235;         // o glifo mais lento de Motion.ephemeral
   function lineTiming(list, i, rate = 1) {
-    const span = list[i + 1] ? (list[i + 1].t - list[i].t) / rate * 1000 : Infinity;
+    const length = (n) => (list[n + 1] ? (list[n + 1].t - list[n].t) / rate * 1000 : Infinity);
+    const span = length(i);
+    const { enter, stretch, leave } = glyphTiming(list, i, rate, span);
+    // Ao passar pela câmera, a linha ainda se desfaz enquanto a próxima vem de longe.
+    const exit = leave && Math.min(560, leave + Math.min(320, length(i + 1) * 0.25));
+    return { enter, stretch, leave, exit, arrive: Math.min(1100, span * 0.5) };
+  }
+  function glyphTiming(list, i, rate, span) {
     // Com o tempo das palavras, a frase chega logo: é a luz que segue a voz.
     if (list[i].words) {
       const next = list[i + 1];
@@ -333,6 +351,61 @@
     const row = cueRow(list, time, rate);
     if (row < 0 || !list[row + 1]) return { row, out: false };
     return { row, out: (startOf(list, row + 1, rate) - time) / rate * 1000 < lineTiming(list, row, rate).leave };
+  }
+
+  /* ── profundidade ──
+     Na linha única, as letras ficam num espaço com câmera. A linha chega de longe, cada
+     palavra vem para perto quando é cantada e a linha passa pela câmera ao sair. As
+     medidas são em tamanhos de letra da tela, e view é a distância até a câmera. */
+  const DEPTH = { view: 8.3, back: -0.28, front: 0.35, far: -3.6, past: 2.4, shade: -0.83 };
+  const smooth = (x) => { const p = clamp(x, 0, 1); return p * p * (3 - 2 * p); };
+  // Dois balanços de tempos diferentes: a câmera flutua e não parece um pêndulo.
+  const camera = (t) => ({ yaw: 5.2 * Math.sin(t * 0.52) + 2.2 * Math.sin(t * 0.31 + 1), pitch: 1.8 * Math.sin(t * 0.37 + 0.6) });
+  // Quanto a palavra já veio para a frente. Começa um pouco antes da voz e passa do fim dela.
+  const lift = (word, time) => smooth((time - word.t + LEAD) / (Math.max(0.5, word.end - word.t) + 0.35));
+  // Uma mola sem balanço que parte parada: a letra já aparece antes de a palavra andar.
+  const rest = (p) => 1 - (1 + 7 * p) * Math.exp(-7 * p);
+  const arrival = (age, ms) => (ms > 0 ? rest(clamp(age / ms, 0, 1)) / rest(1) : 1);
+  const passing = (age, ms) => smooth(age / (ms || 1)) ** 2;
+  // Até onde a palavra pode vir sem encostar na vizinha. unit é o tamanho sem encolher.
+  const reach = (size, width, unit) => Math.min(DEPTH.front * size, 0.08 * size * DEPTH.view * unit / (width / 2 || 1));
+  // A chegada. A palavra espera a primeira letra dela aparecer; line é o avanço da linha
+  // inteira. Com pouco tempo a linha vem de mais perto, para não passar correndo.
+  function entering(age, delay, ms) {
+    const far = DEPTH.far * Math.min(1, ms / 700);
+    const come = arrival(age - delay, ms);
+    return { come, deep: far * (1 - come), line: far * (1 - arrival(age, ms)) };
+  }
+  // A saída: quanto a linha já andou para a câmera e quanto da sombra já sumiu.
+  const leaving = (age, ms) => ({ push: DEPTH.past * Math.min(1, ms / 420) * passing(age, ms), dim: smooth(age * 1.5 / (ms || 1)) });
+  /* Onde a palavra está. x e y contam do centro da tela, size é o tamanho da letra e front,
+     o lugar dela depois de cantada (reach). Perto da câmera tudo se afasta do centro: o
+     deslocamento desfaz isso, e os centros seguem só o avanço da linha. Assim uma palavra
+     que chega depois não passa por cima da vizinha, nem com a câmera virada (lean). A palavra
+     sem tempo já fica na frente. */
+  function place(word, { up, come, deep, line, push, dim }, unit, lean) {
+    const back = DEPTH.back * word.size, view = DEPTH.view * unit;
+    const z = (word.timed ? back + (word.front - back) * up : 0) + deep * unit;
+    const stay = (view - z) / (view - line * unit) - 1;
+    const near = word.timed ? up : 0.6;
+    const [side, tall] = [lean.yaw, lean.pitch].map((deg) => (line - deep) * unit * Math.tan(deg * Math.PI / 180));
+    return {
+      x: word.x * stay + side, y: word.y * stay - tall, z: z + push * unit,
+      shade: { y: 0.05 + 0.08 * near, z: DEPTH.shade * unit, alpha: 0.42 * near * come * come * (1 - Math.min(1, dim)) },
+    };
+  }
+  /* O mesmo que perspective(view) rotateX(pitch) rotateY(yaw) no CSS. Devolve o ponto na
+     tela e a matriz que deforma o que está em volta dele. */
+  function project({ x, y, z }, { yaw, pitch }, view) {
+    const [sy, cy, sp, cp] = [yaw, pitch].flatMap((deg) => [Math.sin(deg * Math.PI / 180), Math.cos(deg * Math.PI / 180)]);
+    const side = x * cy + z * sy, deep = z * cy - x * sy;
+    const tall = y * cp - deep * sp, near = y * sp + deep * cp;
+    const scale = view / (view - near), k = scale * scale / view;
+    return {
+      x: side * scale, y: tall * scale, scale,
+      a: cy * scale - side * k * sy * cp, b: sy * sp * scale - tall * k * sy * cp,
+      c: side * k * sp, d: cp * scale + tall * k * sp,
+    };
   }
 
   /* ── desfecho ──
@@ -373,5 +446,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, wordGlyphs, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, lineFit, finaleAt, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, place, project, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, lineFit, finaleAt, lengthText, offsetText };
 });

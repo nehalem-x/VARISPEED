@@ -309,7 +309,7 @@ test('uma linha só: entrar, assentar e sair cabem na linha, em qualquer velocid
     const { enter, stretch, leave } = L.lineTiming(rows, row, rate);
     assert.ok(enter + 235 * stretch + leave <= span / rate, `${row} ${rate}`);
   }
-  assert.deepEqual(L.lineTiming(rows, 2, 1), { enter: 1800, stretch: 2, leave: 0 });
+  assert.deepEqual(L.lineTiming(rows, 2, 1), { enter: 1800, stretch: 2, leave: 0, exit: 0, arrive: 1100 });
 });
 test('uma linha só: as peças da animação respeitam cada escrita', () => {
   const joined = (text) => L.linePieces(text).groups.map((group) => group.join(''));
@@ -346,4 +346,119 @@ test('duração arredonda minutos e segundos juntos', () => {
 });
 test('ajuste escrito em português', () => {
   assert.deepEqual([0, 0.25, -1.5].map(L.offsetText), ['0,00 s', '+0,25 s', '−1,50 s']);
+});
+
+/* ── profundidade ── */
+test('câmera: anda pouco, devagar e sem saltos', () => {
+  let last = L.camera(0), fast = 0;
+  for (let t = 0; t < 120; t += 1 / 60) {
+    const now = L.camera(t);
+    assert.ok(Math.abs(now.yaw) < 7.5 && Math.abs(now.pitch) < 2);
+    fast = Math.max(fast, Math.abs(now.yaw - last.yaw) * 60);
+    last = now;
+  }
+  assert.ok(fast < 4, `${fast} graus por segundo`);
+});
+test('profundidade: a palavra vem para a frente aos poucos e fica lá', () => {
+  for (const word of [{ t: 5, end: 5.1 }, { t: 5, end: 8 }]) {
+    let last = 0;
+    for (let time = 4; time < 10; time += 1 / 60) {
+      const now = L.lift(word, time);
+      assert.ok(now >= last && now - last < 0.05);
+      last = now;
+    }
+    assert.deepEqual([L.lift(word, 4.8), last], [0, 1]);
+  }
+});
+const still = { up: 1, come: 1, deep: 0, line: 0, push: 0, dim: 0 };
+const wordAt = (x, width, size = 100) => ({ x, y: 0, width, size, timed: true, front: L.reach(size, width, 100) });
+const straight = { yaw: 0, pitch: 0 };
+// A palavra na tela: centro e metade da largura.
+function drawn(word, pose, lean = straight) {
+  const to = L.place(word, pose, 100, lean);
+  const { x, scale } = L.project({ x: word.x + to.x, y: word.y + to.y, z: to.z }, lean, 100 * L.DEPTH.view);
+  return { x, half: word.width / 2 * scale, scale };
+}
+test('profundidade: a palavra cantada cresce em volta do próprio centro, sem encostar na vizinha', () => {
+  for (const [x, width, size] of [[400, 80, 100], [-300, 700, 100], [0, 1200, 100], [500, 150, 45]]) {
+    const word = wordAt(x, width, size);
+    const from = drawn(word, { ...still, up: 0 }), to = drawn(word, still);
+    assert.ok(Math.abs(from.x - x) < 1e-9 && Math.abs(to.x - x) < 1e-9);
+    assert.ok(to.scale > from.scale && to.half - width / 2 < 0.09 * size);
+  }
+});
+test('profundidade: na chegada nenhuma palavra passa por cima da outra nem corre', () => {
+  const cases = [[1100, 1800], [1100, 700], [500, 250], [200, 100], [100, 50]].flatMap((times) => [100, 40].flatMap((size) => [0, 7.4, -7.4].map((yaw) => [...times, size, yaw])));
+  for (const [ms, took, size, yaw] of cases) {
+    const lean = { yaw, pitch: yaw / 5 };
+    const words = [2.6, 1.2, 0.6, 3, 1.5].map((em) => ({ width: em * size }));
+    let x = -(8.9 + 0.34 * 4) * size / 2;
+    for (const word of words) { Object.assign(word, wordAt(x + word.width / 2, word.width, size)); x += word.width + 0.34 * size; }
+    let last = null;
+    for (let age = 0; age <= took + ms + 50; age += 1000 / 60) {
+      const now = words.map((word, i) => drawn(word, { ...still, up: 0, ...L.entering(age, took * i / words.length, ms) }, lean));
+      now.forEach((word, i) => {
+        if (i) assert.ok(word.x - word.half > now[i - 1].x + now[i - 1].half, `${ms} ${size} ${yaw} ${age} ${i}`);
+        if (last) assert.ok(word.scale >= last[i].scale - 2e-3 && word.scale - last[i].scale < 0.035, `${ms} ${word.scale - last[i].scale}`);
+      });
+      last = now;
+    }
+    if (!yaw) last.forEach((word, i) => assert.ok(Math.abs(word.x - words[i].x) < 1e-6));
+  }
+});
+test('profundidade: a saída vem para a câmera, não a atravessa e apaga a sombra aos poucos', () => {
+  for (const ms of [160, 340, 560]) {
+    let last = { push: 0, dim: 0 };
+    for (let age = 0; age <= ms + 20; age += 1000 / 60) {
+      const now = L.leaving(age, ms);
+      assert.ok(now.push >= last.push && now.dim >= last.dim && now.push - last.push < 0.35 && now.dim - last.dim < 0.25);
+      last = now;
+    }
+    assert.ok(last.dim === 1 && last.push > 0.5 && last.push + L.DEPTH.front < L.DEPTH.view / 2);
+  }
+  const { z, shade } = L.place(wordAt(0, 100), { ...still, push: 1 }, 100, straight);
+  assert.ok(z > 100 && shade.z < 0 && shade.alpha > 0.4);
+  assert.equal(L.place(wordAt(0, 100), { ...still, dim: 1.2 }, 100, straight).shade.alpha, 0);
+  assert.equal(L.place(wordAt(0, 100), { ...still, up: 0 }, 100, straight).shade.alpha, 0);
+});
+test('profundidade: a conta do vídeo é a mesma do CSS', () => {
+  const view = 900, rad = Math.PI / 180;
+  const times = (a, b) => a.map((row) => b[0].map((_, j) => row.reduce((sum, v, n) => sum + v * b[n][j], 0)));
+  for (const cam of [{ yaw: 6, pitch: -2 }, { yaw: -7, pitch: 1.5 }]) {
+    const [cy, sy, cp, sp] = [Math.cos(cam.yaw * rad), Math.sin(cam.yaw * rad), Math.cos(cam.pitch * rad), Math.sin(cam.pitch * rad)];
+    // As matrizes da especificação de transform: perspective(), rotateX() e rotateY().
+    const matrix = [
+      [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, -1 / view, 1]],
+      [[1, 0, 0, 0], [0, cp, -sp, 0], [0, sp, cp, 0], [0, 0, 0, 1]],
+      [[cy, 0, sy, 0], [0, 1, 0, 0], [-sy, 0, cy, 0], [0, 0, 0, 1]],
+    ].reduce(times);
+    const css = ({ x, y, z }) => { const [px, py, , w] = times(matrix, [[x], [y], [z], [1]]).flat(); return [px / w, py / w]; };
+    for (const at of [{ x: 210, y: -40, z: 25 }, { x: -480, y: 160, z: -300 }]) {
+      const p = L.project(at, cam, view), h = 1e-4, [x, y] = css(at);
+      const [ax, ay] = css({ ...at, x: at.x + h }), [bx, by] = css({ ...at, y: at.y + h });
+      [[p.x, x], [p.y, y], [p.a, (ax - x) / h], [p.b, (ay - y) / h], [p.c, (bx - x) / h], [p.d, (by - y) / h]]
+        .forEach(([a, b]) => assert.ok(Math.abs(a - b) < 1e-4, `${a} ${b}`));
+    }
+  }
+});
+test('profundidade: chegada e saída começam e terminam sem tranco', () => {
+  assert.deepEqual([L.arrival(-1, 500), L.arrival(0, 500), L.arrival(500, 500), L.arrival(900, 0)], [0, 0, 1, 1]);
+  assert.deepEqual([L.passing(-1, 500), L.passing(500, 500), L.passing(900, 500)], [0, 1, 1]);
+  assert.ok(L.passing(8, 500) < 1e-4 && L.arrival(8, 500) < 0.01 && L.arrival(492, 500) > 0.999);
+});
+test('profundidade: a linha que sai acaba antes de a seguinte precisar sair', () => {
+  const rows = L.rows(L.parse('[00:01.00]Um\n[00:01.40]Dois\n[00:02.60]<00:02.60>Tres <00:03.00>vozes<00:04.00>\n[00:30.00]Quatro').lines);
+  assert.ok(rows.some((row) => row.gap) && rows.some((row) => row.words));
+  assert.equal(L.lineTiming(rows, rows.length - 1, 1).exit, 0);
+  for (const rate of [0.5, 1, 2]) rows.forEach((row, i) => {
+    const { leave, exit, arrive } = L.lineTiming(rows, i, rate);
+    const span = (n) => (rows[n + 1] ? (rows[n + 1].t - rows[n].t) / rate * 1000 : Infinity);
+    assert.ok(exit >= leave && exit <= 560 && exit - leave <= span(i + 1) * 0.25 + 1e-6);
+    assert.ok(arrive <= 1100 && arrive <= span(i) * 0.5);
+  });
+});
+test('profundidade: o tempo de cada grupo vem das marcas dentro dele', () => {
+  const { groups } = L.linePieces('Uma inventada, fim');
+  const words = [{ from: 0, to: 3, t: 1, end: 2 }, { from: 4, to: 9, t: 2, end: 3 }, { from: 9, to: 14, t: 3, end: 5 }];
+  assert.deepEqual(L.groupTimes(groups, words), [{ t: 1, end: 2 }, { t: 2, end: 5 }, null]);
 });

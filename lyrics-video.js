@@ -24,6 +24,8 @@ window.LyricsVideo = (() => {
   const RTL = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u;
   const DIM = 0.42;             // a parte da frase que ainda não foi cantada, como na tela
   const BANDS = 12;             // fatias de uma letra borrada com a luz passando
+  const SIZE = 138;             // tamanho da letra numa linha curta
+  const MIDDLE = 1010;          // altura em que a letra fica
   const EDGE = 0.6;             // borda da luz, em tamanhos de letra
   const FONT = () => getComputedStyle(document.documentElement).getPropertyValue('--font-display');
 
@@ -55,25 +57,29 @@ window.LyricsVideo = (() => {
         });
         return { glyphs, width: x };
       });
-      const gap = tight ? 0 : size * 0.26;
+      const gap = tight ? 0 : size * 0.34;
       const lines = V.wrap(words.map((word) => word.width), gap, WIDTH - SIDE * 2);
       const glyphs = [];
+      const places = [];            // o centro de cada palavra, na ordem do texto
       lines.forEach((line, n) => {
         let x = (rtl ? 1 : -1) * line.width / 2;
         for (const i of line.items) {
           const left = rtl ? x - words[i].width : x;
-          for (const glyph of words[i].glyphs) glyphs.push({ char: glyph.char, x: left + glyph.x + glyph.w / 2, y: (n + 0.5) * size * 1.16, w: glyph.w });
+          const y = (n + 0.5) * size * 1.16;
+          const place = { text: groups[i].join('').trim(), x: left + words[i].width / 2, y, size, first: glyphs.length, front: Model.reach(size, words[i].width, SIZE) };
+          places.push(place);
+          for (const glyph of words[i].glyphs) glyphs.push({ char: glyph.char, x: left + glyph.x + glyph.w / 2, y, w: glyph.w, place });
           x += (rtl ? -1 : 1) * (words[i].width + gap);
         }
       });
-      return { size, rtl, glyphs, height: lines.length * size * 1.16, width: Math.max(...lines.map((line) => line.width)) };
+      return { size, rtl, groups, glyphs, places, height: lines.length * size * 1.16, width: Math.max(...lines.map((line) => line.width)) };
     }
     function row(i, rate) {
       const key = `${i} ${rate}`;
       if (rows.has(key)) return rows.get(key);
-      const { enter, stretch, leave } = Model.lineTiming(list, i, rate);
+      const { enter, stretch, exit, arrive } = Model.lineTiming(list, i, rate);
       const texts = list[i].text.split('\n');
-      let base = 138 * Model.lineFit(list[i].text);
+      let base = SIZE * Model.lineFit(list[i].text);
       let blocks;
       // Uma palavra comprida ou um verso enorme encolhe até caber.
       for (let n = 0; n < 12; n++, base *= 0.9) {
@@ -85,18 +91,24 @@ window.LyricsVideo = (() => {
       let start = 0;
       blocks.forEach((block, j) => {
         // A luz atravessa a palavra: cada letra sabe a distância dela até o começo.
-        if (list[i].words) for (const { t, end, glyphs } of Model.wordGlyphs(Model.linePieces(texts[j]).groups, list[i].words, start)) {
-          const word = { t, end, width: 0 };
-          for (const n of glyphs) { Object.assign(block.glyphs[n], { word, at: word.width }); word.width += block.glyphs[n].w; }
+        if (list[i].words) {
+          for (const { t, end, glyphs } of Model.wordGlyphs(block.groups, list[i].words, start)) {
+            const word = { t, end, width: 0 };
+            for (const n of glyphs) { Object.assign(block.glyphs[n], { word, at: word.width }); word.width += block.glyphs[n].w; }
+          }
+          // E cada palavra sabe quando vem para a frente.
+          Model.groupTimes(block.groups, list[i].words, start).forEach((voice, n) => Object.assign(block.places[n], { voice, timed: Boolean(voice) }));
         }
         start += texts[j].length + 1;
         if (j) y += block.size * 0.3;
-        block.y = y;
+        for (const spot of [...block.glyphs, ...block.places]) spot.y += y;
         y += block.height;
         block.plan = V.glyphPlan(block.glyphs.map((glyph) => glyph.char), { fit: enter, stretch, seed: i * 7 + j });
-        block.outs = block.glyphs.map((_, n) => ({ at: n * leave * 0.35 / block.glyphs.length, dur: Math.max(1, leave * 0.6) }));
+        block.outs = block.glyphs.map((_, n) => ({ at: n * exit * 0.35 / block.glyphs.length, dur: Math.max(1, exit * 0.6) }));
       });
-      const made = { blocks, height: y, leave };
+      // Daqui em diante, x e y contam do centro da letra, onde a câmera aponta.
+      for (const block of blocks) for (const spot of [...block.glyphs, ...block.places]) spot.y -= y / 2;
+      const made = { blocks, arrive, exit };
       rows.set(key, made);
       return made;
     }
@@ -128,25 +140,55 @@ window.LyricsVideo = (() => {
       return { fill, passing: true, at: (dx) => DIM + (1 - DIM) * Math.min(1, Math.max(0, side * (x - dx) / edge)) };
     }
 
-    function drawRow(i, time, age, gone, end, rate) {
-      const { blocks, height } = row(i, rate);
-      const top = 1010 - height / 2;
+    const VIEW = Model.DEPTH.view * SIZE;
+    // Leva o desenho para um ponto do espaço, deformado como a câmera vê. dx só desloca.
+    function into(at, lean, dx = 0) {
+      const p = Model.project(at, lean, VIEW);
+      c.transform(p.a, p.b, p.c, p.d, WIDTH / 2 + p.x + dx, MIDDLE + p.y);
+      return p.scale;
+    }
+    // A sombra fica atrás das palavras: todas entram antes da primeira letra.
+    function drawShades(block, lean) {
+      c.shadowOffsetX = AWAY * k;
+      for (const { text, x, y, pose } of block.places) {
+        const { shade } = pose;
+        if (shade.alpha < 0.004) continue;
+        c.save();
+        c.letterSpacing = `${-0.02 * block.size}px`;
+        c.shadowColor = `rgb(0 0 0 / ${0.9 * shade.alpha})`;
+        const scale = into({ x: x + pose.x, y: y + pose.y + shade.y * block.size, z: pose.z + shade.z }, lean, -AWAY);
+        c.shadowBlur = 0.2 * block.size * scale * k;
+        c.fillText(text, 0, 0);
+        c.restore();
+      }
+      c.shadowOffsetX = 0;
+    }
+
+    function drawRow(i, time, age, gone, end, rate, lean) {
+      const { blocks, arrive, exit } = row(i, rate);
+      const out = gone > 0 ? Model.leaving(gone, exit) : { push: 0, dim: 0 };
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       blocks.forEach((block, j) => {
         c.font = `700 ${block.size}px ${family}`;
         c.direction = block.rtl ? 'rtl' : 'ltr';
+        for (const place of block.places) {
+          place.pose = Model.place(place, { up: place.timed ? Model.lift(place.voice, time) : 0, ...Model.entering(age, block.plan[place.first].at, arrive), ...out }, SIZE, lean);
+        }
+        drawShades(block, lean);
         block.glyphs.forEach((glyph, n) => {
           if (glyph.char === ' ') return;
           const pose = V.glyphPose(block.plan[n], age, gone, block.outs[n]);
           if (pose.alpha <= 0.002) return;
           const shine = finale(end, n, block.glyphs.length);
           const alpha = pose.alpha * (j ? 0.74 : 1);
-          const x = WIDTH / 2 + glyph.x + pose.dx;
-          const y = top + block.y + glyph.y + pose.dy - (shine ? shine.lift * 0.05 * block.size : 0);
+          const word = glyph.place.pose;
+          const spot = { x: glyph.x + pose.dx + word.x, y: glyph.y + pose.dy + word.y - (shine ? shine.lift * 0.05 * block.size : 0), z: word.z };
+          const seen = Model.project(spot, lean, VIEW);
+          const x = WIDTH / 2 + seen.x, y = MIDDLE + seen.y;
           const put = (dx) => {
             c.save();
-            c.translate(x + dx, y);
+            into(spot, lean, dx);
             if (pose.rot) c.rotate(pose.rot * Math.PI / 180);
             if (pose.scale !== 1) c.scale(pose.scale, pose.scale);
             c.fillText(glyph.char, 0, 0);
@@ -155,7 +197,7 @@ window.LyricsVideo = (() => {
           /* Borrão e brilho são a sombra de uma letra que fica fora do quadro. O filtro
              do canvas dá o mesmo resultado, mas redesenha o quadro inteiro a cada letra. */
           const shade = (blur, force) => {
-            c.shadowBlur = blur * k;
+            c.shadowBlur = blur * seen.scale * k;
             c.shadowColor = `rgb(255 255 255 / ${force})`;
             put(-AWAY);
           };
@@ -165,7 +207,7 @@ window.LyricsVideo = (() => {
           const { fill, passing, at } = ink(glyph, block.size, time);
           if (pose.blur > 0.12 && passing) {
             // A sombra tem uma cor só: em fatias, ela segue a luz que passa pela letra.
-            const side = glyph.w / 2 + pose.blur * 4;
+            const side = (glyph.w / 2 + pose.blur * 4) * seen.scale;
             const step = side * 2 / BANDS;
             for (let b = 0; b < BANDS; b++) {
               const [from, to] = [b, b + 1].map((n) => Math.round((x - side + n * step) * k) / k);
@@ -173,7 +215,7 @@ window.LyricsVideo = (() => {
               c.beginPath();
               c.rect(from, y - block.size * 2, to - from, block.size * 4);
               c.clip();
-              shade(pose.blur * 2, solid * at((from + to) / 2 - x));
+              shade(pose.blur * 2, solid * at(((from + to) / 2 - x) / seen.scale));
               c.restore();
             }
           } else if (pose.blur > 0.12) shade(pose.blur * 2, solid * at(0));
@@ -187,9 +229,11 @@ window.LyricsVideo = (() => {
         });
       });
     }
-    function drawGap(item, now, age, left, seconds) {
+    function drawGap(item, now, age, left, seconds, lean) {
+      c.save();
+      into({ x: 0, y: 0, z: 0 }, lean);
       const sound = track?.at(now - offset);
-      if (sound) Orbit.draw(c, WIDTH / 2, 1010, 124, sound, Orbit.presence(age, left));
+      if (sound) Orbit.draw(c, 0, 0, 124, sound, Orbit.presence(age, left));
       const fill = Model.gapFill(item, now);
       const show = V.easeOut(age / 0.6) * (1 - V.easeOut(1 - left / 0.26));
       const size = (0.7 + 0.3 * show) * (1 + 0.07 * Math.sin(seconds * 1.6));
@@ -197,10 +241,10 @@ window.LyricsVideo = (() => {
       fill.forEach((amount, i) => {
         c.globalAlpha = show * (0.25 + 0.75 * amount);
         c.beginPath();
-        c.arc(WIDTH / 2 + (i - 1) * 72 * size, 1010, 22 * size, 0, Math.PI * 2);
+        c.arc((i - 1) * 72 * size, 0, 22 * size, 0, Math.PI * 2);
         c.fill();
       });
-      c.globalAlpha = 1;
+      c.restore();
     }
 
     function cut(text, font, max) {
@@ -236,7 +280,8 @@ window.LyricsVideo = (() => {
     function draw(seconds, { clip, rate, duration }) {
       k = canvas.width / WIDTH;
       c.setTransform(k, 0, 0, k, 0, 0);
-      paper.paint(40 + seconds);
+      const lean = Model.camera(seconds);
+      paper.paint(40 + seconds, lean);
       c.imageSmoothingQuality = 'low'; // a imagem já é um borrão
       c.drawImage(back, 0, 0, WIDTH, HEIGHT);
       drawHeading();
@@ -254,10 +299,15 @@ window.LyricsVideo = (() => {
       const age = (now - start(i)) / rate;
       // A linha que já estava na tela no começo aparece pronta: esse quadro vira a capa do vídeo.
       const ready = start(i) <= first;
-      if (item.gap) { drawGap(item, time, ready ? 9 : age, next, seconds); return; }
-      const leave = Model.lineTiming(list, i, rate).leave;
+      // A linha anterior ainda passa pela câmera enquanto esta chega de longe.
+      const before = !ready && list[i - 1] && !list[i - 1].gap ? Model.lineTiming(list, i - 1, rate) : null;
+      const passed = before ? before.leave + age * 1000 : 0;
+      const drawBefore = () => { if (before && passed < before.exit) drawRow(i - 1, time, start(i - 1) <= first ? 1e6 : (now - start(i - 1)) / rate * 1000, passed, -1, rate, lean); };
+      if (item.gap) { drawGap(item, time, ready ? 9 : age, next, seconds, lean); drawBefore(); return; }
+      const { leave } = Model.lineTiming(list, i, rate);
       const end = i === list.length - 1 ? (time - Model.finaleAt(list, duration + offset, rate)) / rate : -1;
-      drawRow(i, time, ready ? 1e6 : age * 1000, leave - next * 1000, end, rate);
+      drawRow(i, time, ready ? 1e6 : age * 1000, leave - next * 1000, end, rate, lean);
+      drawBefore();
     }
     return { draw };
   }
