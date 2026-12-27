@@ -183,11 +183,12 @@ def _results(data: Any) -> list[dict[str, Any]]:
             continue  # instrumental, ou registro sem letra
         duration = item.get("duration")
         timed = _word_lrc(item.get("lyricsfile"))
+        album = _text(item.get("albumName"))
         found.append({
             "id": item.get("id"),
             "title": _text(item.get("trackName")),
             "artist": _text(item.get("artistName")),
-            "album": _text(item.get("albumName")),
+            "album": "" if album == "null" else album,  # o banco guarda assim quem não informou
             "duration": float(duration) if isinstance(duration, (int, float)) else 0.0,
             "synced": timed or synced,
             "words": bool(timed),

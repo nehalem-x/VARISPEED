@@ -112,6 +112,10 @@ class LyricsSearchTests(unittest.TestCase):
         self.assertEqual([(r["duration"], r["synced"]) for r in found], [(0.0, "")])
         self.assertEqual(self.search(FakeWeb({"erro": 1}), "Noite"), [])
 
+    def test_album_null_is_no_album(self):
+        albums = [lyrics._results([{**SONG, "albumName": name}])[0]["album"] for name in ("null", "Nulla")]
+        self.assertEqual(albums, ["", "Nulla"])
+
     def test_word_times_become_marks_in_the_lrc(self):
         indented = 'version: "1.0"\nlines:\n  - text: "Oi, \\"noite\\""\n    start_ms: 500\n    words:\n      - text: "Oi, "\n        start_ms: 500\n      - text: "\\"noite\\""\n        start_ms: 900\n'
         for source, expected in ((WORDS, WORDS_LRC), (WORDS.replace("de mentira: sim'", "de\n    mentira: sim'"), WORDS_LRC), (WORDS.replace("\n", "\r\n"), WORDS_LRC), (indented, '[00:00.500]<00:00.500>Oi, <00:00.900>"noite"')):
