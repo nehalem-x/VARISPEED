@@ -411,6 +411,8 @@ A busca só acontece quando você clica em "Buscar letra". O backend envia o tí
 
 Há três formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. "Uma linha com profundidade" também mostra só a linha atual, mas ela chega de longe, cada palavra vem para a frente quando é cantada, com uma sombra atrás, e a câmera balança devagar. Cada linha da frase se mexe do seu jeito e, quando há mais de uma, vira para o lado oposto ao da vizinha; em Configurações → Visual → Interface dá para mudar a força, deixar só a virada ou manter a frase inteira junta. Com "reduzir movimento", a letra fica parada. `V` ou o botão ao lado de "Criar vídeo" passa de uma para a outra nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.
 
+O tamanho da letra vai de 70% a 150% em Configurações → Visual → Interface, ou com `+` e `-` na tela da letra. Vale para todas as formas de ver e para o vídeo. Uma frase que não cabe fica no maior tamanho que couber.
+
 Nos trechos sem voz, três pontos se enchem até a próxima linha, e uma fita de fios finos gira em volta deles. Ela acelera nas batidas e se abre com o som.
 
 Depois da última palavra, a linha final fica acesa na tela até a música acabar.
@@ -540,6 +542,7 @@ Atalhos:
 | `E` | exportar |
 | `↑` / `↓` | volume |
 | `V` / `Shift` + `V` | próxima visualização / anterior; na letra, troca a forma de ver |
+| `+` / `-` | aumentar ou diminuir a letra da música |
 | `F` | modo foco |
 | `T` | letra da música |
 | `P` / `N` | música anterior ou próxima, na Biblioteca |

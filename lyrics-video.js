@@ -78,12 +78,12 @@ window.LyricsVideo = (() => {
       });
       return { size, rtl, groups, glyphs, places, height: lines.length * step, width: Math.max(...lines.map((line) => line.width)) };
     }
-    function row(i, rate, deep, turn) {
-      const key = `${i} ${rate} ${deep} ${turn?.own}`;
+    function row(i, rate, deep, turn, zoom) {
+      const key = `${i} ${rate} ${deep} ${turn?.own} ${zoom}`;
       if (rows.has(key)) return rows.get(key);
       const { enter, stretch, exit, arrive } = Model.lineTiming(list, i, rate, deep);
       const texts = list[i].text.split('\n');
-      let base = SIZE * Model.lineFit(list[i].text);
+      let base = SIZE * Model.lineFit(list[i].text) * zoom;
       let blocks;
       // Uma palavra comprida ou um verso enorme encolhe até caber.
       for (let n = 0; n < 12; n++, base *= 0.9) {
@@ -170,8 +170,8 @@ window.LyricsVideo = (() => {
       c.shadowOffsetX = 0;
     }
 
-    function drawRow(i, seconds, time, age, gone, end, { rate, deep, turn }, lean) {
-      const { blocks, lines, arrive, exit } = row(i, rate, deep, turn);
+    function drawRow(i, seconds, time, age, gone, end, { rate, deep, turn, zoom }, lean) {
+      const { blocks, lines, arrive, exit } = row(i, rate, deep, turn, zoom);
       for (const line of lines) line.turn = Model.rowTurn(line, seconds, Math.min(turn.force, line.limit), turn.own);
       const out = gone > 0 ? Model.leaving(gone, exit) : { push: 0, dim: 0 };
       c.textAlign = 'center';
@@ -548,7 +548,7 @@ window.LyricsVideo = (() => {
       at: Math.max(0, row.t - host.offset() - EARLY * rate), gap: row.gap, text: row.gap ? '' : row.text.split('\n')[0],
       end: Math.min(duration(), (list[i + 1] ? list[i + 1].t - EARLY * rate : row.voiced ?? Infinity) - host.offset()),
     }));
-    const timing = () => ({ clip, rate, duration: duration(), deep, turn: deep ? host.turn() : null });
+    const timing = () => ({ zoom: host.size(), clip, rate, duration: duration(), deep, turn: deep ? host.turn() : null });
     const makeScene = (canvas) => createScene({ canvas, art: host.createArt, cover, ...host.heading(), list: host.list(), offset: host.offset(), track: host.track() });
 
     /* ── a janela da barra ampliada ──

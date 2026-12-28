@@ -707,7 +707,20 @@ window.LyricsView = (() => {
       });
     }
     // A animação escolhida mudou depois que a linha entrou.
-    const stale = () => Boolean(shown.layer) && !shown.layer.dots && shown.layer.deep !== deep;
+    // Com o tamanho mudando sem parar, uma troca termina antes de a outra começar.
+    const stale = () => Boolean(shown.layer) && !shown.layer.dots && (shown.layer.deep !== deep
+      || (shown.layer.size !== host.size() && performance.now() / 1000 - shown.layer.born > SWAP_MS / 1000));
+    // A frase fica no tamanho pedido, ou no maior que couber na tela.
+    function fitLine(layer) {
+      const { offsetWidth: wide, offsetHeight: tall } = el.stage;
+      if (!layer.base || !wide) return;
+      const widest = Math.min(wide, 1480) * (layer.deep ? 0.88 : 0.97); // 1480 px é o máximo da frase no CSS
+      const fits = () => layer.el.offsetHeight <= tall * 0.86
+        && Array.from(layer.el.querySelectorAll('.eph-word')).every((word) => word.offsetWidth <= widest);
+      let fit = layer.base * layer.size;
+      layer.el.style.setProperty('--fit', fit.toFixed(3));
+      for (let n = 0; n < 16 && !fits(); n++) layer.el.style.setProperty('--fit', (fit *= 0.92).toFixed(3));
+    }
     // Sem profundidade e com a câmera já reta, a linha volta a ser texto comum.
     function straighten() {
       if (!deep && presence < STRAIGHT && ![...layers].some((layer) => layer.deep && layer.el.isConnected)) el.stage.style.transform = '';
@@ -741,12 +754,11 @@ window.LyricsView = (() => {
       const turn = deep ? host.turn() : null; // cada linha da frase se mexe do seu jeito
       node.classList.toggle('is-deep', deep);
       node.classList.toggle('is-turning', Boolean(turn));
-      node.style.setProperty('--fit', Model.lineFit(item.text).toFixed(3));
       const timing = Model.lineTiming(list, row, host.rate(), deep);
       const [enter, stretch, arrive] = swap ? [Math.min(timing.enter, 120), Math.min(timing.stretch, 1), 0] : [timing.enter, timing.stretch, timing.arrive];
       const born = performance.now() / 1000;
       const part = () => ({ now: 0, speed: 0, left: { d: 0, v: 0 } }); // left é o que falta desfazer de uma saída interrompida
-      shown.layer = { el: node, deep, ready: born + (enter + 240 * stretch) / 1000, born, arrive, words: [], turn, seed: row, rows: [], pose: { push: part(), dim: part() } };
+      shown.layer = { el: node, deep, size: host.size(), base: Model.lineFit(item.text), ready: born + (enter + 240 * stretch) / 1000, born, arrive, words: [], turn, seed: row, rows: [], pose: { push: part(), dim: part() } };
       layers.add(shown.layer);
       const pieces = [];
       let start = 0;
@@ -764,6 +776,7 @@ window.LyricsView = (() => {
         start += text.length + 1;
       }
       if (pieces.length) shown.layer.pieces = pieces;
+      fitLine(shown.layer);
       // Na troca as palavras já nascem no lugar, e a sombra precisa aparecer com as letras.
       if (swap && !reduced()) for (const { shade } of shown.layer.words) shade.animate([{ opacity: 0, offset: 0 }], { duration: SWAP_MS, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)' });
       placeWords();
@@ -872,6 +885,7 @@ window.LyricsView = (() => {
     // Escondido, o palco mede zero: ficam as medidas boas. Desenhar já evita um quadro fora do lugar.
     new ResizeObserver(() => {
       if (!el.stage.offsetWidth) return;
+      for (const layer of layers) fitLine(layer);
       placeWords();
       if (lineView()) paintDepth(performance.now() / 1000, 0);
     }).observe(el.stage);
@@ -891,9 +905,41 @@ window.LyricsView = (() => {
       el.view.setAttribute('aria-label', `Exibição da letra: ${viewName()}`);
       if (lost) playButton().focus({ preventScroll: true, focusVisible: false });
     }
+    /* Na coluna, o texto some por um instante, muda de tamanho e volta. Na linha única, quem
+       troca é paintLine(). */
+    let column = 0;
+    let resizing = false;
+    function sizeColumn() {
+      const apply = () => {
+        resizing = false;
+        column = host.size();
+        el.text.style.setProperty('--lyrics-size', column);
+        if (el.text.hidden || !synced || !nodes.length) return;
+        nodes.forEach(settle);
+        measure();
+        if (following) el.text.scrollTop = target();
+      };
+      if (column === host.size() || resizing) return;
+      if (!isOpen || el.text.hidden || reduced()) { apply(); return; }
+      resizing = true;
+      const ease = { duration: 150, easing: 'ease-in-out', fill: 'forwards' };
+      const away = el.text.animate([{ opacity: 0 }], ease);
+      away.onfinish = () => {
+        apply();
+        el.text.animate([{ opacity: 0 }, { opacity: 1 }], { ...ease, duration: 260, fill: 'none' });
+        away.cancel();
+      };
+    }
+    function resize(step) {
+      if (el.root.dataset.mode !== 'text') return;
+      const size = Math.max(0.7, Math.min(1.5, host.size() + step * 0.05));
+      host.setSize(size);
+      notice(`Tamanho ${Math.round(size * 100)}%`);
+    }
     function viewChanged() {
       const before = el.root.dataset.view;
       layout();
+      sizeColumn();
       // Se só a animação da linha mudou, quem troca é paintLine().
       if (!isOpen || el.root.dataset.view === before) return;
       unlight();
@@ -910,9 +956,13 @@ window.LyricsView = (() => {
       if (el.root.dataset.mode !== 'text' || !synced) return;
       const at = host.views.findIndex(([id]) => id === host.view());
       host.setView(host.views[(at + step + host.views.length) % host.views.length][0]);
-      el.saidText.textContent = viewName();
+      notice(viewName());
+    }
+    // Um aviso curto no canto.
+    function notice(text) {
+      el.saidText.textContent = text;
       el.root.dataset.said = '1';
-      Motion.status(el.said, viewName(), { caret: false, onDone: () => { delete el.root.dataset.said; } });
+      Motion.status(el.said, text, { caret: false, onDone: () => { delete el.root.dataset.said; } });
     }
     el.view.addEventListener('click', (e) => {
       toggleView();
@@ -1303,6 +1353,7 @@ window.LyricsView = (() => {
     let closeTimer = 0;
     function open() {
       if (isOpen || !song) return;
+      sizeColumn();
       isOpen = true;
       clearTimeout(closeTimer);
       focusBack = document.activeElement;
@@ -1376,7 +1427,7 @@ window.LyricsView = (() => {
     function back() {
       if (isOpen && el.root.dataset.mode === 'clip') video.back(); else close();
     }
-    return { open, close, back, viewChanged, toggleView, songChanged, openFile, playbackChanged: wake, get isOpen() { return isOpen; }, get busy() { return video.busy; }, get hasSong() { return Boolean(song); } };
+    return { open, close, back, viewChanged, toggleView, resize, songChanged, openFile, playbackChanged: wake, get isOpen() { return isOpen; }, get busy() { return video.busy; }, get hasSong() { return Boolean(song); } };
   }
 
   return { create };

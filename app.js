@@ -2896,6 +2896,8 @@
     views: window.Settings.GROUPS.flatMap((group) => group.fields || []).find((field) => field.k === 'lyrics.view').opts,
     view: () => cfg('lyrics.view'),
     setView: (view) => window.Settings.set('lyrics.view', view),
+    size: () => cfg('lyrics.size') / 100,
+    setSize: (size) => window.Settings.set('lyrics.size', Math.round(size * 100)),
     turn: () => (cfg('lyrics.motion') === 'whole' ? null : { force: cfg('lyrics.force'), own: cfg('lyrics.motion') === 'own' ? 1 : 0 }),
     // O vídeo usa o trecho A-B: ele já repete tocando e já sabe ser exportado.
     region: () => state.region,
@@ -3840,6 +3842,7 @@
       case 'f': case 'F': if (!e.repeat) toggleFocus(); break;
       case 't': case 'T': if (!e.repeat) toggleLyrics(); break;
       case 'v': case 'V': if (e.repeat) break; if (lyrics.isOpen) lyrics.toggleView(e.shiftKey ? -1 : 1); else stepVisualizer(e.shiftKey ? -1 : 1); break;
+      case '+': case '=': case '-': if (lyrics.isOpen) { e.preventDefault(); lyrics.resize(e.key === '-' ? -1 : 1); } break;
       case 'n': case 'N': if (!e.repeat && libraryViewOpen) nextTrack(); break;
       case 'p': case 'P': if (!e.repeat && libraryViewOpen) previousTrack(); break;
       case '[': case '{': setRate(state.rate - rateStep(e.shiftKey), { step: true }); break;
