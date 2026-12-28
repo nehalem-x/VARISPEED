@@ -524,8 +524,43 @@
       row.far = (row.y - clamp(row.y, -CALM * line[0].size, CALM * line[0].size)) / (DEPTH.view * unit);
       Object.assign(row, rowRoom(row, (right - left) / 2 / unit, room / unit, line[0].size / unit, own));
       for (const word of line) word.row = row;
+      wordRoom(line, row, unit, own);
       return row;
     });
+  }
+  /* ── cada palavra do seu jeito ──
+     A linha vira como antes, e cada palavra ainda balança em volta do próprio centro, no
+     tempo dela. A que está sendo cantada se mexe mais, e as outras quase param. */
+  const LIVE = { yaw: 8, pitch: 6, roll: 1.6, bob: 0.07 }; // com a força máxima: graus e tamanhos de letra
+  const GAP = 0.34;
+  // De 0 a 1: chega com a voz e some depois dela.
+  const voicing = (word, time) => smooth((time - word.t + 0.3) / 0.6) * (1 - smooth((time - word.end) / 0.9));
+  // Uma palavra comprida, longe do centro ou perto da vizinha gira menos, para não encostar nela.
+  function wordRoom(line, row, unit, own) {
+    const sorted = line.slice().sort((a, b) => a.x - b.x);
+    const angle = (row.limit + WAYS[wayOf(row)].yaw * own * row.limit / 13) * Math.PI / 180;
+    sorted.forEach((word, n) => {
+      const half = word.width / 2 || 1, view = DEPTH.view * unit;
+      const gaps = [sorted[n - 1], sorted[n + 1]].map((next) => (next ? Math.abs(next.x - word.x) - half - next.width / 2 : Infinity));
+      const gap = clamp(Math.min(...gaps), 0, GAP * word.size);
+      const far = Math.abs(word.x - row.x) + half;
+      const scale = view / Math.max(view / 2, view - far * Math.sin(angle) - DEPTH.front * word.size);
+      // O quanto a ponta anda na tela a cada radiano.
+      const pull = half * (Math.sin(angle) + (Math.abs(row.x) + far) * scale / view);
+      word.swing = Math.min(LIVE.yaw, 0.3 * gap / pull * 180 / Math.PI);
+      word.tip = Math.min(LIVE.roll, 0.05 * word.size / half * 180 / Math.PI);
+      word.beat = { pace: 0.6 + 0.3 * ((n + row.i * 3) * 0.618 % 1), from: n * 2.4 + row.i * 1.7 + row.seed };
+    });
+  }
+  // A virada da palavra, já somada à da linha. bob é o sobe e desce. Sem loud, a letra não tem o tempo dela.
+  function wordTurn(word, turn, t, force, loud = 0.5) {
+    const { pace, from } = word.beat, live = force / FORCE * (0.4 + 0.6 * loud);
+    return {
+      yaw: turn.yaw + word.swing * live * Math.sin(t * pace + from),
+      pitch: turn.pitch + LIVE.pitch * live * Math.sin(t * pace * 0.83 + from * 1.7),
+      roll: turn.roll + word.tip * live * Math.sin(t * pace * 0.71 + from * 0.6),
+      bob: LIVE.bob * live * word.size * Math.sin(t * pace * 1.13 + from * 1.3),
+    };
   }
   // O centro da palavra depois de a linha virar.
   function aim(word, turn, unit) {
@@ -572,5 +607,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, splitRows, place, project, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, voicing, wordTurn, splitRows, place, project, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, lengthText, offsetText };
 });

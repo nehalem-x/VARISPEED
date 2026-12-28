@@ -155,14 +155,14 @@ window.LyricsVideo = (() => {
     // A sombra fica atrás das palavras: todas entram antes da primeira letra.
     function drawShades(block, lean) {
       c.shadowOffsetX = AWAY * k;
-      for (const { text, x, y, pose, row: line } of block.places) {
+      for (const { text, x, y, pose, row: line, turn } of block.places) {
         const { shade } = pose;
         if (shade.alpha < 0.004) continue;
         c.save();
         c.letterSpacing = `${-0.02 * block.size}px`;
         c.shadowColor = `rgb(0 0 0 / ${0.9 * shade.alpha})`;
-        const off = { x: 0, y: shade.y * block.size, z: shade.z }, to = line ? Model.rotate(off, line.turn) : off;
-        const scale = into({ x: x + pose.x + to.x, y: y + pose.y + to.y, z: pose.z + to.z }, lean, line?.turn, -AWAY);
+        const off = { x: 0, y: shade.y * block.size, z: shade.z }, to = line ? Model.rotate(off, turn) : off;
+        const scale = into({ x: x + pose.x + to.x, y: y + pose.y + to.y, z: pose.z + to.z }, lean, turn, -AWAY);
         c.shadowBlur = 0.2 * block.size * scale * k;
         c.fillText(text, 0, 0);
         c.restore();
@@ -181,6 +181,11 @@ window.LyricsVideo = (() => {
         c.direction = block.rtl ? 'rtl' : 'ltr';
         for (const place of block.places) {
           place.pose = !deep ? HERE : Model.place(place, { up: place.timed ? Model.lift(place.voice, time) : 0, ...Model.entering(age, block.plan[place.first].at, arrive), ...out }, SIZE, lean, place.row?.turn);
+          place.turn = place.row?.turn;
+          if (place.turn && turn.words) {
+            place.turn = Model.wordTurn(place, place.turn, seconds, turn.force, place.timed ? Model.voicing(place.voice, time) : undefined);
+            place.pose.y += place.turn.bob;
+          }
         }
         if (deep) drawShades(block, lean);
         block.glyphs.forEach((glyph, n) => {
@@ -193,17 +198,18 @@ window.LyricsVideo = (() => {
           // Na palavra prolongada, a letra sobe, cresce e brilha como na tela.
           const up = glyph.word?.held ? Model.swell(glyph.word, glyph.at / (glyph.word.width + EDGE * block.size), time) : 0;
           let spot = { x: glyph.x + pose.dx + word.x, y: glyph.y + pose.dy + word.y - ((shine ? shine.lift * 0.05 : 0) + up * 0.07) * block.size, z: word.z };
-          // A letra vira junto com a linha, em volta do centro da palavra.
+          const { turn: own } = glyph.place;
+          // A letra vira junto com a palavra, em volta do centro dela.
           if (line) {
             const middle = { x: glyph.place.x + word.x, y: glyph.place.y + word.y };
-            const to = Model.rotate({ x: spot.x - middle.x, y: spot.y - middle.y }, line.turn);
+            const to = Model.rotate({ x: spot.x - middle.x, y: spot.y - middle.y }, own);
             spot = { x: middle.x + to.x, y: middle.y + to.y, z: word.z + to.z };
           }
-          const seen = Model.project(spot, lean, VIEW, line?.turn);
+          const seen = Model.project(spot, lean, VIEW, own);
           const x = WIDTH / 2 + seen.x, y = MIDDLE + seen.y;
           const put = (dx) => {
             c.save();
-            into(spot, lean, line?.turn, dx);
+            into(spot, lean, own, dx);
             if (pose.rot) c.rotate(pose.rot * Math.PI / 180);
             const grown = pose.scale * (1 + 0.07 * up);
             if (grown !== 1) {

@@ -595,6 +595,81 @@ test('cada linha: as palavras não se encostam, nem chegando', () => {
     }
   }
 });
+/* ── cada palavra do seu jeito ── */
+// As pontas de cada palavra na tela, com a voz numa delas.
+function edgesAt(words, t, { force = 22, tall = 0, sung = -1 } = {}) {
+  const lean = L.camera(t, 1);
+  return words.map((word, i) => {
+    const row = L.rowTurn(word.row, t, Math.min(force, word.row.limit), 0.6);
+    const own = L.wordTurn(word, row, t, force, Number(i === sung));
+    const to = L.place(word, { ...still, up: Number(i <= sung) }, 100, lean, row);
+    return [-0.5, 0.5].map((side) => {
+      const edge = L.rotate({ x: side * word.width, y: tall * word.size }, own);
+      return L.project({ x: word.x + to.x + edge.x, y: word.y + to.y + own.bob + edge.y, z: to.z + edge.z }, lean, 830);
+    });
+  });
+}
+test('cada palavra: vizinhas não se encostam, em nenhum tamanho', () => {
+  const phrases = [FRASE, [[0.5, 0.6, 4, 0.5], [6, 2.4]], [[3, 3, 3], [0.6, 0.6, 0.6, 0.6]]];
+  for (const lines of phrases) for (const size of [60, 100]) for (let seed = 0; seed < 4; seed++) {
+    const { words } = phraseOf(lines, { size, seed, own: 0.6 });
+    for (let t = 0; t < 120; t += 0.7) {
+      const ends = edgesAt(words, t, { sung: Math.floor(t) % words.length });
+      for (let i = 1; i < words.length; i++) if (words[i - 1].row === words[i].row) {
+        const gap = (ends[i][0].x - ends[i - 1][1].x) / size;
+        assert.ok(gap > 0.03, `${size} ${seed} ${t} ${i} ${gap}`);
+      }
+    }
+  }
+});
+test('cada palavra: uma linha não cobre a vizinha', () => {
+  for (const [count, em, wide] of [[2, 1, 8.8], [4, 0.8, 9.2], [6, 0.6, 8.6]]) for (let seed = 0; seed < 4; seed++) {
+    const size = em * 100;
+    const { words } = phraseOf(Array(count).fill(Array(5).fill((wide / em - 0.34 * 4) / 5)), { size, seed, own: 0.6 });
+    for (let t = 0; t < 120; t += 0.7) {
+      const sung = Math.floor(t) % words.length;
+      const [tops, feet] = [-0.36, 0.36].map((tall) => edgesAt(words, t, { tall, sung }));
+      words.forEach((above, a) => words.forEach((below, b) => {
+        if (below.row.i !== above.row.i + 1) return;
+        const [fl, fr] = feet[a], [tl, tr] = tops[b];
+        for (const x of [Math.max(fl.x, tl.x), Math.min(fr.x, tr.x)]) {
+          if (x < Math.max(fl.x, tl.x) || x > Math.min(fr.x, tr.x)) continue;
+          const at = (l, r) => l.y + (r.y - l.y) * (x - l.x) / (r.x - l.x);
+          assert.ok(at(tl, tr) - at(fl, fr) > -0.09 * size, `${count} ${seed} ${t} ${(at(tl, tr) - at(fl, fr)) / size}`);
+        }
+      }));
+    }
+  }
+});
+test('cada palavra: cada uma tem o próprio tempo, devagar, e a cantada se mexe mais', () => {
+  const { words } = phraseOf(FRASE, { own: 0.6 });
+  const flat = { yaw: 0, pitch: 0, roll: 0 };
+  const most = (word, loud) => { let top = 0; for (let t = 0; t < 60; t += 0.1) top = Math.max(top, Math.abs(L.wordTurn(word, flat, t, 22, loud).yaw)); return top; };
+  for (const word of words) {
+    assert.ok(most(word, 1) > 2 * most(word, 0) && most(word, 0) > 0);
+    assert.ok(most(word) > most(word, 0) && most(word) < most(word, 1), 'sem tempo, fica no meio');
+    let last = L.wordTurn(word, flat, 0, 22, 1);
+    for (let t = 1 / 60; t < 60; t += 1 / 60) {
+      const now = L.wordTurn(word, flat, t, 22, 1);
+      for (const key of ['yaw', 'pitch', 'roll']) assert.ok(Math.abs(now[key] - last[key]) * 60 < 8, 'graus por segundo');
+      last = now;
+    }
+    assert.deepEqual(Object.values(L.wordTurn(word, { yaw: 9, pitch: 1, roll: 2 }, 5, 0, 1)).map(Math.abs), [9, 1, 2, 0], 'sem força, só a linha');
+  }
+  for (let i = 1; i < words.length; i++) {
+    let apart = 0;
+    for (let t = 0; t < 60; t += 0.5) apart = Math.max(apart, Math.abs(L.wordTurn(words[i], flat, t, 22, 1).pitch - L.wordTurn(words[i - 1], flat, t, 22, 1).pitch));
+    assert.ok(apart > 4, `${i} e a anterior juntas`);
+  }
+});
+test('cada palavra: a atenção chega com a voz e vai embora aos poucos', () => {
+  const word = { t: 10, end: 10.2 };
+  assert.equal(L.voicing(word, 9), 0);
+  assert.equal(L.voicing(word, 13), 0);
+  assert.ok(L.voicing(word, 10.25) > 0.9);
+  assert.ok(L.voicing({ t: 10, end: 16 }, 15) === 1, 'na palavra prolongada, fica até o fim');
+  for (let t = 9; t < 13; t += 1 / 60) assert.ok(Math.abs(L.voicing(word, t + 1 / 60) - L.voicing(word, t)) < 0.05);
+});
 test('profundidade: a conta do vídeo é a mesma do CSS', () => {
   const view = 900, rad = Math.PI / 180;
   const times = (a, b) => a.map((row) => b[0].map((_, j) => row.reduce((sum, v, n) => sum + v * b[n][j], 0)));

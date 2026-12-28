@@ -835,7 +835,10 @@ window.LyricsView = (() => {
         const word = { el: node, shade, up: 0, timed: Boolean(times[i]), delay: took * from / letters };
         from += node.querySelectorAll('.eph').length;
         layer.words.push(word);
-        return times[i] ? [{ ...times[i], at: Model.lift, put: (up) => { word.up = up; } }] : [];
+        if (!times[i]) return [];
+        const voiced = [{ ...times[i], at: Model.lift, put: (up) => { word.up = up; } }];
+        if (layer.turn?.words) { word.loud = 0; voiced.push({ ...times[i], at: Model.voicing, put: (loud) => { word.loud = loud; } }); }
+        return voiced;
       });
     }
     function placeWords() {
@@ -873,10 +876,11 @@ window.LyricsView = (() => {
         }
         for (const row of layer.rows) row.turn = Model.rowTurn(row, now, Math.min(layer.turn.force, row.limit) * swing, layer.turn.own);
         for (const word of words) {
-          const turn = word.row?.turn;
+          const row = word.row?.turn;
+          const turn = row && layer.turn.words ? Model.wordTurn(word, row, now, layer.turn.force * swing, word.loud) : row;
           const come = Model.entering((now - born) * 1000, word.delay, arrive);
-          const { x, y, z, shade } = Model.place(word, { up: word.up, ...come, push: pose.push.now, dim: pose.dim.now }, unit, lean, turn);
-          word.el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px)${turn ? ` rotateX(${turn.pitch.toFixed(3)}deg) rotateY(${turn.yaw.toFixed(3)}deg) rotateZ(${turn.roll.toFixed(3)}deg)` : ''}`;
+          const { x, y, z, shade } = Model.place(word, { up: word.up, ...come, push: pose.push.now, dim: pose.dim.now }, unit, lean, row);
+          word.el.style.transform = `translate3d(${x.toFixed(2)}px, ${(y + (turn?.bob || 0)).toFixed(2)}px, ${z.toFixed(2)}px)${turn ? ` rotateX(${turn.pitch.toFixed(3)}deg) rotateY(${turn.yaw.toFixed(3)}deg) rotateZ(${turn.roll.toFixed(3)}deg)` : ''}`;
           word.shade.style.transform = `translate3d(0, ${shade.y.toFixed(4)}em, ${shade.z.toFixed(2)}px)`;
           word.shade.style.opacity = shade.alpha.toFixed(3);
         }

@@ -2898,7 +2898,7 @@
     setView: (view) => window.Settings.set('lyrics.view', view),
     size: () => cfg('lyrics.size') / 100,
     setSize: (size) => window.Settings.set('lyrics.size', Math.round(size * 100)),
-    turn: () => (cfg('lyrics.motion') === 'whole' ? null : { force: cfg('lyrics.force'), own: cfg('lyrics.motion') === 'own' ? 1 : 0 }),
+    turn: () => (cfg('lyrics.motion') === 'whole' ? null : { force: cfg('lyrics.force'), own: { own: 1, words: 0.6 }[cfg('lyrics.motion')] || 0, words: cfg('lyrics.motion') === 'words' }),
     // O vídeo usa o trecho A-B: ele já repete tocando e já sabe ser exportado.
     region: () => state.region,
     regionStart: () => state.regionStart,
