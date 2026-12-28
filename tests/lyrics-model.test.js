@@ -471,7 +471,7 @@ test('profundidade: a saída vem para a câmera, não a atravessa e apaga a somb
 });
 /* ── cada linha do seu jeito ── */
 // Uma frase com linhas destas larguras, em tamanhos de letra, com as palavras de cada uma.
-function phraseOf(lines, { size = 100, room = 800, own = 1, seed = 0 } = {}) {
+function phraseOf(lines, { size = 100, room = 800, own = 1, seed = 0, force = 22 } = {}) {
   const words = lines.flatMap((line, n) => {
     let x = -(line.reduce((sum, em) => sum + em, 0) + 0.34 * (line.length - 1)) * size / 2;
     return line.map((em) => {
@@ -480,7 +480,7 @@ function phraseOf(lines, { size = 100, room = 800, own = 1, seed = 0 } = {}) {
       return word;
     });
   });
-  return { words, rows: L.splitRows(words, seed, 100, room, own) };
+  return { words, rows: L.splitRows(words, seed, 100, room, own, force) };
 }
 const FRASE = [[2.2, 1.1], [1.4, 3.1], [2.9, 1.2], [3.6]];
 test('cada linha: as palavras se separam nas linhas em que a frase quebrou', () => {
@@ -541,10 +541,10 @@ test('cada linha: a câmera balança menos para os lados e igual na vertical', (
   }
 });
 test('cada linha: a ponta de perto cabe na tela', () => {
-  for (const own of [0, 1]) for (const room of [500, 640, 800]) for (let seed = 0; seed < 4; seed++) {
-    const { words } = phraseOf([[3, 1.5, 3], [2.4, 2], [1.2, 0.8]], { room, own, seed });
+  for (const own of [0, 1]) for (const room of [500, 640, 800]) for (const force of [22, 32, 45]) for (let seed = 0; seed < 4; seed++) {
+    const { words } = phraseOf([[3, 1.5, 3], [2.4, 2], [1.2, 0.8]], { room, own, seed, force });
     for (let t = 0; t < 60; t += 0.3) for (const word of words) {
-      const turn = L.rowTurn(word.row, t, Math.min(22, word.row.limit), own), lean = L.camera(t, 1);
+      const turn = L.rowTurn(word.row, t, Math.min(force, word.row.limit), own), lean = L.camera(t, 1);
       const to = L.place(word, still, 100, lean, turn);
       for (const side of [-0.5, 0.5]) {
         const edge = L.rotate({ x: side * word.width, y: 0 }, turn);
@@ -557,14 +557,14 @@ test('cada linha: a ponta de perto cabe na tela', () => {
 });
 test('cada linha: uma linha não cobre a vizinha', () => {
   const cases = [[2, 1, 8.8], [3, 0.95, 9.2], [4, 0.8, 9.2], [4, 1, 7.2], [5, 0.72, 8.4], [6, 0.6, 8.6]];
-  for (const [count, em, wide] of cases) for (let seed = 0; seed < 4; seed++) {
+  for (const [count, em, wide] of cases) for (const force of [22, 32, 45]) for (let seed = 0; seed < 4; seed++) {
     const size = em * 100;
-    const { words, rows } = phraseOf(Array(count).fill(Array(9).fill((wide / em - 0.34 * 8) / 9)), { size, seed });
+    const { words, rows } = phraseOf(Array(count).fill(Array(9).fill((wide / em - 0.34 * 8) / 9)), { size, seed, force });
     for (let t = 0; t < 150; t += 0.7) {
       const lean = L.camera(t, 1);
       // Pontos no alto e no pé de cada palavra, contados em tamanhos da letra.
       const [tops, feet] = [-0.36, 0.36].map((tall) => rows.map((row) => words.filter((word) => word.row === row).map((word) => {
-        const turn = L.rowTurn(row, t, Math.min(22, row.limit), 1);
+        const turn = L.rowTurn(row, t, Math.min(force, row.limit), 1);
         const to = L.place(word, still, 100, lean, turn), end = L.rotate({ x: 0, y: tall * size }, turn);
         return L.project({ x: word.x + to.x + end.x, y: word.y + to.y + end.y, z: to.z + end.z }, lean, 830);
       })));
@@ -579,12 +579,12 @@ test('cada linha: uma linha não cobre a vizinha', () => {
   }
 });
 test('cada linha: as palavras não se encostam, nem chegando', () => {
-  for (let seed = 0; seed < 4; seed++) {
-    const { words } = phraseOf(FRASE, { seed });
+  for (const force of [22, 32, 45]) for (let seed = 0; seed < 4; seed++) {
+    const { words } = phraseOf(FRASE, { seed, force });
     for (let from = 0; from < 16; from += 1.9) for (let age = 0; age <= 2400; age += 1000 / 30) {
       const t = from + age / 1000, lean = L.camera(t, 1);
       const ends = words.map((word, i) => {
-        const turn = L.rowTurn(word.row, t, Math.min(22, word.row.limit), 1);
+        const turn = L.rowTurn(word.row, t, Math.min(force, word.row.limit), 1);
         const to = L.place(word, { ...still, up: i % 2, ...L.entering(age, 1100 * i / words.length, 1100) }, 100, lean, turn);
         return [-0.5, 0.5].map((side) => {
           const edge = L.rotate({ x: side * word.width, y: 0 }, turn);
@@ -611,10 +611,10 @@ function edgesAt(words, t, { force = 22, tall = 0, sung = -1 } = {}) {
 }
 test('cada palavra: vizinhas não se encostam, em nenhum tamanho', () => {
   const phrases = [FRASE, [[0.5, 0.6, 4, 0.5], [6, 2.4]], [[3, 3, 3], [0.6, 0.6, 0.6, 0.6]]];
-  for (const lines of phrases) for (const size of [60, 100]) for (let seed = 0; seed < 4; seed++) {
-    const { words } = phraseOf(lines, { size, seed, own: 0.6 });
+  for (const lines of phrases) for (const size of [60, 100]) for (const force of [22, 32, 45]) for (let seed = 0; seed < 4; seed++) {
+    const { words } = phraseOf(lines, { size, seed, own: 0.6, force });
     for (let t = 0; t < 120; t += 0.7) {
-      const ends = edgesAt(words, t, { sung: Math.floor(t) % words.length });
+      const ends = edgesAt(words, t, { force, sung: Math.floor(t) % words.length });
       for (let i = 1; i < words.length; i++) if (words[i - 1].row === words[i].row) {
         const gap = (ends[i][0].x - ends[i - 1][1].x) / size;
         assert.ok(gap > 0.03, `${size} ${seed} ${t} ${i} ${gap}`);
@@ -623,12 +623,12 @@ test('cada palavra: vizinhas não se encostam, em nenhum tamanho', () => {
   }
 });
 test('cada palavra: uma linha não cobre a vizinha', () => {
-  for (const [count, em, wide] of [[2, 1, 8.8], [4, 0.8, 9.2], [6, 0.6, 8.6]]) for (let seed = 0; seed < 4; seed++) {
+  for (const [count, em, wide] of [[2, 1, 8.8], [4, 0.8, 9.2], [6, 0.6, 8.6]]) for (const force of [22, 32, 45]) for (let seed = 0; seed < 4; seed++) {
     const size = em * 100;
-    const { words } = phraseOf(Array(count).fill(Array(5).fill((wide / em - 0.34 * 4) / 5)), { size, seed, own: 0.6 });
+    const { words } = phraseOf(Array(count).fill(Array(5).fill((wide / em - 0.34 * 4) / 5)), { size, seed, own: 0.6, force });
     for (let t = 0; t < 120; t += 0.7) {
       const sung = Math.floor(t) % words.length;
-      const [tops, feet] = [-0.36, 0.36].map((tall) => edgesAt(words, t, { tall, sung }));
+      const [tops, feet] = [-0.36, 0.36].map((tall) => edgesAt(words, t, { force, tall, sung }));
       words.forEach((above, a) => words.forEach((below, b) => {
         if (below.row.i !== above.row.i + 1) return;
         const [fl, fr] = feet[a], [tl, tr] = tops[b];

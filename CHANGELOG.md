@@ -89,7 +89,7 @@ Letra da música:
 - Também dá para ver uma linha por vez, sozinha no centro da tela, com a animação de texto do VARISPEED.
 - "Uma linha com profundidade" é outra forma de ver: a linha chega de longe, as palavras vêm para a frente quando são cantadas e a câmera balança devagar. `V` passa pela coluna, pela linha e por essa. O vídeo sai plano ou com profundidade, à sua escolha.
 - Uma nova opção de movimento com profundidade, "Cada palavra do seu jeito": as palavras também balançam dentro da linha, e a que está sendo cantada se mexe mais. Vale para a tela e para o vídeo.
-- Com profundidade, cada linha da frase se mexe do seu jeito, e as vizinhas viram para lados opostos. O tipo e a força do movimento ficam em Configurações → Visual → Interface e valem também para o vídeo.
+- Com profundidade, cada linha da frase se mexe do seu jeito, e as vizinhas viram para lados opostos. O tipo e a força do movimento ficam em Configurações → Visual → Interface e valem também para o vídeo. A força vai até 45° e começa em 32°.
 - Dá para mudar o tamanho da letra, de 70% a 150%, nas Configurações ou com `+` e `-` na tela da letra. Nas formas com uma linha por vez, ela já vem maior.
 - Nos trechos sem voz, linhas finas giram em volta dos três pontos e aceleram nas batidas da música.
 - Quando a voz termina e a música continua, a última linha fica acesa na tela, com uma luz passando por ela.

@@ -457,7 +457,7 @@
     { yaw: 2.4, pitch: 0, roll: 0, x: 0.2, z: 0.18 }, { yaw: 1.6, pitch: 0, roll: 0, x: 0, z: 0.7 },
     { yaw: 2, pitch: 8, roll: 0, x: 0, z: 0 }, { yaw: 1.8, pitch: 0, roll: 1.5, x: 0, z: 0.3 },
   ];
-  const FORCE = 22;  // a maior força das configurações, em graus
+  const FORCE = 22;  // a força, em graus, em que as medidas de LIVE valem inteiras
   const CALM = 0.3;  // até esta distância do meio, em tamanhos de letra, a perspectiva age inteira
   const wayOf = (row) => (row.i + row.seed) % WAYS.length;
   function rowTurn(row, t, force, own) {
@@ -485,11 +485,13 @@
     turn.roll += (row.far || 0) * Math.sin(turn.yaw * Math.PI / 180) * 180 / Math.PI;
     return turn;
   }
-  /* limit é a maior força em que a ponta da linha, no ponto mais perto da câmera, ainda cabe
+  /* limit é a maior força, até a escolhida, em que a ponta da linha, no ponto mais perto da câmera, ainda cabe
      na tela. tame segura o quanto a linha inclina, para ela não cobrir a vizinha. half é
      metade da linha, room é metade da tela e size, a letra dela, em letras do palco. */
-  function rowRoom(row, half, room, size, own) {
+  function rowRoom(row, half, room, size, own, force) {
     const most = WAYS[wayOf(row)];
+    // Com três linhas ou mais, a ponta de perto não pode crescer tanto: ela alcançaria a vizinha.
+    const largest = force > FORCE && row.count > 2 ? 1.5 : 1.7;
     const reached = (force) => {
       const life = own * force / 13, angle = (force + most.yaw * life + 2.6) * Math.PI / 180;
       const near = DEPTH.view - half * Math.sin(angle) - most.z * life - DEPTH.front;
@@ -497,20 +499,20 @@
     };
     const fits = (force) => {
       const { life, angle, scale } = reached(force);
-      return (half * Math.cos(angle) + most.x * life) * scale < room && scale < 1.7;
+      return (half * Math.cos(angle) + most.x * life) * scale < room && scale < largest;
     };
-    let limit = 0, high = FORCE;
+    let limit = 0, high = force;
     for (let n = 0; n < 12; n++) { const middle = (limit + high) / 2; if (fits(middle)) limit = middle; else high = middle; }
     const { life, angle, scale } = reached(limit);
     const tilt = half / size * Math.sin((most.roll + most.pitch * Math.sin(angle)) * life * Math.PI / 180);
     // Com duas linhas, a ponta de perto de uma encontra sempre a de longe da outra.
-    const free = (row.count > 2 ? 0.66 : 0.92) - 0.36 * scale;
+    const free = (row.count > 2 ? 0.66 : 0.92) - 0.36 * scale - 0.008 * Math.max(0, limit - FORCE);
     return { limit, tame: tilt > 0 ? clamp(free / tilt, 0, 1) : 1 };
   }
   /* Separa as palavras nas linhas em que a frase quebrou. Cada palavra guarda a dela em
      row: o centro, o que cabe na tela (rowRoom) e far, o quanto ela passa de CALM, em
      distâncias da câmera. seed é o número da frase na letra. */
-  function splitRows(words, seed, unit, room, own) {
+  function splitRows(words, seed, unit, room, own, force = FORCE) {
     const lines = [];
     let last = null;
     for (const word of words) {
@@ -522,21 +524,22 @@
       const left = Math.min(...line.map((word) => word.x - word.width / 2)), right = Math.max(...line.map((word) => word.x + word.width / 2));
       const row = { i, count: lines.length, seed, x: (left + right) / 2, y: line[0].y };
       row.far = (row.y - clamp(row.y, -CALM * line[0].size, CALM * line[0].size)) / (DEPTH.view * unit);
-      Object.assign(row, rowRoom(row, (right - left) / 2 / unit, room / unit, line[0].size / unit, own));
+      Object.assign(row, rowRoom(row, (right - left) / 2 / unit, room / unit, line[0].size / unit, own, force));
       for (const word of line) word.row = row;
-      wordRoom(line, row, unit, own);
+      wordRoom(line, row, unit, own, force);
       return row;
     });
   }
   /* ── cada palavra do seu jeito ──
      A linha vira como antes, e cada palavra ainda balança em volta do próprio centro, no
      tempo dela. A que está sendo cantada se mexe mais, e as outras quase param. */
-  const LIVE = { yaw: 8, pitch: 6, roll: 1.6, bob: 0.07 }; // com a força máxima: graus e tamanhos de letra
+  const LIVE = { yaw: 8, pitch: 6, roll: 1.6, bob: 0.07 }; // com a força em FORCE: graus e tamanhos de letra
   const GAP = 0.34;
   // De 0 a 1: chega com a voz e some depois dela.
   const voicing = (word, time) => smooth((time - word.t + 0.3) / 0.6) * (1 - smooth((time - word.end) / 0.9));
   // Uma palavra comprida, longe do centro ou perto da vizinha gira menos, para não encostar nela.
-  function wordRoom(line, row, unit, own) {
+  function wordRoom(line, row, unit, own, force) {
+    const more = Math.max(1, force / FORCE); // wordTurn multiplica por isto
     const sorted = line.slice().sort((a, b) => a.x - b.x);
     const angle = (row.limit + WAYS[wayOf(row)].yaw * own * row.limit / 13) * Math.PI / 180;
     sorted.forEach((word, n) => {
@@ -547,8 +550,8 @@
       const scale = view / Math.max(view / 2, view - far * Math.sin(angle) - DEPTH.front * word.size);
       // O quanto a ponta anda na tela a cada radiano.
       const pull = half * (Math.sin(angle) + (Math.abs(row.x) + far) * scale / view);
-      word.swing = Math.min(LIVE.yaw, 0.3 * gap / pull * 180 / Math.PI);
-      word.tip = Math.min(LIVE.roll, 0.05 * word.size / half * 180 / Math.PI);
+      word.swing = Math.min(LIVE.yaw, 0.3 * gap / pull * 180 / Math.PI / more);
+      word.tip = Math.min(LIVE.roll, 0.05 * word.size / half * 180 / Math.PI / more);
       word.beat = { pace: 0.6 + 0.3 * ((n + row.i * 3) * 0.618 % 1), from: n * 2.4 + row.i * 1.7 + row.seed };
     });
   }

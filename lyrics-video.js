@@ -112,7 +112,7 @@ window.LyricsVideo = (() => {
       });
       // Daqui em diante, x e y contam do centro da letra, onde a câmera aponta.
       for (const block of blocks) for (const spot of [...block.glyphs, ...block.places]) spot.y -= y / 2;
-      const lines = turn ? Model.splitRows(blocks.flatMap((block) => block.places), i, SIZE, WIDTH / 2 - 24, turn.own) : [];
+      const lines = turn ? Model.splitRows(blocks.flatMap((block) => block.places), i, SIZE, WIDTH / 2 - 24, turn.own, turn.force) : [];
       const made = { blocks, lines, arrive, exit };
       rows.set(key, made);
       return made;

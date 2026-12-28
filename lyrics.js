@@ -852,7 +852,7 @@ window.LyricsView = (() => {
         const width = word.el.offsetWidth;
         Object.assign(word, { x, y, size, width, front: Model.reach(size, width, unit) });
       }
-      for (const layer of layers) if (layer.turn) layer.rows = Model.splitRows(layer.words, layer.seed, unit, middle[0], layer.turn.own);
+      for (const layer of layers) if (layer.turn) layer.rows = Model.splitRows(layer.words, layer.seed, unit, middle[0], layer.turn.own, layer.turn.force);
     }
     function paintDepth(now, dt) {
       for (const layer of layers) if (!layer.el.isConnected) layers.delete(layer);
