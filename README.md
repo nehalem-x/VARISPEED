@@ -409,9 +409,9 @@ Nessas letras, quando a voz segura uma palavra, cada letra dela sobe, cresce um 
 
 A busca só acontece quando você clica em "Buscar letra". O backend envia o título e o artista ao [LRCLIB](https://lrclib.net), um banco de letras aberto, e nada mais. A lista mostra primeiro as letras com a duração da sua música e diz se cada uma acompanha palavra por palavra, linha por linha ou se é só o texto. Também dá para abrir ou arrastar um arquivo `.lrc` ou `.txt`; marcas de palavra no formato `<00:10.50>` funcionam. A letra e o ajuste de tempo ficam guardados neste navegador. Letras sem marcação de tempo aparecem como texto comum.
 
-Há três formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. "Uma linha com profundidade" também mostra só a linha atual, mas ela chega de longe, cada palavra vem para a frente quando é cantada, com uma sombra atrás, e a câmera balança devagar. Cada linha da frase se mexe do seu jeito e, quando há mais de uma, vira para o lado oposto ao da vizinha; em Configurações → Visual → Interface dá para mudar a força, fazer cada palavra também balançar no tempo dela, deixar só a virada ou manter a frase inteira junta. Com "reduzir movimento", a letra fica parada. `V` ou o botão ao lado de "Criar vídeo" passa de uma para a outra nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Interface.
+Há três formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. "Uma linha com profundidade" também mostra só a linha atual, mas ela chega de longe, cada palavra vem para a frente quando é cantada, com uma sombra atrás, e a câmera balança devagar. Cada linha da frase se mexe do seu jeito e, quando há mais de uma, vira para o lado oposto ao da vizinha; em Configurações → Visual → Letra da música dá para mudar a força, fazer cada palavra também balançar no tempo dela, deixar só a virada ou manter a frase inteira junta. Com "reduzir movimento", a letra fica parada. `V` ou o botão ao lado de "Criar vídeo" passa de uma para a outra nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Letra da música.
 
-O tamanho da letra vai de 70% a 150% em Configurações → Visual → Interface, ou com `+` e `-` na tela da letra. Vale para todas as formas de ver e para o vídeo. Uma frase que não cabe fica no maior tamanho que couber.
+O tamanho da letra vai de 70% a 150% em Configurações → Visual → Letra da música, ou com `+` e `-` na tela da letra. Vale para todas as formas de ver e para o vídeo. Uma frase que não cabe fica no maior tamanho que couber.
 
 Nos trechos sem voz, três pontos se enchem até a próxima linha, e uma fita de fios finos gira em volta deles. Ela acelera nas batidas e se abre com o som.
 
@@ -492,19 +492,14 @@ Numa medição sintética, a física por quadro caiu de cerca de `0,61 ms` para 
 
 ## Configurações
 
-`settings.js` controla as preferências e guarda tudo localmente quando possível. O painel mostra uma seção por vez, escolhida num seletor, na ordem do uso:
+`settings.js` controla as preferências e guarda tudo localmente quando possível. O painel tem quatro abas:
 
-- Interface: tema, densidade e dicas de teclado.
-- Velocidade: unidade, passo, limites, presets e memória da última velocidade.
-- Exportação: WAV, normalização, nome e aviso ao sair durante uma exportação.
-- Biblioteca e Importação por link (inclusive a Conta do YouTube).
-- Timeline: régua, formato, passo de seek e zoom pela roda.
-- Visualização de áudio: uma das oito opções, ganho, janela, persistência, partículas e FPS. A cor segue o tema.
-- Animações: nível, escala, intensidade, status animado, sustentação da exportação, cursor nos status, microanimação numérica e varredura das operações.
-- Ao importar: tocar automaticamente, voltar a 100% e manter o zoom.
-- Sistema, Atalhos, Diagnóstico e Sobre o VARISPEED.
+- Editor: velocidade (unidade, passo, limites, presets e memória da última), timeline (régua, formato, passo de seek e zoom pela roda), o que fazer ao importar e exportação (WAV, normalização, nome e aviso ao sair durante uma exportação).
+- Biblioteca: como as músicas entram, importação por link e a Conta do YouTube.
+- Visual: tema, densidade e dicas de teclado; letra da música; visualização de áudio, com os ajustes do desenho escolhido; animações. A cor da visualização segue o tema.
+- Sistema: servidor, rede local e `yt-dlp`, atalhos, diagnóstico e Sobre o VARISPEED.
 
-Cada preferência tem um botão `?` com explicação. Há status local no rodapé, Restaurar com Desfazer, editor visual de `rate.presets` (gravado como a mesma lista separada por vírgulas), botões para inserir tokens em `export.name` e aviso de que tudo é salvo automaticamente. Desligar fica separado das outras ações de Sistema.
+Cada preferência tem um botão `?` com explicação. A busca no alto do painel procura em todas as abas, e um ajuste mudado mostra uma seta para voltar só ele ao padrão. Há status local no rodapé, Restaurar tudo com Desfazer, editor visual de `rate.presets` (gravado como a mesma lista separada por vírgulas) e botões para inserir tokens em `export.name`. Desligar fica separado das outras ações de Sistema.
 
 Regras para mexer no módulo:
 

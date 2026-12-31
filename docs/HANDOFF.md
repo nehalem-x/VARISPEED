@@ -495,31 +495,31 @@ Impacto: `buildCredits()` e o fim de `#cfgBody` em `settings.js`, `.cfg__credits
 
 ### 8.1 Organização
 
-A ordem vem de `GROUP_ORDER` em `settings.js`, e o painel mostra uma seção por vez, escolhida num seletor que lembra a última seção durante a sessão:
+O painel tem quatro abas, montadas em `mount()` de `settings.js`. `GROUP_ORDER` só define a ordem em que as seções são construídas.
 
-1. Interface.
-2. Velocidade, com `Lembrar última velocidade` (chave antiga `load.rememberRate`).
-3. Exportação, com `Avisar ao sair durante exportação` (chave antiga `load.confirmExit`).
-4. Biblioteca.
-5. Importação por link, com a Conta do YouTube e as Opções avançadas.
-6. Timeline.
-7. Visualização de áudio: vectorscope e osciloscópio sobre o mesmo analisador.
-8. Animações: as chaves continuam `motion.*`, mas o título `Motion` não aparece.
-9. Ao importar: tocar automaticamente, voltar a 100% e manter o zoom.
-10. Sistema, Atalhos e Diagnóstico (o rótulo `Animações efetivas` usa o id `motion`).
-11. Sobre o VARISPEED, com os créditos.
+- Editor: Velocidade (com `Lembrar última velocidade`, chave antiga `load.rememberRate`), Timeline, Ao importar e Exportação (com `Avisar ao sair durante exportação`, chave antiga `load.confirmExit`). O id interno da aba continua `audio`.
+- Biblioteca: Biblioteca e Importação por link, com a Conta do YouTube e as Opções avançadas.
+- Visual: Interface, Letra da música, Visualização de áudio e Animações. As chaves de animação continuam `motion.*`, mas o título `Motion` não aparece.
+- Sistema: Sistema, Atalhos, Diagnóstico (recolhido; o rótulo `Animações efetivas` usa o id `motion`) e Sobre o VARISPEED.
+
+Cada aba lembra a rolagem durante a sessão, e clicar na aba aberta volta ao começo dela.
+
+A busca `#cfgSearch` procura em todas as abas com `Core.hasWords`, que compara começos de palavra sem acento. Ela esconde com `.is-miss` as linhas e seções que não combinam, então os controles são os próprios do painel e podem ser mudados ali. Primeiro valem título, nome, opções e as palavras de `SEARCH_WORDS` e `SECTION_WORDS`; se nada combina, vale também o texto da ajuda. Um ajuste novo com sinônimo comum deve entrar em `SEARCH_WORDS`.
 
 Mudar a apresentação não renomeia chaves salvas nem muda `tempo.cfg.v1`.
 
 ### 8.2 Edição assistida
 
 - `#cfgStatus` é o canal de feedback dentro do painel; ações de Configurações não dependem só da barra de status global, que fica coberta no celular.
-- Cada preferência tem o mesmo botão `.cfg__help-toggle`. Os textos ficam em `FIELD_HELP`, e um campo pode trocar o seu com `help`. As ajudas abrem num painel com título e fechar, uma por vez, devolvendo o foco ao botão.
-- `#cfgUndo` desfaz o Restaurar por alguns segundos.
+- Cada preferência tem o mesmo botão `.cfg__help-toggle`. Os textos ficam em `FIELD_HELP`, e um campo pode trocar o seu com `help`. Em `OPTION_HELP` fica a explicação de cada opção, e a ajuda mostra só a da opção escolhida.
+- `.cfg__back` aparece ao lado do nome quando o valor não é o de fábrica e volta só aquele ajuste. O duplo clique num slider faz o mesmo.
+- `Restaurar tudo` fica indisponível quando nada mudou, e `#cfgUndo` o desfaz por alguns segundos.
 - `rate.presets` tem um editor de chips, mas continua salvo e exportado como texto separado por vírgulas.
 - `export.name` tem botões que inserem tokens no cursor sem mudar a sintaxe do modelo.
 - Campos técnicos podem declarar `help` e `bounds` no mesmo schema.
-- O rodapé avisa que tudo é salvo automaticamente e agrupa Carregar e Salvar preset.
+- `seg: true` num `select` mostra as opções lado a lado. Use com até quatro opções de até 11 letras.
+- `only` diz quando o campo existe: fora disso, a linha sai da lista. `off` deixa a linha visível e indisponível.
+- O menu Arquivo do rodapé abre e salva todos os ajustes num JSON (`varispeed-ajustes.json`). A palavra preset, na tela, fica só para as velocidades prontas.
 - `motion.status` aparece como Animação padrão de status e o antigo `Microtick da velocidade` como Microanimação numérica.
 
 ### 8.3 Grupo Sistema

@@ -74,8 +74,8 @@ Cada botão cai em um destes quatro tipos. O tipo sai do papel do botão, não d
 | Tipo | Classe | Aparência | Quando usar | Exemplos |
 | --- | --- | --- | --- | --- |
 | Principal | `.btn--primary` | Preenchido com a cor de destaque | A conclusão do que está aberto, no máximo um por região | Exportar WAV, Importar áudio do editor vazio, Importar áudio da barra de link, Abrir na Biblioteca, Próximo do guia, Play |
-| Secundário | `.btn--outline` | Borda, sem fundo | Ação própria que não é a conclusão: abre algo, executa algo ou muda dados. Também toda ação das barras do topo | Biblioteca, Salvar na Biblioteca, Importar e Configurações do cabeçalho; Editor e Nova categoria da Biblioteca; + de categoria no resumo; Analisar, Entrar no YouTube, Copiar endereço, Verificar atualização, Desligar, Medir grafo, Carregar e Salvar preset |
-| Discreto | `.btn--ghost` | Sem borda e sem fundo | Fechar, cancelar, desfazer e ajustes de contexto dentro de uma área | fechar (×), zoom, janela separada da visualização, Cancelar, Desfazer, Restaurar, Voltar e Pular do guia, Testar, Favoritar, Remover |
+| Secundário | `.btn--outline` | Borda, sem fundo | Ação própria que não é a conclusão: abre algo, executa algo ou muda dados. Também toda ação das barras do topo | Biblioteca, Salvar na Biblioteca, Importar e Configurações do cabeçalho; Editor e Nova categoria da Biblioteca; + de categoria no resumo; Analisar, Entrar no YouTube, Copiar endereço, Verificar atualização, Desligar, Medir grafo, Arquivo das Configurações |
+| Discreto | `.btn--ghost` | Sem borda e sem fundo | Fechar, cancelar, desfazer e ajustes de contexto dentro de uma área | fechar (×), zoom, janela separada da visualização, Cancelar, Desfazer, Restaurar tudo, Voltar e Pular do guia, Testar, Favoritar, Remover |
 | Transporte | `.btn` sem variante | Fundo cinza, sem borda | Só os controles de mídia ao lado do Play | Parar, Repetir |
 
 Ícone sozinho segue o mesmo papel: o × de fechar é discreto e Configurações é secundário.
@@ -223,11 +223,17 @@ Origem, revisão e mapeamento: [manifesto Lucide](../assets/icons/lucide-manifes
 
 ## Configurações e ajudas por item
 
-Quatro abas fixas no topo: Áudio, Biblioteca, Visual e Sistema. Cada aba mostra suas seções em sequência, separadas por uma divisória, com rolagem. A aba escolhida é mantida ao fechar e reabrir o painel durante a sessão. As setas, Home e End trocam de aba pelo teclado. Diagnóstico fica recolhido no fim de Sistema, como "Diagnóstico (avançado)"; Sobre o VARISPEED vem depois dele. Campos continuam montados e sincronizados, preservando dependências, persistência, validação e exportação de presets.
+Quatro abas fixas no topo: Editor, Biblioteca, Visual e Sistema. Cada aba mostra suas seções em sequência, separadas por uma divisória, com rolagem. A aba escolhida é mantida ao fechar e reabrir o painel durante a sessão, e cada uma guarda a sua rolagem. As setas, Home e End trocam de aba pelo teclado. O sublinhado é um só e corre até a aba escolhida. Diagnóstico fica recolhido no fim de Sistema, como "Diagnóstico (avançado)"; Sobre o VARISPEED vem depois dele.
 
-O título de cada seção é um subtítulo (`.cfg__subtitle`), não um título de página: o nome do painel já está no topo. Usar subtítulo, descrição curta e campos alinhados, sem divisórias entre cada ajuste. Todo slider mostra o valor à direita e o mínimo e o máximo embaixo.
+A busca fica sempre à vista na linha do título. Ela mostra, de todas as abas, só os ajustes que combinam, com o título da seção, e eles funcionam ali mesmo. Durante a busca nenhuma aba aparece aberta. Ctrl/Cmd+F leva o foco ao campo enquanto o painel está aberto. O primeiro Escape limpa a busca e o seguinte fecha o painel; escolher uma aba também limpa.
 
-O rodapé tem uma linha: Restaurar à esquerda, a mensagem do momento no meio e o menu Preset à direita, que abre para cima com Carregar arquivo e Salvar arquivo. Não há mensagem fixa: "Salvo" aparece por um instante depois de uma mudança feita no painel. O painel tem largura suficiente para os controles e ocupa a tela no modo compacto. Switches conservam o desenho de 36 × 20 px em todas as densidades; o toque ganha área de interação sem ampliar trilho e knob.
+O título de cada seção é um subtítulo (`.cfg__subtitle`), sem descrição embaixo. Os campos ficam alinhados, sem divisórias entre cada ajuste. Todo slider mostra o valor à direita e o mínimo e o máximo embaixo. Até quatro opções curtas ficam lado a lado, na mesma fileira de botões colados dos presets; listas maiores usam o select. Até 420 px de largura, as opções descem para baixo do nome e ocupam a linha toda.
+
+Um ajuste mudado ganha uma seta de voltar ao lado do nome, com o valor padrão no `title`. Um ajuste que só vale para outra visualização some da lista. Um ajuste que depende de um interruptor desligado continua visível e indisponível.
+
+Os atalhos ficam em grupos, com a ação à esquerda e a tecla à direita.
+
+O rodapé tem uma linha: Restaurar tudo à esquerda, indisponível quando nada mudou, a mensagem do momento no meio e o menu Arquivo à direita, que abre para cima com Abrir ajustes e Salvar ajustes. Não há mensagem fixa: "Salvo" aparece por um instante depois de uma mudança feita no painel. O painel tem largura suficiente para os controles e ocupa a tela no modo compacto. Switches conservam o desenho de 36 × 20 px em todas as densidades; o toque ganha área de interação sem ampliar trilho e knob.
 
 A ajuda Sobre cada item é um painel contextual, com título e explicação. O próprio botão de ajuda abre e fecha o painel. Apenas uma ajuda fica aberta; trocar de aba a fecha. O botão expõe `aria-expanded`/`aria-controls` e o campo referencia a explicação por `aria-describedby`. Ao fechar pelo teclado, o foco permanece no botão de ajuda. Não desabilitar a ajuda de um campo indisponível, pois ela pode explicar a dependência.
 
@@ -248,4 +254,4 @@ Abrir move o foco para o campo; Escape e limpar/fechar recolhem a busca, removem
 A barra da Biblioteca tem dois tipos de controle: o select e botões com borda da mesma altura. Busca e Nova categoria são botões quadrados de ícone; o nome de Nova categoria fica no `aria-label` e no `title`. O botão "← Editor" fica antes do título acima de 1280 px e à direita do título abaixo disso, separando a navegação das ações da tela.
 
 
-Ações independentes como Nova categoria, Analisar link, Salvar preset e Copiar podem usar contorno discreto. O Importar do cabeçalho é sempre secundário e usa esse tratamento; no editor vazio, a ação principal é o botão do centro. Não combinar contorno do grupo com contornos de todos os controles internos. Presets e tokens usam texto e espaçamento, sem caixas preenchidas permanentes em cada item. No campo de busca expandido, o foco usa a borda do wrapper e o contraste do ícone, sem acrescentar moldura aos botões internos.
+Ações independentes como Nova categoria, Analisar link, Arquivo e Copiar podem usar contorno discreto. O Importar do cabeçalho é sempre secundário e usa esse tratamento; no editor vazio, a ação principal é o botão do centro. Não combinar contorno do grupo com contornos de todos os controles internos. Presets e tokens usam texto e espaçamento, sem caixas preenchidas permanentes em cada item. No campo de busca expandido, o foco usa a borda do wrapper e o contraste do ícone, sem acrescentar moldura aos botões internos.

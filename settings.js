@@ -39,33 +39,33 @@ window.Settings = (() => {
       fields: [
         { k: 'scope.on', t: 'bool', label: 'Ativo', d: true },
         { k: 'scope.visualizer', t: 'select', label: 'Tipo de visualização', d: 'vectorscope',
-          opts: [['vectorscope', 'Vectorscope de partículas'], ['waveform', 'Osciloscópio clássico'],
-            ['sand', 'Areia (figuras de Chladni)'], ['disc', 'Disco em relevo'],
+          opts: [['vectorscope', 'Vectorscope'], ['waveform', 'Osciloscópio'],
+            ['sand', 'Areia'], ['disc', 'Disco em relevo'],
             ['ridge', 'Cordilheira'], ['fluid', 'Ferrofluido'], ['lake', 'Lago'], ['flock', 'Revoada']],
           off: (g) => !g('scope.on') },
-        { k: 'scope.mode', t: 'select', label: 'Traço', d: 'columns',
-          opts: [['columns', 'Colunas min/max'], ['line', 'Linha']],
-          off: (g) => !g('scope.on') || g('scope.visualizer') !== 'waveform' },
+        { k: 'scope.mode', t: 'select', label: 'Traço', d: 'columns', seg: true,
+          opts: [['columns', 'Colunas'], ['line', 'Linha']],
+          off: (g) => !g('scope.on'), only: (g) => g('scope.visualizer') === 'waveform' },
         { k: 'scope.gain', t: 'range', label: 'Ganho', d: 1.12, min: 0.5, max: 3, step: 0.02,
           fmt: (v) => `${(+v).toFixed(2)}×`, bounds: true, off: (g) => !g('scope.on') },
         { k: 'scope.window', t: 'range', label: 'Janela', d: 640, min: 128, max: 2048, step: 32,
           fmt: (v) => `${v} amostras`, bounds: true,
-          off: (g) => !g('scope.on') || !['waveform', 'vectorscope'].includes(g('scope.visualizer')) },
+          off: (g) => !g('scope.on'), only: (g) => ['waveform', 'vectorscope'].includes(g('scope.visualizer')) },
         { k: 'scope.smooth', t: 'range', label: 'Suavização', d: 0.8, min: 0.15, max: 1, step: 0.05, reverse: true,
           fmt: (v) => `${Math.round((1 - v) * 100)}%`,
-          off: (g) => !g('scope.on') || g('scope.visualizer') !== 'waveform' || g('scope.mode') === 'line' },
+          off: (g) => !g('scope.on') || g('scope.mode') === 'line', only: (g) => g('scope.visualizer') === 'waveform' },
         { k: 'scope.trigger', t: 'bool', label: 'Alinhar no cruzamento de zero', d: true,
-          off: (g) => !g('scope.on') || g('scope.visualizer') !== 'waveform' },
+          off: (g) => !g('scope.on'), only: (g) => g('scope.visualizer') === 'waveform' },
         { k: 'scope.vectorTrail', t: 'range', label: 'Persistência das partículas', d: 0.88, min: 0.5, max: 0.97, step: 0.01,
           fmt: (v) => `${Math.round(v * 100)}%`, bounds: true,
-          off: (g) => !g('scope.on') || g('scope.visualizer') !== 'vectorscope' },
+          off: (g) => !g('scope.on'), only: (g) => g('scope.visualizer') === 'vectorscope' },
         { k: 'scope.vectorSize', t: 'range', label: 'Tamanho das partículas', d: 1.15, min: 0.5, max: 2.5, step: 0.05,
           fmt: (v) => `${(+v).toFixed(2)}×`, bounds: true,
           off: (g) => !g('scope.on') || !['vectorscope', 'sand', 'lake', 'flock'].includes(g('scope.visualizer')) },
         { k: 'scope.vectorDensity', t: 'range', label: 'Densidade', d: 1, min: 0.5, max: 2, step: 0.1,
           fmt: (v) => `${(+v).toFixed(1)}×`, bounds: true,
           off: (g) => !g('scope.on') || !['vectorscope', 'sand', 'lake', 'flock'].includes(g('scope.visualizer')) },
-        { k: 'scope.fps', t: 'select', label: 'Atualização', d: '60',
+        { k: 'scope.fps', t: 'select', label: 'Atualização', d: '60', seg: true,
           opts: [['60', '60 fps'], ['30', '30 fps']], off: (g) => !g('scope.on') },
       ],
     },
@@ -89,15 +89,15 @@ window.Settings = (() => {
       fields: [
         { k: 'rate.unit', t: 'select', label: 'Unidade', d: 'pct',
           opts: [['pct', 'Porcentagem'], ['mult', 'Multiplicador'], ['st', 'Semitons']] },
-        { k: 'rate.step', t: 'select', label: 'Passo', d: '1',
+        { k: 'rate.step', t: 'select', label: 'Passo', d: '1', seg: true,
           opts: [['0.1', '0,1'], ['0.5', '0,5'], ['1', '1'], ['5', '5']] },
         { k: 'rate.smoothing', t: 'range', label: 'Suavização da mudança', d: 1200, min: 0, max: 1200, step: 40,
           fmt: (v) => +v === 0 ? 'Desligada' : `${v} ms`, bounds: true },
         { k: 'rate.tapeStop', t: 'bool', label: 'Parada de fita', d: true },
         { k: 'rate.tapeStopMs', t: 'range', label: 'Duração da parada', d: 1200, min: 400, max: 3000, step: 100,
           fmt: (v) => `${(v / 1000).toFixed(1)} s`, bounds: true, off: (g) => !g('rate.tapeStop') },
-        { k: 'rate.min', t: 'range', label: 'Mínimo', d: 25, min: 10, max: 100, step: 5, fmt: (v) => `${v}%` },
-        { k: 'rate.max', t: 'range', label: 'Máximo', d: 400, min: 150, max: 800, step: 25, fmt: (v) => `${v}%` },
+        { k: 'rate.min', t: 'range', label: 'Velocidade mínima', d: 25, min: 10, max: 100, step: 5, fmt: (v) => `${v}%` },
+        { k: 'rate.max', t: 'range', label: 'Velocidade máxima', d: 400, min: 150, max: 800, step: 25, fmt: (v) => `${v}%` },
         { k: 'rate.presets', t: 'text', label: 'Presets', d: '75, 80, 85, 90, 100, 115, 125, 150', maxLength: 120, hint: 'valores em % separados por vírgula' },
         { k: 'load.rememberRate', t: 'bool', label: 'Lembrar última velocidade', d: true },
       ],
@@ -105,8 +105,8 @@ window.Settings = (() => {
     {
       id: 'timeline', title: 'Timeline',
       fields: [
-        { k: 'tl.ruler', t: 'select', label: 'Régua', d: 'output',
-          opts: [['output', 'Tempo de saída'], ['source', 'Tempo da fonte']] },
+        { k: 'tl.ruler', t: 'select', label: 'Tempo da régua', d: 'output', seg: true,
+          opts: [['output', 'Saída'], ['source', 'Original']] },
         { k: 'tl.format', t: 'select', label: 'Formato', d: 'mmss',
           opts: [['mmss', 'm:ss.cc'], ['sec', 'Segundos'], ['samples', 'Amostras']] },
         { k: 'tl.seek', t: 'range', label: 'Passo das setas', d: 5, min: 1, max: 30, step: 1, fmt: (v) => `${v} s` },
@@ -116,19 +116,24 @@ window.Settings = (() => {
     {
       id: 'ui', title: 'Interface',
       fields: [
-        { k: 'ui.theme', t: 'select', label: 'Tema', d: 'system',
-          opts: [['system', 'Seguir sistema'], ['dark', 'Escuro'], ['light', 'Claro']] },
-        { k: 'ui.density', t: 'select', label: 'Densidade', d: 'compact',
+        { k: 'ui.theme', t: 'select', label: 'Tema', d: 'system', seg: true,
+          opts: [['system', 'Sistema'], ['dark', 'Escuro'], ['light', 'Claro']] },
+        { k: 'ui.density', t: 'select', label: 'Densidade', d: 'compact', seg: true,
           opts: [['compact', 'Compacta'], ['comfortable', 'Confortável']] },
-        { k: 'lyrics.view', t: 'select', label: 'Exibição da letra', d: 'column',
+        { k: 'ui.hints', t: 'bool', label: 'Dicas de teclado na barra', d: true },
+      ],
+    },
+    {
+      id: 'lyrics', title: 'Letra da música',
+      fields: [
+        { k: 'lyrics.view', t: 'select', label: 'Exibição', d: 'column',
           opts: [['column', 'Coluna'], ['line', 'Uma linha por vez'], ['depth', 'Uma linha com profundidade']] },
-        { k: 'lyrics.size', t: 'range', label: 'Tamanho da letra', d: 100, min: 70, max: 150, step: 5,
+        { k: 'lyrics.size', t: 'range', label: 'Tamanho', d: 100, min: 70, max: 150, step: 5,
           fmt: (v) => `${v}%`, bounds: true },
         { k: 'lyrics.motion', t: 'select', label: 'Movimento com profundidade', d: 'own',
           opts: [['own', 'Cada linha do seu jeito'], ['words', 'Cada palavra do seu jeito'], ['cross', 'Linhas em x'], ['whole', 'A frase inteira junta']] },
         { k: 'lyrics.force', t: 'range', label: 'Força do movimento', d: 32, min: 6, max: 45, step: 1,
           fmt: (v) => `${v}°`, bounds: true, off: (g) => g('lyrics.motion') === 'whole' },
-        { k: 'ui.hints', t: 'bool', label: 'Dicas de teclado na barra', d: true },
       ],
     },
     {
@@ -171,33 +176,41 @@ window.Settings = (() => {
     {
       id: 'keys', title: 'Atalhos', kind: 'keys',
       items: [
-        [['Espaço'], 'reproduzir / pausar'],
-        [['←', '→'], 'deslocar posição'],
-        [['⇧', '←'], 'deslocar 1 s'],
-        [['[', ']'], 'diminuir / aumentar a velocidade'],
-        [['⇧', ']'], 'o mesmo, em 5 passos'],
-        [['clique duplo'], 'voltar um controle ao início'],
-        [['Ctrl', 'V'], 'importar o link copiado'],
-        [['1 a 8'], 'presets, na ordem da tela'],
-        [['0'], 'voltar a 100%'],
-        [['O'], 'segurar para ouvir o original'],
-        [['↑', '↓'], 'volume'],
-        [['V'], 'próxima visualização, ou outra forma de ver a letra'],
-        [['⇧', 'V'], 'visualização anterior, ou a forma de ver a letra anterior'],
-        [['+', '−'], 'aumentar ou diminuir a letra da música'],
-        [['F'], 'modo foco'],
-        [['T'], 'letra da música'],
-        [['P', 'N'], 'anterior / próxima, na Biblioteca'],
-        [['A', 'B'], 'marcar início / fim do trecho'],
-        [['⇧', 'arrastar'], 'selecionar trecho na onda'],
-        [['X'], 'remover o trecho'],
-        [['L'], 'ligar / desligar repetição'],
-        [['E'], 'exportar'],
-        [['M'], 'silenciar'],
-        [['Ctrl', 'roda'], 'zoom na timeline'],
-        [[','], 'abrir configurações'],
-        [['?'], 'ver esta lista'],
-        [['Esc'], 'fechar configurações'],
+        ['Tocar', [
+          [['Espaço'], 'Reproduzir ou pausar'],
+          [['←', '→'], 'Mover a posição'],
+          [['⇧', '←'], 'Mover 1 segundo'],
+          [['↑', '↓'], 'Volume'],
+          [['M'], 'Silenciar'],
+          [['L'], 'Repetir'],
+          [['P', 'N'], 'Anterior e próxima, na Biblioteca'],
+        ]],
+        ['Velocidade', [
+          [['[', ']'], 'Diminuir e aumentar'],
+          [['⇧', ']'], 'Mudar em 5 passos'],
+          [['1 a 8'], 'Velocidades prontas, na ordem da tela'],
+          [['0'], 'Voltar a 100%'],
+          [['O'], 'Segurar para ouvir o original'],
+          [['clique duplo'], 'Voltar um controle ao início'],
+        ]],
+        ['Trecho e exportação', [
+          [['A', 'B'], 'Marcar o início e o fim'],
+          [['⇧', 'arrastar'], 'Selecionar na onda'],
+          [['X'], 'Remover o trecho'],
+          [['Ctrl', 'roda'], 'Zoom na onda'],
+          [['E'], 'Exportar'],
+          [['Ctrl', 'V'], 'Importar o link copiado'],
+        ]],
+        ['Telas', [
+          [['F'], 'Modo foco'],
+          [['T'], 'Letra da música'],
+          [['V'], 'Próxima visualização ou forma da letra'],
+          [['⇧', 'V'], 'Visualização ou forma anterior'],
+          [['+', '−'], 'Tamanho da letra'],
+          [[','], 'Configurações'],
+          [['?'], 'Esta lista'],
+          [['Esc'], 'Fechar'],
+        ]],
       ],
     },
     {
@@ -227,14 +240,14 @@ window.Settings = (() => {
   /* A navegação segue o fluxo de uso do produto. Ajustes cotidianos vêm
      primeiro; runtime, atalhos e diagnóstico permanecem disponíveis em uma
      área avançada recolhível, sem competir com as preferências principais. */
-  const GROUP_ORDER = ['ui', 'rate', 'export', 'library', 'remote', 'timeline', 'scope', 'motion', 'load', 'system', 'keys', 'diag'];
+  const GROUP_ORDER = ['ui', 'lyrics', 'rate', 'export', 'library', 'remote', 'timeline', 'scope', 'motion', 'load', 'system', 'keys', 'diag'];
   GROUPS.sort((a, b) => GROUP_ORDER.indexOf(a.id) - GROUP_ORDER.indexOf(b.id));
 
   /* A ajuda de cada preferência fica centralizada aqui. O schema pode
      sobrescrever um texto com `help`, mas nenhum campo deve ficar sem a
      explicação acionada pelo mesmo botão semântico “?”. */
   const FIELD_HELP = {
-    'ui.theme': 'Cores do app. “Seguir sistema” acompanha o tema claro ou escuro do dispositivo.',
+    'ui.theme': 'Cores do app. “Sistema” acompanha o tema claro ou escuro do dispositivo.',
     'ui.density': 'Espaço entre os elementos. Compacta mostra mais coisas na tela; Confortável deixa os controles maiores.',
     'ui.hints': 'Mostra os atalhos de teclado na barra de baixo.',
     'rate.unit': 'Como a velocidade aparece e é digitada: porcentagem, multiplicador (1.25×) ou diferença em semitons.',
@@ -256,13 +269,13 @@ window.Settings = (() => {
     'library.autoNext': 'Quando uma música termina com a Biblioteca aberta, começa a seguinte da lista em que ela foi escolhida.',
     'library.alwaysShowGuide': 'Mostra o guia toda vez que você abre a Biblioteca. Desligado, ele aparece só na primeira vez.',
     'remote.authBrowser': 'Lê os cookies de um navegador instalado em vez de usar a Conta do YouTube. “Detectar automaticamente” testa os perfis instalados e usa o que conseguir abrir o link. Chrome, Edge, Brave e Vivaldi precisam estar fechados. Os cookies ficam neste computador e nunca passam para a interface.',
-    'tl.ruler': '“Tempo de saída” mostra a régua já com a velocidade aplicada. “Tempo da fonte” mostra a duração do arquivo original.',
+    'tl.ruler': '“Saída” mostra a régua já com a velocidade aplicada. “Original” mostra a duração do arquivo.',
     'tl.format': 'Como os tempos aparecem: minutos e segundos, total em segundos ou posição em amostras.',
     'tl.seek': 'Quanto ← e → avançam ou voltam. Com Shift, o passo é sempre de 1 segundo.',
     'tl.wheelZoom': 'Dá zoom na timeline só com a roda do mouse. Desligado, o zoom precisa de Ctrl + roda.',
     'scope.on': 'Liga ou desliga o visualizador em todas as telas. A reprodução não muda.',
-    'scope.visualizer': 'O vectorscope mostra o estéreo como uma nuvem de pontos. O osciloscópio mostra a forma da onda. Na areia, os grãos se juntam onde uma placa vibrando fica parada, e cada tom tem a sua figura. O disco grava em relevo os últimos segundos da música. Na cordilheira, cada instante do som vira uma linha de montanhas. O ferrofluido é uma gota que cria espinhos. No lago, cada batida é uma pedra na água. A revoada é um bando que se abre com o volume e se assusta com as batidas. V passa para a próxima e Shift+V volta.',
-    'scope.mode': '“Colunas min/max” desenha o mínimo e o máximo de cada trecho. “Linha” desenha a onda como um traço contínuo.',
+    'scope.visualizer': 'O desenho que acompanha a música. V passa para o próximo e Shift+V volta.',
+    'scope.mode': '“Colunas” desenha o mínimo e o máximo de cada trecho. “Linha” desenha a onda como um traço contínuo.',
     'scope.gain': 'Aumenta só o tamanho do desenho. O volume do áudio não muda.',
     'scope.window': 'Quantidade de amostras em cada quadro. Valores maiores mostram um trecho mais longo do áudio.',
     'scope.smooth': 'Valores maiores deixam o desenho mais estável de um quadro para o outro. Só vale no traço em colunas.',
@@ -271,9 +284,9 @@ window.Settings = (() => {
     'scope.vectorSize': 'Tamanho dos pontos na tela. A análise do áudio não muda.',
     'scope.vectorDensity': 'Quantos pontos, grãos ou pássaros são desenhados. O máximo cresce com o tamanho do visualizador.',
     'scope.fps': 'Quantas vezes por segundo o visualizador é redesenhado. 30 fps usa menos processamento.',
-    'lyrics.view': 'A coluna mostra a letra toda e acompanha a linha cantada. “Uma linha por vez” mostra só a linha atual, no centro da tela. “Uma linha com profundidade” faz o mesmo com as palavras vindo para a frente e a câmera balançando. As duas precisam de uma letra com marcação de tempo. Na tela da letra, V passa de uma para a outra.',
+    'lyrics.view': 'Como a letra aparece. Na tela da letra, V passa de uma forma para a outra.',
     'lyrics.size': 'Vale para todas as formas de ver a letra e para o vídeo. Uma frase que não cabe fica no maior tamanho que couber. Na tela da letra, + e − também mudam o tamanho.',
-    'lyrics.motion': 'Como a frase se mexe na linha com profundidade, na tela e no vídeo. Em “Cada linha do seu jeito”, as linhas vizinhas viram para lados opostos e cada uma tem um movimento próprio. Em “Cada palavra do seu jeito”, as palavras também balançam dentro da linha, e a que está sendo cantada se mexe mais. “Linhas em x” faz só essa virada. Em “A frase inteira junta”, a câmera balança e as linhas ficam paradas entre si.',
+    'lyrics.motion': 'Como a frase se mexe na linha com profundidade, na tela e no vídeo.',
     'lyrics.force': 'Quanto cada linha vira para o fundo. Uma linha comprida vira menos, para não sair da tela, e uma frase com três linhas ou mais também, para uma não cobrir a outra.',
     'motion.level': 'Liga, reduz ou desliga as animações. “Seguir sistema” respeita a preferência de movimento do dispositivo.',
     'motion.scale': 'Deixa as animações mais rápidas ou mais lentas, sem mudar o que elas mostram.',
@@ -286,6 +299,62 @@ window.Settings = (() => {
     'load.autoplay': 'Começa a tocar assim que um novo áudio termina de carregar.',
     'load.resetRate': 'Cada novo áudio começa em 100% e sem reverb, em vez de herdar os ajustes do anterior.',
     'load.keepZoom': 'Mantém o zoom da timeline ao trocar de áudio. O novo áudio sempre começa do início.',
+  };
+
+  /* A ajuda destes campos termina com a explicação da opção escolhida. */
+  const OPTION_HELP = {
+    'scope.visualizer': {
+      vectorscope: 'O vectorscope mostra o estéreo como uma nuvem de pontos.',
+      waveform: 'O osciloscópio mostra a forma da onda.',
+      sand: 'Na areia, os grãos se juntam onde uma placa vibrando fica parada, e cada tom tem a sua figura.',
+      disc: 'O disco grava em relevo os últimos segundos da música.',
+      ridge: 'Na cordilheira, cada instante do som vira uma linha de montanhas.',
+      fluid: 'O ferrofluido é uma gota que cria espinhos.',
+      lake: 'No lago, cada batida é uma pedra na água.',
+      flock: 'A revoada é um bando que se abre com o volume e se assusta com as batidas.',
+    },
+    'lyrics.view': {
+      column: 'A coluna mostra a letra toda e acompanha a linha cantada.',
+      line: '“Uma linha por vez” mostra só a linha atual, no centro da tela. Precisa de uma letra com marcação de tempo.',
+      depth: 'Na linha com profundidade, as palavras vêm para a frente e a câmera balança. Precisa de uma letra com marcação de tempo.',
+    },
+    'lyrics.motion': {
+      own: 'As linhas vizinhas viram para lados opostos, e cada uma tem um movimento próprio.',
+      words: 'As palavras também balançam dentro da linha, e a que está sendo cantada se mexe mais.',
+      cross: 'As linhas vizinhas viram para lados opostos, sem outro movimento.',
+      whole: 'A câmera balança e as linhas ficam paradas entre si.',
+    },
+  };
+
+  /* Outras palavras que a pessoa pode digitar na busca. */
+  const SEARCH_WORDS = {
+    'ui.theme': 'claro escuro cor cores dark light modo noturno',
+    'ui.density': 'espaçamento tamanho dos botões',
+    'rate.unit': 'semitom tom pitch porcentagem',
+    'rate.presets': 'velocidades prontas slowed nightcore',
+    'rate.tapeStop': 'pausa freio vinil',
+    'rate.tapeStopMs': 'pausa freio vinil',
+    'rate.smoothing': 'transição',
+    'export.bits': 'qualidade wav formato',
+    'export.sampleRate': 'qualidade wav hz frequência',
+    'export.normalize': 'volume alto',
+    'export.ceiling': 'volume normalizar',
+    'library.autoNext': 'fila sequência reprodução contínua',
+    'library.alwaysShowGuide': 'tutorial ajuda',
+    'tl.seek': 'teclado avançar voltar segundos',
+    'tl.wheelZoom': 'mouse scroll',
+    'scope.fps': 'quadros desempenho lento',
+    'motion.level': 'animação animações movimento reduzir desligar efeitos',
+    'load.autoplay': 'autoplay tocar sozinho',
+    'motion.scale': 'velocidade duração',
+    'ui.hints': 'atalhos',
+  };
+  const SECTION_WORDS = {
+    remote: 'conta do youtube login entrar cookies navegador',
+    system: 'servidor rede local wi-fi wifi celular porta endereço desligar atualizar yt-dlp atualização',
+    diag: 'fps desempenho lento latência medir grafo',
+    about: 'créditos versão autor github',
+    keys: 'teclado teclas',
   };
 
   /* ── índice de campos ────────────────────────────────── */
@@ -430,7 +499,10 @@ window.Settings = (() => {
   }
 
   /* ── painel ──────────────────────────────────────────── */
-  const controls = new Map();      // k → {input, out, row}
+  const controls = new Map();      // k → {input, out, row, back}
+  let resetBtn = null, searchInput = null, searchClear = null, searchEmpty = null, query = '';
+  let wasOpen = { diag: false, account: false };
+  const tabScroll = new Map();     // onde cada aba parou
   let body = null, panel = null, trigger = null, diagProvider = null, diagTimer = 0;
   let panelTimer = 0, viewportBound = false, lastFocus = null;
   let panelStatus = null, panelStatusTimer = 0, cfgUndo = null, undoSnapshot = null, undoTimer = 0;
@@ -622,6 +694,13 @@ window.Settings = (() => {
       });
       labelLine.appendChild(helpBtn);
     }
+    // Só aparece quando o valor não é o de fábrica.
+    const back = h('button', 'btn btn--ghost cfg__back');
+    back.type = 'button';
+    back.hidden = true;
+    back.appendChild(uiIcon('undo'));
+    back.addEventListener('click', (e) => toDefault(f, input, e.detail === 0));
+    labelLine.appendChild(back);
     row.appendChild(labelLine);
 
     let input, out = null, customSync = null;
@@ -634,6 +713,25 @@ window.Settings = (() => {
       input.addEventListener('click', () => set(f.k, !get(f.k)));
       row.appendChild(input);
       row.classList.add('cfg__row--inline', 'cfg__row--switch');
+    } else if (f.seg) {
+      // Poucas opções curtas ficam todas à vista, a um clique.
+      input = h('div', 'cfg__seg presets');
+      input.setAttribute('role', 'group');
+      input.setAttribute('aria-label', f.label);
+      f.opts.forEach(([value, label]) => {
+        const option = h('button', 'btn btn--preset', label);
+        option.type = 'button';
+        option.dataset.value = value;
+        option.addEventListener('click', () => set(f.k, value));
+        input.appendChild(option);
+      });
+      customSync = () => [...input.children].forEach((option) => {
+        const chosen = option.dataset.value === String(get(f.k));
+        option.classList.toggle('is-on', chosen);
+        option.setAttribute('aria-pressed', String(chosen));
+      });
+      row.appendChild(input);
+      row.classList.add('cfg__row--inline', 'cfg__row--seg');
     } else if (f.t === 'select') {
       input = h('select', 'sel');
       f.opts.forEach(([id, label]) => {
@@ -657,6 +755,7 @@ window.Settings = (() => {
         emit([f.k]);
       });
       input.addEventListener('change', () => set(f.k, input.value, { force: true }));
+      input.addEventListener('dblclick', () => toDefault(f, input));
       row.appendChild(input);
       {
         // Todo slider mostra o mínimo e o máximo embaixo.
@@ -806,10 +905,27 @@ window.Settings = (() => {
     }
 
     input.id = id;
-    lab.setAttribute('for', id);
+    if (!f.seg) lab.setAttribute('for', id);
     if (f.t === 'bool') input.setAttribute('aria-label', f.label);
-    controls.set(f.k, { input, out, row, f, sync: customSync });
+    back.title = `Voltar ao padrão${f.t === 'text' ? '' : `: ${valueLabel(f)}`}`;
+    back.setAttribute('aria-label', `Voltar ${f.label} ao padrão`);
+    controls.set(f.k, { input, out, row, f, back, helpText, sync: customSync });
     return row;
+  }
+
+  // O valor de fábrica como a pessoa lê na tela.
+  function valueLabel(f) {
+    if (f.t === 'bool') return f.d ? 'ligado' : 'desligado';
+    if (f.t === 'select') return f.opts.find(([value]) => value === f.d)?.[1] || f.d;
+    return f.fmt ? f.fmt(f.d) : String(f.d);
+  }
+
+  function toDefault(f, input, byKeyboard = false) {
+    if (values[f.k] === f.d) return;
+    set(f.k, f.d);
+    // O botão some: pelo teclado, o foco passa para o próprio ajuste.
+    if (byKeyboard) (f.seg ? input.querySelector('.is-on') : input).focus({ preventScroll: true });
+    panelFeedback(`${f.label}: valor padrão`);
   }
 
   async function refreshSystemInfo() {
@@ -1646,16 +1762,20 @@ window.Settings = (() => {
     if (g.kind === 'system') return buildSystemGroup(sec);
 
     if (g.kind === 'keys') {
-      const list = h('dl', 'rows');
-      g.items.forEach(([keys, desc]) => {
-        const r = h('div', 'row');
-        const dt = h('dt', 'cfg__keys');
-        keys.forEach((k) => dt.appendChild(h('kbd', null, k)));
-        const dd = h('dd', null, desc);
-        r.appendChild(dt); r.appendChild(dd);
-        list.appendChild(r);
+      g.items.forEach(([title, rows]) => {
+        const block = h('div', 'cfg__keys-block');
+        block.appendChild(h('h4', 'cfg__keys-title', title));
+        const list = h('dl', 'rows');
+        rows.forEach(([keys, desc]) => {
+          const r = h('div', 'row cfg__key-row');
+          const dt = h('dt', 'cfg__keys');
+          keys.forEach((k) => dt.appendChild(h('kbd', null, k)));
+          r.append(dt, h('dd', null, desc));
+          list.appendChild(r);
+        });
+        block.appendChild(list);
+        sec.appendChild(block);
       });
-      sec.appendChild(list);
       return sec;
     }
 
@@ -1777,7 +1897,9 @@ window.Settings = (() => {
   }
 
   function syncControls() {
-    controls.forEach(({ input, out, row, f, sync }, k) => {
+    const searching = Boolean(query);
+    let changed = 0;
+    controls.forEach(({ input, out, row, f, back, helpText, sync }, k) => {
       const v = values[k];
       if (sync) {
         sync();
@@ -1792,11 +1914,24 @@ window.Settings = (() => {
       } else if (document.activeElement !== input) {
         input.value = String(v);
       }
-      const off = f.off ? !!f.off(gRef) : false;
+      // Ajuste de outro desenho sai da lista; na busca ele aparece, indisponível.
+      const elsewhere = f.only ? !f.only(gRef) : false;
+      const off = elsewhere || (f.off ? !!f.off(gRef) : false);
+      const wasHidden = row.hidden;
+      row.hidden = elsewhere && !searching;
+      // Esta função roda duas vezes por mudança: só mexe na classe quando a linha muda.
+      if (wasHidden !== row.hidden) row.classList.toggle('is-fresh', !row.hidden && !searching);
       row.classList.toggle('is-off', off);
       row.setAttribute('aria-disabled', String(off));
-      input.disabled = off;
+      if (f.seg) [...input.children].forEach((option) => { option.disabled = off; });
+      else input.disabled = off;
+      const custom = v !== f.d;
+      if (custom) changed += 1;
+      back.hidden = !custom || off;
+      const more = OPTION_HELP[k]?.[v];
+      if (more && helpText) helpText.textContent = `${FIELD_HELP[k]} ${more}`;
     });
+    if (resetBtn) resetBtn.disabled = !changed;
     const scopeTest = testButtons.get('scope');
     if (scopeTest) scopeTest.disabled = !get('scope.on');
     const motionTest = testButtons.get('motion');
@@ -1822,10 +1957,10 @@ window.Settings = (() => {
     const blob = new Blob([exportPreset()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'varispeed-preset.json';
+    a.download = 'varispeed-ajustes.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    panelFeedback('Preset salvo: varispeed-preset.json');
+    panelFeedback('Salvo em varispeed-ajustes.json');
   }
 
   async function importPresetFile(file) {
@@ -1844,15 +1979,89 @@ window.Settings = (() => {
   function showTab(id, { focus = false } = {}) {
     if (!tabElements.has(id)) return;
     closeHelp();
+    const back = Boolean(query);
+    if (!back && body) tabScroll.set(activeTab, body.scrollTop);
+    // Clicar na aba que já está aberta volta ao começo dela.
+    if (!back && id === activeTab) tabScroll.set(id, 0);
+    if (back) endSearch();
     activeTab = id;
-    tabElements.forEach(({ tab, pane }, key) => {
+    [...tabElements].forEach(([key, { tab, pane }], index) => {
       const on = key === id;
       tab.setAttribute('aria-selected', String(on));
       tab.tabIndex = on ? 0 : -1;
       pane.hidden = !on;
+      if (on) tabList?.style.setProperty('--tab', index);
     });
-    if (body) body.scrollTop = 0;
+    if (body) body.scrollTop = tabScroll.get(id) || 0;
     if (focus) tabElements.get(id).tab.focus({ preventScroll: true });
+  }
+
+  /* ── busca ──
+     Mostra, de todas as abas, só o que combina. Os campos são os mesmos do painel,
+     então dá para mudar o ajuste ali mesmo. */
+  function endSearch() {
+    query = '';
+    if (searchInput) searchInput.value = '';
+    if (searchClear) searchClear.hidden = true;
+    if (searchEmpty) searchEmpty.hidden = true;
+    body.classList.remove('is-searching');
+    tabList.classList.remove('is-idle');
+    body.querySelectorAll('.is-miss').forEach((node) => node.classList.remove('is-miss'));
+    // O que a busca abriu volta a fechar; o que a pessoa abriu continua aberto.
+    if (diagDetails) diagDetails.open = wasOpen.diag;
+    if (account.advanced && !wasOpen.account && !account.advanced.hidden) account.advancedToggle.click();
+    syncControls();
+  }
+
+  function search(text) {
+    const next = String(text || '').trim();
+    if (!next) { if (query) showTab(activeTab); return; }
+    if (!query) {
+      tabScroll.set(activeTab, body.scrollTop);
+      wasOpen = { diag: diagDetails.open, account: !account.advanced.hidden };
+    }
+    closeHelp();
+    query = next;
+    searchClear.hidden = false;
+    body.classList.add('is-searching');
+    tabList.classList.add('is-idle');
+    tabElements.forEach(({ tab, pane }) => { tab.setAttribute('aria-selected', 'false'); pane.hidden = false; });
+    const has = (...parts) => window.VarispeedCore.hasWords(query, parts.join(' '));
+    // Primeiro pelo nome; se nada combina, vale o texto da ajuda.
+    let found = 0;
+    for (const deep of [false, true]) {
+      found = 0;
+      GROUPS.concat({ id: 'about', title: 'Sobre o VARISPEED' }).forEach((g) => {
+        const section = sectionElements.get(g.id);
+        const whole = has(g.title, SECTION_WORDS[g.id] || '');
+        let hits = 0;
+        const mark = (node, hit) => { node.classList.toggle('is-miss', !hit); if (hit) hits += 1; };
+        if (g.kind === 'keys') {
+          section.querySelectorAll('.cfg__keys-block').forEach((block) => {
+            const before = hits, name = block.querySelector('.cfg__keys-title').textContent;
+            block.querySelectorAll('.cfg__key-row').forEach((row) => mark(row, whole || has(g.title, name, [...row.querySelectorAll('kbd, dd')].map((n) => n.textContent).join(' '))));
+            block.classList.toggle('is-miss', hits === before);
+          });
+        } else {
+          (g.fields || []).forEach((f) => {
+            const options = (f.opts || []).map(([, label]) => label).join(' ');
+            mark(controls.get(f.k).row, whole || has(g.title, f.label, options, SEARCH_WORDS[f.k] || '', deep ? [f.help || FIELD_HELP[f.k] || '', ...Object.values(OPTION_HELP[f.k] || {})].join(' ') : ''));
+          });
+          // Este campo mora nas opções avançadas da conta, que abrem junto.
+          if (g.id === 'remote' && hits && !whole && account.advanced.hidden) account.advancedToggle.click();
+          if (whole) hits = Math.max(hits, 1);
+        }
+        const holder = g.id === 'diag' ? diagDetails : section;
+        holder.classList.toggle('is-miss', !hits);
+        if (g.id === 'diag') diagDetails.open = hits > 0 || wasOpen.diag;
+        found += hits;
+      });
+      if (found) break;
+    }
+    searchEmpty.hidden = found > 0;
+    searchEmpty.textContent = found ? '' : `Nenhum ajuste combina com “${query}”.`;
+    syncControls();
+    body.scrollTop = 0;
   }
 
   /* Abre a aba da seção e rola até ela. */
@@ -1869,6 +2078,7 @@ window.Settings = (() => {
   function open({ restoreFocus = true } = {}) {
     if (!panel || (!panel.hidden && panel.classList.contains('is-open'))) return;
     clearTimeout(panelTimer); panelTimer = 0;
+    if (query) showTab(activeTab); // reaberto antes de terminar de fechar
     lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     restoreFocusAfterClose = restoreFocus;
     panel.hidden = false;
@@ -1901,9 +2111,15 @@ window.Settings = (() => {
     if (restore && typeof restore.focus === 'function') restore.focus({ preventScroll: true, focusVisible: false });
     lastFocus = null;
     restoreFocusAfterClose = true;
-    const done = () => { panel.hidden = true; panelTimer = 0; };
+    const done = () => { panel.hidden = true; panelTimer = 0; if (query) showTab(activeTab); };
     if (window.Motion && window.Motion.reduced()) done();
     else panelTimer = setTimeout(done, 280); // --dur-cine-exit + folga
+  }
+  /* Esc: o primeiro limpa a busca, o seguinte fecha o painel. */
+  function escape() {
+    if (!query) { close(); return; }
+    search('');
+    searchInput.focus({ preventScroll: true });
   }
   const isOpen = () => panel && !panel.hidden;
   // Durante a animação de saída o painel ainda está visível, e o comando reabre.
@@ -1925,29 +2141,13 @@ window.Settings = (() => {
     if (!panel || !body) return;
 
     const tabs = [
-      { id: 'audio', label: 'Áudio', ids: ['rate', 'load', 'export'] },
+      { id: 'audio', label: 'Editor', ids: ['rate', 'timeline', 'load', 'export'] },
       { id: 'library', label: 'Biblioteca', ids: ['library', 'remote'] },
-      { id: 'visual', label: 'Visual', ids: ['ui', 'timeline', 'scope', 'motion'] },
-      { id: 'system', label: 'Sistema', ids: ['keys', 'system', 'diag', 'about'] },
+      { id: 'visual', label: 'Visual', ids: ['ui', 'lyrics', 'scope', 'motion'] },
+      { id: 'system', label: 'Sistema', ids: ['system', 'keys', 'diag', 'about'] },
     ];
-    const descriptions = {
-      rate: 'Unidades, limites e ajustes rápidos da velocidade.',
-      load: 'Como o editor recebe uma nova música.',
-      export: 'Formato, qualidade e nome do arquivo de saída.',
-      library: 'Como as músicas entram na Biblioteca.',
-      remote: 'Conta e preferências para importar por link.',
-      ui: 'Aparência, densidade e informações da interface.',
-      timeline: 'Leitura do tempo, navegação e zoom do áudio.',
-      scope: 'Representação visual do sinal no cabeçalho.',
-      motion: 'Ritmo e presença das animações.',
-      keys: 'Comandos para usar o editor pelo teclado.',
-      system: 'Endereço local, servidor e atualização do yt-dlp.',
-      diag: 'Medições de desempenho, para investigar lentidão.',
-      about: 'Créditos e projetos que fazem parte do VARISPEED.',
-    };
     GROUPS.forEach((schema) => {
       const section = buildGroup(schema);
-      section.querySelector('.cfg__head').after(h('p', 'cfg__description', descriptions[schema.id]));
       sectionElements.set(schema.id, section);
     });
     const about = h('section', 'cfg__group cfg__about');
@@ -1956,7 +2156,7 @@ window.Settings = (() => {
     const aboutHeading = h('h3', 'cfg__subtitle', 'Sobre o VARISPEED');
     aboutHeading.id = 'settings-heading-about'; aboutHeading.tabIndex = -1;
     const aboutHead = h('div', 'cfg__head'); aboutHead.appendChild(aboutHeading);
-    about.append(aboutHead, h('p', 'cfg__description', descriptions.about), buildCredits());
+    about.append(aboutHead, buildCredits());
     sectionElements.set('about', about);
 
     /* Quatro abas fixas no topo; cada uma mostra suas seções em sequência.
@@ -1998,6 +2198,24 @@ window.Settings = (() => {
       showTab(order[(next + order.length) % order.length], { focus: true });
     });
     panel.insertBefore(tabList, body);
+    searchInput = document.getElementById('cfgSearch');
+    searchClear = document.getElementById('cfgSearchClear');
+    resetBtn = document.getElementById('cfgReset');
+    searchEmpty = h('p', 'cfg__empty');
+    searchEmpty.setAttribute('role', 'status');
+    searchEmpty.hidden = true;
+    body.appendChild(searchEmpty);
+    searchInput.addEventListener('input', () => search(searchInput.value));
+    searchClear.addEventListener('click', () => { search(''); searchInput.focus({ preventScroll: true, focusVisible: false }); });
+    // Na janela, porque depois de um clique o foco não fica no painel.
+    window.addEventListener('keydown', (e) => {
+      if (!isOpen() || document.querySelector('.modal-layer:not([hidden])')) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      searchInput.focus({ preventScroll: true });
+      searchInput.select();
+    }, true);
     showTab(activeTab);
     syncControls();
 
@@ -2006,7 +2224,7 @@ window.Settings = (() => {
     });
     panel.addEventListener('keydown', trapPanelTab);
     panel.addEventListener('focusin', (e) => keepFocusedVisible(e.target));
-    document.getElementById('cfgReset').addEventListener('click', reset);
+    resetBtn.addEventListener('click', (e) => { reset(); if (e.detail === 0) cfgUndo?.focus({ preventScroll: true }); });
     if (cfgUndo) cfgUndo.addEventListener('click', undoReset);
     const fileIn = document.getElementById('cfgFile');
     bindPresetMenu({ load: () => fileIn.click(), save: downloadPreset });
@@ -2015,9 +2233,9 @@ window.Settings = (() => {
       if (!f) return;
       const n = await importPresetFile(f);
       fileIn.value = '';
-      if (n < 0) panelFeedback('Preset inválido. Não foi possível ler o JSON', { kind: 'err', hold: 3500 });
-      else if (n === 0) panelFeedback('Preset carregado, mas nenhum ajuste compatível mudou');
-      else panelFeedback(`Preset aplicado com ${n} ajuste${n === 1 ? '' : 's'}`);
+      if (n < 0) panelFeedback('Este arquivo não é de ajustes do VARISPEED', { kind: 'err', hold: 3500 });
+      else if (n === 0) panelFeedback('Nada mudou: os ajustes já são estes');
+      else panelFeedback(`${n} ajuste${n === 1 ? '' : 's'} do arquivo aplicado${n === 1 ? '' : 's'}`);
       document.dispatchEvent(new CustomEvent('cfg:imported', { detail: n }));
     });
 
@@ -2039,7 +2257,7 @@ window.Settings = (() => {
     });
   }
 
-  /* Menu Preset do rodapé: abre para cima, fecha com Esc ou clique fora. */
+  /* Menu Arquivo do rodapé: abre para cima, fecha com Esc ou clique fora. */
   function bindPresetMenu(actions) {
     const toggleBtn = document.getElementById('cfgPresetToggle');
     const menu = document.getElementById('cfgPresetMenu');
@@ -2077,7 +2295,7 @@ window.Settings = (() => {
   }
 
   return {
-    mount, open, openSection, close, toggle, isOpen,
+    mount, open, openSection, close, escape, toggle, isOpen,
     get, set, all: () => Object.assign({}, values),
     on, reset, apply, exportPreset, feedback: panelFeedback,
     GROUPS,

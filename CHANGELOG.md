@@ -1,5 +1,15 @@
 # Registro de mudanças
 
+## Dezembro de 2026: menu de Configurações
+
+- Uma busca no alto do painel acha qualquer ajuste, atalho ou seção, e o ajuste pode ser mudado no próprio resultado.
+- A aba Áudio virou Editor e recebeu os ajustes da timeline. A letra da música ganhou uma seção própria em Visual.
+- Tema, densidade, passo e outras escolhas curtas ficam lado a lado, a um clique.
+- Um ajuste mudado mostra uma seta para voltar só ele ao padrão.
+- A visualização de áudio lista só os ajustes do desenho escolhido, e a ajuda explica esse desenho.
+- Os atalhos estão separados por assunto.
+- Cada aba lembra onde a rolagem parou.
+
 ## Dezembro de 2026: revisão de fluidez
 
 Animações:

@@ -153,6 +153,9 @@ SOFTWARE.
     <path d="m12 19-7-7 7-7" />
     <path d="M19 12H5" />
   </symbol>
+  <symbol id="ui-icon-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/>
+  </symbol>
   <symbol id="ui-icon-loop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
     <path d="m2 9 3-3 3 3" />
     <path d="M13 18H7a2 2 0 0 1-2-2V6" />
@@ -671,25 +674,32 @@ SOFTWARE.
   <aside class="cfg" id="cfg" role="dialog" aria-label="Configurações" aria-modal="false" hidden>
     <header class="cfg__bar">
       <h2 class="cfg__title">Configurações</h2>
+      <div class="cfg__search">
+        <svg class="ui-icon ui-icon--small" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-search"/></svg>
+        <input id="cfgSearch" type="text" role="searchbox" placeholder="Buscar" aria-label="Buscar nas configurações" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60" />
+        <button class="btn btn--ghost cfg__search-clear" id="cfgSearchClear" type="button" title="Limpar a busca" aria-label="Limpar a busca" hidden>
+          <svg class="ui-icon ui-icon--small" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg>
+        </button>
+      </div>
       <button class="btn btn--ghost btn--icon" id="cfgClose" type="button" title="Fechar (Esc)" aria-label="Fechar configurações">
         <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg>
       </button>
     </header>
     <div class="cfg__body" id="cfgBody"></div>
     <footer class="cfg__foot">
-      <button class="btn btn--ghost cfg__reset" id="cfgReset" type="button" title="Restaurar todos os ajustes">Restaurar</button>
+      <button class="btn btn--ghost cfg__reset" id="cfgReset" type="button" title="Voltar todos os ajustes ao padrão">Restaurar tudo</button>
       <div class="cfg__foot-status">
         <span id="cfgStatus" role="status" aria-live="polite" aria-atomic="true"></span>
         <button class="btn btn--ghost cfg__undo" id="cfgUndo" type="button" hidden>Desfazer</button>
       </div>
       <div class="cfg__preset">
         <button class="btn btn--outline cfg__preset-toggle" id="cfgPresetToggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="cfgPresetMenu" title="Guardar ou aplicar todos os ajustes de uma vez">
-          <span>Preset</span>
+          <span>Arquivo</span>
           <svg class="ui-icon ui-icon--small" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-chevron-down"/></svg>
         </button>
-        <div class="cfg__preset-menu" id="cfgPresetMenu" role="menu" aria-label="Preset de configurações" hidden>
-          <button class="cfg__preset-item" id="cfgLoad" type="button" role="menuitem">Carregar arquivo…</button>
-          <button class="cfg__preset-item" id="cfgSave" type="button" role="menuitem">Salvar arquivo</button>
+        <div class="cfg__preset-menu" id="cfgPresetMenu" role="menu" aria-label="Arquivo de ajustes" hidden>
+          <button class="cfg__preset-item" id="cfgLoad" type="button" role="menuitem">Abrir ajustes…</button>
+          <button class="cfg__preset-item" id="cfgSave" type="button" role="menuitem">Salvar ajustes</button>
         </div>
       </div>
     </footer>

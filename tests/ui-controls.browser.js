@@ -11,13 +11,14 @@ $('rateInput').focus(); $('rateInput').dispatchEvent(new KeyboardEvent('keydown'
 check('Invalid Enter keeps focus',document.activeElement===$('rateInput'));
 $('rateInput').value='125,5';$('rateInput').dispatchEvent(new Event('input'));$('rateInput').dispatchEvent(new Event('blur'));
 check('Valid rate clears inline error',$('rateError').hidden && !$('rateInput').hasAttribute('aria-invalid') && $('rateTag').textContent==='125.5%');
+Settings.set('rate.presets','75, 100'); // a lista de fábrica já tem o máximo de 8
 $('btnConfig').click(); const preset=$('cfg-rate-presets'), err=$('cfg-rate-presets-error'), add=preset.parentElement.querySelector('button'), original=Settings.get('rate.presets');
 preset.value='90abc';add.click();check('Preset invalid suffix does not persist',Settings.get('rate.presets')===original && preset.getAttribute('aria-invalid')==='true' && !err.hidden);
 check('Preset error is described',preset.getAttribute('aria-describedby').includes(err.id));
-preset.value='90';preset.dispatchEvent(new Event('input'));add.click();check('Valid preset saves and clears error',Settings.get('rate.presets').split(',').map(Number).includes(90) && err.hidden && !preset.hasAttribute('aria-invalid'));
-preset.value='90';add.click();check('Duplicate preset shows actionable error',!err.hidden && err.textContent.includes('já está'));
-const remove=preset.closest('.cfg__preset-editor').querySelector('[aria-label="Remover preset 90%"]');remove.click();check('Removing duplicate clears stale error',err.hidden && !preset.hasAttribute('aria-invalid') && Settings.get('rate.presets')===original);
-check('Help and tokens use shared buttons',Array.from(document.querySelectorAll('.cfg__help-toggle,.cfg__token,.cfg__preset-chip,#cfgUndo')).every(n=>n.classList.contains('btn')));
+preset.value='95';preset.dispatchEvent(new Event('input'));add.click();check('Valid preset saves and clears error',Settings.get('rate.presets').split(',').map(Number).includes(95) && err.hidden && !preset.hasAttribute('aria-invalid'));
+preset.value='95';add.click();check('Duplicate preset shows actionable error',!err.hidden && err.textContent.includes('já está'));
+const remove=preset.closest('.cfg__preset-editor').querySelector('[aria-label="Remover preset 95%"]');remove.click();check('Removing duplicate clears stale error',err.hidden && !preset.hasAttribute('aria-invalid') && Settings.get('rate.presets')===original);
+check('Help and tokens use shared buttons',Array.from(document.querySelectorAll('.cfg__help-toggle,.cfg__back,.cfg__token,.cfg__preset-chip,#cfgUndo')).every(n=>n.classList.contains('btn')));
 const disabledField=document.querySelector('.cfg__row.is-off input:disabled');
 check('Disabled field keeps readable guidance',disabledField && getComputedStyle(disabledField).opacity==='0.58' && getComputedStyle(disabledField.closest('.cfg__row')).opacity==='1');
 $('cfgTab-visual').click();
@@ -31,6 +32,13 @@ check('Only one item help stays open',document.querySelectorAll('.cfg__help-pane
 helps[1].focus();helps[1].click();
 check('Same help button closes tip and preserves keyboard focus',document.activeElement===helps[1] && helps[1].getAttribute('aria-expanded')==='false' && document.querySelectorAll('.cfg__help-panel:not([hidden])').length===0);
 check('Help has no redundant close button',document.querySelectorAll('.cfg__help-close').length===0);
+const find=$('cfgSearch'), look=(t)=>{find.value=t;find.dispatchEvent(new Event('input'))}, seen=()=>Array.from(document.querySelectorAll('#cfgBody .cfg__row')).filter(n=>n.offsetParent).length;
+look('tema');check('Search shows only matching settings',seen()===1 && $('cfg-ui-theme').offsetParent!==null && document.querySelectorAll('.cfg__tab[aria-selected="true"]').length===0);
+look('xyz123');check('Search without results explains itself',seen()===0 && !document.querySelector('.cfg__empty').hidden);
+look('');check('Clearing search returns to the tab',document.querySelectorAll('.is-miss').length===0 && !$('cfgPane-visual').hidden && document.querySelectorAll('.cfg__pane:not([hidden])').length===1);
+const back=$('cfg-ui-hints').closest('.cfg__row').querySelector('.cfg__back');Settings.set('ui.hints',true);
+const wasClean=back.hidden;$('cfg-ui-hints').click();const offered=!back.hidden;back.click();
+check('Changed setting offers its default',wasClean && offered && back.hidden && Settings.get('ui.hints')===true);
 helps[0].click();$('cfgTab-audio').click();
 check('Changing tab closes previous help',document.querySelectorAll('.cfg__help-panel:not([hidden])').length===0 && !$('cfgPane-audio').hidden);
 Settings.close();

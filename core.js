@@ -659,6 +659,15 @@
     return { view: target + (gap + push) * fade, speed: (speed - FOLLOW_PULL * push) * fade };
   }
 
+  /* Busca por palavras em qualquer ordem, sem acento nem maiúscula. Cada uma vale
+     pelo começo: “tema” não acha “Sistema”. */
+  const plainWords = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  function hasWords(query, text) {
+    const words = plainWords(query), all = plainWords(text);
+    return words.length > 0 && words.every((word) => all.some((other) => other.startsWith(word)));
+  }
+
   /* Roda do mouse e touchpad: o gesto em pixels, e quanto ele muda o zoom. Um
      clique da roda dá cerca de 1,2x; a pinça manda muitos passos pequenos. */
   const wheelPixels = ({ deltaY = 0, deltaMode = 0 }) => deltaY * (deltaMode === 1 ? 100 / 3 : deltaMode === 2 ? 100 : 1);
@@ -749,7 +758,7 @@
     DPR_MIN, DPR_MAX, CSS_TOLERANCE, DPR_TOLERANCE,
     dprClamp, sizeChanged, dprChanged, backingSize, canvasScale, snapToDevice,
     pointerToLogical,
-    viewDuration, srcToX, xToSrc, clampView, FOLLOW_LAG, followView, wheelPixels, wheelZoom,
+    viewDuration, srcToX, xToSrc, clampView, FOLLOW_LAG, followView, hasWords, wheelPixels, wheelZoom,
     stereoVectorPoint, stereoVectorStride,
     REGION_MIN, region,
     REVERB_SECONDS, reverbMix, reverbImpulse,

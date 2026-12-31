@@ -2484,14 +2484,59 @@ kbd {
   border-bottom: var(--border) solid var(--divider);
   background: var(--bg);
 }
+.cfg__bar > .btn--icon { flex: none; }
+/* Busca nas Configurações: sempre à vista, na linha do título. */
+.cfg__search {
+  flex: 0 1 184px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--ctl-h);
+  margin-left: auto;
+  padding-left: var(--space-2);
+  gap: var(--space-2);
+  border: var(--border) solid var(--control-border);
+  color: var(--text-3);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.cfg__search:focus-within { border-color: var(--focus); }
+.cfg__search .ui-icon { flex: none; }
+.cfg__search input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-xs);
+}
+.cfg__search input::placeholder { color: var(--text-3); }
+.btn.cfg__search-clear {
+  --btn-bg: transparent;
+  --btn-hover-bg: transparent;
+  --btn-active-bg: transparent;
+  --btn-hover-border: transparent;
+  --btn-active-border: transparent;
+  flex: none;
+  width: 28px;
+  height: 100%;
+  padding: 0;
+}
 .cfg__title {
   font-size: var(--text-title);
   font-weight: 600;
   color: var(--text);
 }
-.cfg__body { overflow-y: auto; overscroll-behavior: contain; }
-/* Abas: texto com sublinhado na ativa, sem caixas. */
+/* O espaço da barra de rolagem é fixo, para os controles não andarem entre uma aba e outra. */
+.cfg__body { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* Abas: texto com sublinhado na ativa, sem caixas. O sublinhado é um só e corre até ela. */
 .cfg__tabs {
+  --tab: 0;
+  position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   padding-inline: var(--space-2);
@@ -2515,20 +2560,23 @@ kbd {
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease);
 }
-.cfg__tab::after {
+.cfg__tabs::after {
   content: '';
   position: absolute;
-  left: var(--space-2); right: var(--space-2); bottom: -1px;
+  left: var(--space-2); bottom: -1px;
+  width: calc((100% - var(--space-2) * 2) / 4);
   height: 2px;
-  background: var(--text);
-  transform: scaleX(0);
-  transition: transform var(--dur-quick) var(--ease-out);
+  background: linear-gradient(var(--text), var(--text)) center / calc(100% - var(--space-2) * 2) 100% no-repeat;
+  transform: translateX(calc(var(--tab) * 100%));
+  transition: transform var(--dur-cine-fade) var(--ease-cine), opacity var(--dur-fast) var(--ease);
+  pointer-events: none;
 }
+/* Durante a busca nenhuma aba está aberta. */
+.cfg__tabs.is-idle::after { opacity: 0; }
 .cfg__tab[aria-selected='true'] { color: var(--text); }
-.cfg__tab[aria-selected='true']::after { transform: scaleX(1); }
 .cfg__tab:focus-visible { outline: none; color: var(--text); background: var(--surface-2); }
 @media (hover: hover) and (pointer: fine) { .cfg__tab:hover { color: var(--text); } }
-@media (prefers-reduced-motion: reduce) { :where(:root:not([data-motion='full'])) .cfg__tab::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { :where(:root:not([data-motion='full'])) .cfg__tabs::after { transition: none; } }
 .cfg__pane > .cfg__group + .cfg__group,
 .cfg__pane > .cfg__advanced,
 .cfg__pane > .cfg__advanced + .cfg__group { border-top: var(--border) solid var(--divider); }
@@ -2561,7 +2609,9 @@ kbd {
 .cfg__advanced > .cfg__group { padding-top: 0; }
 .cfg__advanced .cfg__head { display: none; }
 .cfg__group { padding: var(--space-5) var(--space-4); display: grid; gap: var(--space-4); }
-.cfg__description { margin: -10px 0 0; color: var(--text-3); font-size: var(--text-xs); line-height: 1.6; }
+.cfg__body.is-searching .cfg__pane > * { animation: none; border-top: 0; }
+.cfg__body .is-miss { display: none; }
+.cfg__empty { margin: 0; padding: var(--space-5) var(--space-4); color: var(--text-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .cfg__about .cfg__credits { border-top: 0; padding-top: var(--space-2); }
 .cfg__group { scroll-margin-top: 62px; }
 .cfg__head {
@@ -2620,8 +2670,6 @@ kbd {
 .cfg__auth-session {
   display: grid;
   gap: var(--space-3);
-  margin-top: var(--space-1);
-  padding-top: var(--space-4);
 }
 .cfg__auth-status {
   display: flex;
@@ -2674,6 +2722,8 @@ kbd {
 .cfg__auth-secondary { width: auto; padding-inline: var(--space-3); }
 
 .cfg__row { display: grid; gap: var(--space-1); }
+/* Ajuste que só vale para o desenho escolhido entra na lista aos poucos. */
+.cfg__row.is-fresh { animation: cine-fade-in var(--dur-cine-move) var(--ease-cine) both; }
 .cfg__label-line {
   min-width: 0;
   display: flex;
@@ -2685,6 +2735,8 @@ kbd {
   align-items: center;
   gap: var(--space-3);
 }
+.cfg__row--seg > .cfg__seg { min-width: 168px; grid-auto-flow: column; grid-template-columns: none; }
+.cfg__seg .btn--preset { height: calc(var(--ctl-h) - 2px); padding-inline: var(--space-2); font-size: var(--text-xs); }
 /* Selects da mesma lista têm a mesma largura. */
 .cfg__row--inline .sel { width: 168px; }
 .cfg__row--stack { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
@@ -2698,7 +2750,7 @@ kbd {
 .cfg__label { font-size: var(--text-xs); color: var(--text-2); min-width: 0; }
 .cfg__val { font-size: var(--text-xs); color: var(--text); text-align: right; }
 .cfg__hint { font-size: var(--text-xs); color: var(--text-3); }
-.cfg__help-toggle {
+:is(.cfg__help-toggle, .cfg__back) {
   flex: none;
   width: var(--ctl-subtle);
   height: var(--ctl-subtle);
@@ -2707,7 +2759,7 @@ kbd {
   font-size: var(--text-xs);
   line-height: 1;
 }
-.btn.cfg__help-toggle {
+.btn:is(.cfg__help-toggle, .cfg__back) {
   --btn-bg: transparent;
   --btn-hover-bg: transparent;
   --btn-active-bg: transparent;
@@ -2720,6 +2772,8 @@ kbd {
   --btn-active-bg: transparent;
   --btn-text: var(--text);
 }
+/* Voltar um ajuste ao padrão: só aparece quando ele foi mudado. */
+.cfg__back { margin-left: calc(var(--space-1) * -1); }
 .cfg__help-panel {
   grid-column: 1 / -1;
   min-width: 0;
@@ -2740,6 +2794,12 @@ kbd {
 }
 .cfg__row.is-off .cfg__label { color: var(--text-3); }
 .cfg__keys { display: flex; gap: 3px; align-items: center; }
+/* Atalhos: a ação à esquerda, a tecla à direita, em grupos. */
+.cfg__keys-block { display: grid; gap: var(--space-2); }
+.cfg__keys-title { margin: 0; color: var(--text); font-size: var(--text-sm); font-weight: 500; }
+.cfg__key-row { grid-template-columns: minmax(0, 1fr) auto; }
+.cfg__key-row dt { order: 1; justify-content: flex-end; }
+.cfg__key-row dd { color: var(--text-2); text-align: left; }
 
 /* créditos — último bloco das configurações.
    As duas fotos usam exatamente o mesmo box e a mesma geometria; o tema
@@ -5023,7 +5083,7 @@ a:focus-visible,
 }
 @media (pointer: coarse) {
   .slider, .scrub { height: 44px; }
-  .cfg__help-toggle { width: 44px; height: 44px; }
+  :is(.cfg__help-toggle, .cfg__back) { width: 44px; height: 44px; }
   .cfg__row--inline .cfg__label { min-height: 44px; }
 }
 

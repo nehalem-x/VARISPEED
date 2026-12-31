@@ -3925,7 +3925,7 @@
     if (e.key === 'Escape') {
       // Uma camada por vez: preventDefault avisa a Biblioteca que o Esc já foi usado.
       if (importIsOpen()) { e.preventDefault(); importMenuOpen(false, { restoreFocus: true }); return; }
-      if (window.Settings.isOpen()) { e.preventDefault(); window.Settings.close(); return; }
+      if (window.Settings.isOpen()) { e.preventDefault(); window.Settings.escape(); return; }
       if (lyrics.isOpen) { e.preventDefault(); lyrics.back(); return; }
       if (state.focus) { e.preventDefault(); focusOff(); return; }
       if (!el.linkbar.hidden) { e.preventDefault(); linkOpen(false); return; }
@@ -4078,9 +4078,9 @@
 
   document.addEventListener('cfg:imported', (e) => {
     const n = Number(e.detail);
-    if (n < 0) status('Preset inválido. Não foi possível ler o JSON');
-    else if (n === 0) status('Preset carregado, mas nenhum ajuste compatível mudou');
-    else status(`Preset aplicado com ${n} ajuste${n === 1 ? '' : 's'}`);
+    if (n < 0) status('Este arquivo não é de ajustes do VARISPEED');
+    else if (n === 0) status('Nada mudou: os ajustes já são estes');
+    else status(`${n} ajuste${n === 1 ? '' : 's'} do arquivo aplicado${n === 1 ? '' : 's'}`);
   });
 
   /* ── init ───────────────────────────────────────────── */

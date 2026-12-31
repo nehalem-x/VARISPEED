@@ -27,6 +27,39 @@ test('a onda com zoom segue a música sem pular, em qualquer taxa de quadros', (
   assert.ok(first.view < 0.6, 'parte devagar');
 });
 
+test('a busca das Configurações aceita palavras em qualquer ordem e sem acento', () => {
+  assert.ok(Core.hasWords('MINIMA velocidade', 'Velocidade Velocidade mínima'));
+  assert.ok(Core.hasWords('part', 'Tamanho das partículas'));
+  assert.ok(!Core.hasWords('tema azul', 'Interface Tema claro escuro'));
+  assert.ok(!Core.hasWords('tema', 'Sistema'), 'vale o começo da palavra');
+  assert.ok(Core.hasWords('yt-dlp', 'atualizar yt-dlp'));
+  assert.ok(!Core.hasWords('   ', 'qualquer texto'), 'busca vazia não acha nada');
+});
+
+test('cada campo das Configurações tem ajuda e opções com nome curto', () => {
+  const sandbox = {
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    document: { addEventListener() {}, getElementById: () => null },
+    addEventListener() {}, setTimeout, clearTimeout, console,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(`${read('settings.js')};window.__s = Settings`, sandbox);
+  const settings = read('settings.js'), S = sandbox.__s;
+  const fields = S.GROUPS.flatMap((g) => g.fields || []);
+  assert.ok(fields.length > 40);
+  for (const f of fields) {
+    assert.ok(f.help || settings.includes(`'${f.k}': '`), `${f.k} sem ajuda`);
+    if (f.seg) {
+      assert.ok(f.opts.length <= 4, `${f.k}: opções demais para ficarem à vista`);
+      assert.ok(f.opts.every(([, label]) => label.length <= 11), `${f.k}: nome longo demais`);
+    }
+  }
+  // Ajustes que só valem para um desenho saem da lista dos outros.
+  const only = (k, kind) => fields.find((f) => f.k === k).only((key) => (key === 'scope.visualizer' ? kind : true));
+  assert.ok(only('scope.mode', 'waveform') && !only('scope.mode', 'sand'));
+});
+
 test('o zoom da roda acompanha o tamanho do gesto', () => {
   const notch = Core.wheelZoom({ deltaY: -100, deltaMode: 0 });
   assert.ok(notch > 1.15 && notch < 1.25, 'um clique da roda continua perto de 1,2x');
