@@ -37,6 +37,48 @@ test('toda palavra da letra vira uma palavra da animação, na ordem', () => {
   }
 });
 
+const wordsOf = (scenes) => scenes.flatMap((scene) => (scene.path === Mural.BLOCK ? scene.lines.flat() : scene.lines[0].flatMap((unit) => unit.words)));
+const heard = (lrc, options) => wordsOf(Mural.cast(Model.rows(Model.parse(lrc).lines), options));
+test('sem marcas, a animação não fica para trás de quem canta rápido e faz pausa', () => {
+  // A voz real: 0,18 s por sílaba, e dois segundos de pausa depois de cada verso.
+  const verses = ['corre que a rua vai fechar', 'pega o casaco e vem dançar', 'tem uma luz no fim do mar', 'ninguém aqui quer descansar', 'abre a janela devagar'];
+  const truth = [], lines = [];
+  let t = 2;
+  for (const verse of verses) {
+    lines.push(`[${stamp(t)}]${verse}`);
+    for (const word of verse.split(' ')) { truth.push(t); t += 0.18 * (word.match(/[aeiouáéíóúâêôãõ]+/g) || ['']).length; }
+    t += 2;
+  }
+  const said = heard(lines.join('\n'));
+  const late = said.map((word, i) => word.s - truth[i]);
+  assert.ok(Math.max(...late) < 0.9, late.map((x) => x.toFixed(2)).join(' '));
+});
+
+test('um verso que passa do começo do próximo não empurra o próximo', () => {
+  const said = heard('[00:01.00]<00:01.00>um <00:02.00>verso <00:04.20>muito <00:04.60>comprido\n[00:04.00]<00:04.00>outro <00:04.50>já <00:05.00>começou');
+  assert.deepEqual(said.slice(4).map((word) => word.s), [4, 4.5, 5]);
+  assert.deepEqual(said.slice(0, 2).map((word) => word.s), [1, 2]);
+  said.reduce((before, word) => { assert.ok(word.s > before); return word.s; }, 0);
+});
+
+test('numa segunda voz, as palavras que faltam se repartem, sem se amontoar', () => {
+  const said = heard('[00:10.00]<00:10.00>um <00:11.00>dois <00:14.00>três <00:15.00>quatro <00:16.00>cinco\n[00:12.00]<00:12.00>outra <00:13.00>voz');
+  assert.deepEqual(said.map((word) => word.s), [10, 11, 11.25, 11.5, 11.75, 12, 13]);
+});
+
+test('sem marcas, a palavra comprida dura mais também em russo e em árabe', () => {
+  const steps = (lrc) => heard(lrc).map((word, i, all) => (all[i + 1]?.s ?? NaN) - word.s);
+  for (const line of ['я тебя никогда не забуду', 'يا حبيبي السلام في البيت']) {
+    const wait = steps(`[00:10.00]${line}\n[00:16.00]${line}`);
+    assert.ok(wait[2] > wait[0] * 1.5, wait.slice(0, 4).join());
+  }
+});
+
+test('marcas todas no mesmo instante valem como letra sem marcas', () => {
+  const said = heard('[00:01.00]<00:01.00>quatro <00:01.00>palavras <00:01.01>de <00:01.01>teste\n[00:06.00]fim');
+  assert.ok(said[3].s - said[0].s > 0.6, said.map((word) => word.s).join());
+});
+
 test('as cenas vizinhas têm movimentos diferentes, e os nove aparecem antes de repetir o ciclo', () => {
   const scenes = Mural.cast(song([...COMMON, ...COMMON, ...COMMON]));
   scenes.reduce((before, { path }) => { assert.notEqual(path, before); return path; }, '');

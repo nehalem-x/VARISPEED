@@ -33,7 +33,7 @@
   }
 
   /* ── o tempo de cada palavra ──
-     Usa as marcas da letra. Sem elas, reparte o verso pelo tamanho das palavras. A
+     Usa as marcas da letra. Sem elas, estima pelas sílabas e pelo ritmo de canto. A
      tradução de baixo não tem tempo e fica de fora. s e e são segundos da música. */
   const segments = typeof Intl === 'object' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'word' }) : null;
   function tokens(text) {
@@ -51,13 +51,39 @@
     }
     return out.map((token) => ({ ...token, text: text.slice(token.from, token.to) }));
   }
-  function spoken(row) {
-    const text = row.text.split('\n')[0], all = tokens(text);
-    const marks = (row.words || []).filter((word) => word.from < text.length);
+  /* Sem marcas, o verso dura o que a voz leva para cantar aquelas sílabas, e não o espaço
+     inteiro até o próximo: depois dele costuma vir uma pausa. O ritmo sai dos versos em
+     volta, porque a mesma música tem partes rápidas e lentas. Os números foram ajustados
+     com letras que têm o tempo real de cada palavra. */
+  const VOICE = { rest: 0.3, comma: 2, near: 2, fill: 0.8, ease: 0.8, fast: 0.08, slow: 0.3 };
+  const SIGNS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/gu;
+  const VOWELS = /[aeiouyаеиоуыэюяєαεηιουω]+/g; // latinas, cirílicas e gregas
+  function syllables(word) {
+    const plain = word.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const heard = (plain.normalize('NFC').match(SIGNS) || []).length + (plain.match(VOWELS) || []).length;
+    // Árabe, hebraico e outras escritas em que a vogal não aparece sozinha: umas duas letras por sílaba.
+    return Math.max(1, heard || (/\p{Script=Latin}/u.test(plain) ? 1 : Math.round((plain.match(/\p{L}/gu) || []).length / 2)));
+  }
+  const weight = (word, last) => syllables(word.text) + VOICE.rest + (!last && /[,;:.!?…]["'”’)]*$/.test(word.text) ? VOICE.comma : 0);
+  const middle = (list) => { const all = list.filter(Number.isFinite).sort((a, b) => a - b); return all[all.length >> 1] ?? VOICE.slow; };
+  // Os versos com o tempo que cada um tem até o próximo, em segundos por sílaba.
+  function measured(list) {
+    const verses = list.map((row, i) => ({ row, next: list[i + 1] })).filter(({ row }) => !row.gap).map(({ row, next }) => {
+      const text = row.text.split('\n')[0], all = tokens(text), found = (row.words || []).filter((word) => word.from < text.length);
+      const marks = found.length && Model.paced(found) ? found : [];
+      const load = all.reduce((sum, word, i) => sum + weight(word, i === all.length - 1), 0), room = Math.min(row.end, next?.t ?? Infinity) - row.t;
+      // Um verso marcado mostra o ritmo de verdade aos vizinhos sem marca.
+      const sung = marks.length > 2 ? (marks.at(-1).t - row.t) / (load - weight(all.at(-1), true)) / VOICE.ease : room / load;
+      return { row, all, marks, load, room, each: sung };
+    }).filter(({ all }) => all.length);
+    verses.forEach((verse, i) => { verse.pace = clamp(middle(verses.slice(Math.max(0, i - VOICE.near), i + VOICE.near + 1).map(({ each }) => each)), VOICE.fast, VOICE.slow); });
+    return verses;
+  }
+  function spoken({ row, all, marks, load, room, pace }) {
     if (!marks.length) {
-      const to = Math.min(row.end, row.t + 0.45 * all.length + 0.3), sum = all.reduce((n, word) => n + word.text.length + 2, 0);
+      const each = Math.min(room * VOICE.fill / load, pace * VOICE.ease);
       let s = row.t;
-      return all.map((word) => { const at = s; s += (to - row.t) * 0.9 * (word.text.length + 2) / sum; return { text: word.text, gap: word.gap, s: at, e: s, held: false }; });
+      return all.map((word, i) => { const at = s; s += each * weight(word, i === all.length - 1); return { text: word.text, gap: word.gap, s: at, e: s, held: false }; });
     }
     const inside = (mark, at) => mark.t + (mark.end - mark.t) * clamp((at - mark.from) / (mark.to - mark.from || 1), 0, 1);
     return all.map(({ from, to, text: word, gap }) => {
@@ -65,6 +91,19 @@
       const near = mine[0] || marks.findLast((mark) => mark.to <= from) || marks[0], last = mine.at(-1) || near;
       return { text: word, gap, s: inside(near, from), e: inside(last, to), held: mine.length === 1 && Boolean(near.held) && near.from >= from && near.to <= to };
     });
+  }
+  /* Cada verso começa na hora dele. Se o anterior ainda não acabou, as palavras que faltam
+     nele se repartem até lá: empurrar o próximo faria a letra correr para alcançar a voz. */
+  const APART = 0.03;
+  function settle(verses, rate) {
+    verses.forEach((words, i) => {
+      const next = verses[i + 1]?.[0].s ?? Infinity, late = words.findIndex((word) => word.s > next - APART * rate);
+      if (late < 1) return;
+      const from = words[late - 1].s, step = (next - from) / (words.length - late + 1);
+      words.slice(late).forEach((word, n) => Object.assign(word, { s: from + step * (n + 1), e: from + step * (n + 2), held: false }));
+    });
+    let before = -Infinity;
+    for (const word of verses.flat()) { word.s = Math.max(word.s, before + APART * rate); word.e = Math.max(word.e, word.s + 0.08); before = word.s; }
   }
 
   /* ── as cenas ──
@@ -104,17 +143,13 @@
   const joinWords = (words) => words.map((word, i) => word.text + (word.gap && i < words.length - 1 ? ' ' : '')).join('');
   // list vem de Model.rows. narrow é um quadro mais alto que largo: linhas curtas, e mais delas.
   function cast(list, { rate = 1, narrow = false } = {}) {
-    const verses = [];
-    let before = -Infinity;
-    list.forEach((row, i) => {
-      if (row.gap) return;
-      const words = spoken(row);
-      if (!words.length) return;
-      for (const word of words) { word.s = Math.max(word.s, before + 0.03 * rate); word.e = Math.max(word.e, word.s + 0.08); before = word.s; }
+    const verses = measured(list).map((verse) => {
+      const words = spoken(verse), next = list[list.indexOf(verse.row) + 1];
       // Antes de um trecho sem voz, a cena sai para dar lugar aos três pontos.
-      if (list[i + 1]?.gap) words.at(-1).stop = list[i + 1].t;
-      verses.push(words);
+      if (next?.gap) words.at(-1).stop = next.t;
+      return words;
     });
+    settle(verses, rate);
     const seed = hash(verses.map(joinWords).join('\n')), scenes = [];
     let left = verses;
     while (left.length) {
