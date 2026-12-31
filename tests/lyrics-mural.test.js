@@ -222,3 +222,52 @@ test('letra vazia, símbolos soltos e marcas no mesmo instante não quebram a co
   const made = film(Model.rows(Model.parse('[00:01.00]♪\n[00:01.10]<00:01.10>um <00:01.10>dois <00:01.10>três\n[00:02.00]...').lines));
   for (let t = 0; t < 6; t += 0.05) for (const l of made.quads(t)) assert.ok(Number.isFinite(l.x + l.y + l.tall + l.alpha));
 });
+
+/* Quadros de 60 Hz em que uma parte atrasa. late é a parte, de 0 a 1, e pode depender da nitidez. */
+const play = (view, seconds, late) => {
+  let debt = 0;
+  for (let t = 0; t < seconds;) {
+    debt += typeof late === 'function' ? late(view.value) : late;
+    const dt = debt >= 1 ? 1 / 30 : 1 / 60;
+    if (debt >= 1) debt--;
+    view.see(dt);
+    t += dt;
+  }
+  return view.value;
+};
+test('nitidez: alguns quadros atrasados não borram a letra', () => {
+  const view = Mural.sharpness();
+  assert.equal(play(view, 60, 0.1), 1);
+  view.see(0.24);
+  view.see(0.2);
+  assert.equal(play(view, 5, 0), 1, 'uma engasgada');
+});
+test('nitidez: num computador lento ela baixa pouco, e volta quando dá', () => {
+  const view = Mural.sharpness();
+  const low = play(view, 10, (sharp) => (sharp < 0.8 ? 0.1 : 0.8));
+  assert.ok(low < 1 && low >= 0.75, String(low));
+  assert.equal(play(view, 40, 0), 1);
+});
+test('nitidez: se baixar não adianta, a letra fica nítida', () => {
+  const view = Mural.sharpness();
+  for (let i = 0; i < 1200; i++) view.see(1 / 30);
+  assert.equal(view.value, 1);
+});
+test('nitidez: num computador muito lento, baixar ainda conta', () => {
+  for (const [least, more] of [[0.01, 0.08], [0.02, 0.1], [0.03, 0.17]]) {
+    const view = Mural.sharpness();
+    for (let t = 0; t < 60;) { const dt = least + more * view.value ** 2; view.see(dt); t += dt; }
+    assert.equal(view.value, 0.75, `${least} ${more}`);
+  }
+});
+test('nitidez: a cena que fica mais pesada não passa por falta de efeito', () => {
+  const view = Mural.sharpness();
+  for (let t = 0; t < 60;) { const dt = 0.008 + (0.016 + 0.012 * Math.min(1, t / 6)) * view.value ** 2; view.see(dt); t += dt; }
+  assert.equal(view.value, 0.75);
+});
+test('nitidez: não fica indo e voltando quando a nitidez cheia pesa', () => {
+  const view = Mural.sharpness();
+  let changes = 0, before = 1;
+  for (let i = 0; i < 60 * 120; i++) { view.see(view.value === 1 ? 1 / 40 : 1 / 60); if (view.value !== before) { changes++; before = view.value; } }
+  assert.ok(changes <= 12, String(changes));
+});

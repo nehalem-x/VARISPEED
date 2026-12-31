@@ -818,11 +818,9 @@ window.LyricsView = (() => {
     let at = null;            // o último quadro: { time, now }
     let veil = null;          // o quadro de antes de um salto, que some por cima do novo
     const VEIL = 0.24;
-    let fine = 1;             // nitidez: baixa se o computador não acompanha
+    let view = Mural.sharpness(); // baixa um pouco se o computador não acompanha
     let dropTimer = 0;
     let sized = { width: 0, height: 0, since: 0 };
-    const rested = () => ({ quick: 1 / 60, slow: 1 / 60, best: 1, count: 0, late: 0, done: false });
-    let pulse = rested();     // o ritmo dos quadros, em segundos
     const FONT = `700 100px ${getComputedStyle(document.documentElement).getPropertyValue('--font-display')}`;
     const ruler = document.createElement('canvas').getContext('2d');
     document.fonts.load(FONT).catch(() => {}).then(() => { ink = true; });
@@ -846,29 +844,13 @@ window.LyricsView = (() => {
     }
     function dropMural() {
       mural = at = veil = null;
-      fine = 1;
-      pulse = rested();
+      view = Mural.sharpness();
       el.mural.width = el.mural.height = 1;
     }
     function keepFrame(now) {
       const last = sheet(el.mural.width, el.mural.height);
       if (at) last.getContext('2d').drawImage(el.mural, 0, 0);
       veil = { last, from: now };
-    }
-    /* Sem placa de vídeo, a tela cheia pesa. Se os quadros demoram bem mais que os melhores
-       desta tela, a imagem fica um pouco menor. Se nem na metade adianta, a causa é outra,
-       como um monitor mais lento, e a nitidez volta. */
-    function watch(dt) {
-      if (pulse.done || !(dt > 0.003) || dt > 0.25) return;
-      pulse.quick += (dt - pulse.quick) * 0.15;
-      pulse.slow += (dt - pulse.slow) * 0.04;
-      if (++pulse.count < 40) return;
-      pulse.best = Math.min(pulse.best, pulse.quick);
-      if (pulse.slow <= pulse.best * 1.3) return;
-      if (!pulse.late) pulse.late = pulse.slow;
-      if (fine > 0.5) fine = Math.max(0.5, fine * 0.8);
-      else { pulse.done = true; if (pulse.slow > pulse.late * 0.85) fine = 1; }
-      pulse.count = 0;
     }
     function paintMoving(now) {
       const rate = host.rate();
@@ -880,9 +862,9 @@ window.LyricsView = (() => {
       const { clientWidth: width, clientHeight: height } = el.mural;
       if (!ink || !width || !height) return;
       // Numa tela muito grande, menos pixels: as letras são grandes e a diferença não aparece.
-      const k = Math.min(2, devicePixelRatio || 1, Math.sqrt(3.7e6 / (width * height))) * fine;
+      const k = Math.min(2, devicePixelRatio || 1, Math.sqrt(5.2e6 / (width * height))) * view.value;
       const time = voiceAt(now);
-      if (at) watch(now - at.now);
+      if (at) view.see(now - at.now);
       if (sized.width !== width || sized.height !== height) sized = { width, height, since: now };
       const size = Math.min(1, host.size());
       const fresh = !mural || mural.list !== list;

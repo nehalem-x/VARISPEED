@@ -232,6 +232,45 @@
     return false;
   }
 
+  /* ── a nitidez da tela ──
+     Sem placa de vídeo, a tela cheia pesa. Se a média dos quadros passa muito de 1/60 de
+     segundo, a imagem fica um pouco menor. Quadros soltos atrasados não contam, porque a
+     letra borrada aparece mais que eles. Com folga, a nitidez volta; se ela pesar de novo, a
+     próxima tentativa demora mais. Se nem baixar parece adiantar, ela volta ao cheio por um
+     instante e as duas medidas são comparadas: quando dão no mesmo, a causa é outra, como
+     um monitor mais lento, e ela fica cheia. */
+  function sharpness() {
+    const STEPS = [1, 0.87, 0.75], FRAMES = 90, SLOW = 1 / 46;
+    let level = 0, sum = 0, real = 0, count = 0, calm = 0, wait = 4, before = 0, low = 0, tried = false, helps = false, done = false;
+    return {
+      get value() { return STEPS[level]; },
+      see(dt) {
+        if (done || !(dt > 0.003) || dt > 0.25) return;
+        sum += Math.min(dt, 0.05); // uma engasgada só não decide
+        real += dt;
+        if (++count < FRAMES) return;
+        const mean = sum / count, each = real / count;
+        sum = real = count = 0;
+        if (low) {
+          helps = each > low * 1.15;
+          done = !helps && mean > SLOW;
+          if (helps) level = STEPS.length - 1;
+          low = 0;
+          return;
+        }
+        if (mean <= SLOW) {
+          if (level && ++calm >= wait) { level--; calm = 0; tried = true; }
+          return;
+        }
+        calm = 0;
+        if (tried) { wait = Math.min(32, wait * 2); tried = false; }
+        if (!level) before = each;
+        if (level < STEPS.length - 1) level++;
+        else if (!helps && each > before * 0.85) { low = each; level = 0; }
+      },
+    };
+  }
+
   /* measure(texto) devolve as medidas da letra em 100 px. font é a mesma fonte, para o
      desenho, e canvas(w, h) cria um canvas; os testes só usam as contas. */
   function create({ list, width: W, height: H, rate = 1, size: scale = 1, measure, font = '', canvas = null, only = null }) {
@@ -668,10 +707,11 @@
     const KEEP = 3e7;             // pixels guardados em imagens de letra
     const stamps = new Map();
     let kept = 0;
-    // half: a letra ainda pequena usa uma imagem com metade ou um quarto do tamanho. Encolher
-    // muito uma imagem grande custa caro sem placa de vídeo e deixa a borda serrilhada.
+    /* half: a letra ainda pequena usa uma imagem com metade ou um quarto do tamanho. Encolher
+       muito uma imagem grande custa caro sem placa de vídeo e deixa a borda serrilhada. */
+    const fineness = (l, k) => 2 ** (Math.ceil(2 * Math.log2(clamp(l.sharp * k, 40, 900) / 100)) / 2);
     function stamp(l, k, blur = 0, color = '#fff', half = 1) {
-      const fine = 2 ** (Math.ceil(2 * Math.log2(clamp(l.sharp * k, 40, 900) / 100)) / 2) * half;
+      const fine = fineness(l, k) * half;
       const zoom = blur ? Math.min(fine, Math.max(0.12, 7 / blur)) : fine, key = `${l.char} ${zoom} ${blur} ${color}`;
       let made = stamps.get(key);
       if (made) { stamps.delete(key); stamps.set(key, made); return made; } // a mais usada fica por último
@@ -696,7 +736,7 @@
       const now = time / pace;
       const put = (l, alpha, blur, color, dy = 0) => {
         if (alpha <= 0.002) return;
-        const seen = l.grown * l.p.scale * 100 / l.sharp;
+        const seen = l.grown * l.p.scale * k / fineness(l, k);
         const { image, w, h } = stamp(l, k, blur, color, blur || seen > 0.5 ? 1 : seen > 0.25 ? 0.5 : 0.25);
         c.setTransform(k, 0, 0, k, k * x, k * y);
         c.transform(l.p.a, l.p.b, l.p.c, l.p.d, l.x, l.y + dy);
@@ -753,5 +793,5 @@
       fits: (next) => Math.abs(Math.log(next / rate)) < 0.2 };
   }
 
-  return { cast, create, OTHERS, BLOCK, NAMES };
+  return { cast, create, sharpness, OTHERS, BLOCK, NAMES };
 });
