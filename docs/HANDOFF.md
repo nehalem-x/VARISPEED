@@ -82,6 +82,7 @@ Lógica pura, sem DOM, sem `window` e sem estado. Reúne o que antes ficava solt
 - faixas e batidas: `soundBands`, `createEar`;
 - trecho e efeitos: `region`, `reverbMix`, `reverbImpulse`, `bassMix`, `spinDepth`, `STYLES`;
 - pausa: `tapeBrake`;
+- onda ampliada: `followView`, `FOLLOW_LAG`, `wheelPixels`, `wheelZoom`;
 - exportação: `fileSampleRate`, `exportPlan`, `resampleGen`.
 
 Regras:
@@ -111,6 +112,10 @@ Na reprodução, o caminho é fonte, freio, efeitos, analisador, volume e saída
 Ao pausar, `startBrake()` agenda a queda do volume no próprio Web Audio e baixa a velocidade a cada quadro, seguindo `Core.tapeBrake()`. O navegador recusa velocidades abaixo de 0,0625, então o silêncio precisa chegar antes desse ponto: sem a queda do volume, o corte final fica audível. `state.playing` já é falso durante a queda, e `brake.on` diz que ainda há som. Toda saída da queda passa por `releaseBrake()`.
 
 A exportação usa a taxa de amostragem lida do cabeçalho do arquivo, mesmo quando o contexto de áudio roda em outra. A mudança de velocidade é feita por `Core.resampleGen`, com filtro contra aliasing ao acelerar.
+
+Tudo que se desenha durante a música lê `shownTime()`, e não `audio.currentTime`, que avança em passos desiguais: com zoom, o marcador chegava a tremer 8 px por quadro. A função usa a hora do quadro, então o marcador, a onda e o disco mostram o mesmo instante. Quem corta, busca, repete ou exporta continua lendo o áudio direto. Com zoom, `followMusic()` move a janela com `Core.followView()`, uma mola sem rebote que dá o mesmo resultado em qualquer taxa de quadros, mirando `FOLLOW_LAG` à frente para o marcador ficar no meio.
+
+Trocar de música com outra tocando passa por `pause({ quick: true, then })`: a queda dura até 160 ms, e só depois a nova entra. Um arquivo ou link que já está na Biblioteca abre pelo registro salvo (`MediaLibrary.isStored()` e `MediaLibrary.media()`), sem decodificar uma segunda cópia nem baixar de novo.
 
 O título mostrado (`state.meta.title`) vem da Biblioteca ou do link; em arquivo local, é o nome sem a extensão. Ele aparece no cabeçalho, no modo foco, na aba do navegador, nos controles de mídia do sistema e no nome da exportação.
 
@@ -195,7 +200,8 @@ Regras:
 - O launcher só reaproveita ou encerra um servidor cujo `/api/health` traz `ok` e `yt_dlp`.
 - Se `/api/health` já responde, não sobe outro backend. Um segundo clique espera até 2,5 s pela tela do primeiro em `:8764` e a reaproveita. `bootstrap.lock` deixa uma preparação por vez, e a trava some se o processo morrer.
 - FFmpeg ausente é aviso, não erro.
-- Os logs ficam em `logs/startup.log` e `logs/server.log`.
+- Os logs ficam em `logs/startup.log` e `logs/server.log`. `server/app_logs.py` escolhe a pasta para o launcher e para o reinício, e passa para a pasta do usuário quando a do app só permite leitura. Ele usa só a biblioteca padrão, porque o launcher o importa antes de a `.venv` existir.
+- Um `.venv` sem pip ficou pela metade: o launcher o apaga e recria uma vez. O pacote pronto não passa por isso.
 - Em erro, a tela continua aberta com `TENTAR NOVAMENTE`, `VER DETALHES` e `COPIAR DETALHES`.
 - Depois de pronto, a tela fecha 12 s depois de a página ler que o app abriu, com limite de 10 min. Só conta a leitura em `/status?screen=1`, porque outro launcher também consulta `/status`.
 - Se uma tentativa criou o backend mas falhou antes de terminar, o launcher encerra só o processo daquela tentativa antes do retry. Nunca mata uma instância que já existia.
@@ -328,6 +334,7 @@ A versão antiga bloqueava YouTube, Spotify e outros no navegador por causa do C
 Por padrão o backend escuta só em `127.0.0.1:8765`. Em Configurações → Sistema, "Permitir acesso de outros aparelhos da rede" grava `{"lan": true}` em `%LOCALAPPDATA%/VARISPEED/network.json` (`server/network_prefs.py`) por `POST /api/system/network`, que só aceita o próprio computador; o servidor reinicia em `0.0.0.0:8765` e o Sistema mostra o IPv4 da rede. O host sempre acessa por `127.0.0.1:8765`.
 
 - `GET /api/system/info` devolve `local_url`, `lan_urls`, `port` e `can_shutdown`.
+- Mudar a rede ou atualizar o yt-dlp responde 409 enquanto há importação em andamento, porque os dois reiniciam o servidor. Depois da troca de rede, a interface espera `/api/system/info` responder com o `lan` pedido.
 - `POST /api/system/shutdown` encerra o processo depois de responder. Só aceita cliente loopback e, quando há header `Origin`, exige `127.0.0.1` ou `localhost` na porta do app. Clientes em `192.168.x.x:8765` usam o editor, mas não desligam o host.
 - Se o Firewall do Windows bloquear, liberar o Python/Uvicorn só em redes privadas. Não orientar redirecionamento da porta 8765 para a internet.
 
@@ -360,7 +367,7 @@ Publicar o backend deixa de ser uma mudança simples. Antes, seriam necessários
 - Cookies nunca vão para o repositório nem para o frontend, e credenciais não ficam em `settings.js` nem no `localStorage`.
 - Para o usuário existe só a **Conta do YouTube**, conectada ou não. Quando há conta conectada e nenhum navegador escolhido nas opções avançadas, `_configured_auth_source()` usa a sessão dedicada sozinha; ninguém escolhe um modo.
 - `remote.authBrowser` (Opções avançadas) guarda só `off`, `auto`, `chrome`, `edge`, `firefox`, `brave` ou `vivaldi`, e `app.js` envia a escolha por `POST /api/auth/browser`. O valor antigo `dedicated` saiu da lista e vira `off` ao carregar, sem perder a conta. Entrar no YouTube (pela barra ou pelas Configurações) volta a escolha para `off`.
-- Ordem das tentativas: sem login; com a fonte configurada (cookies manuais, navegador escolhido ou conta conectada); e, se o YouTube pedir verificação de reprodução, PO Token.
+- Ordem das tentativas: sem login; com a fonte configurada (conta conectada, cookies manuais ou navegador escolhido; a conta vale mais que o arquivo); e, se o YouTube pedir verificação de reprodução, PO Token.
 - Códigos de erro que a barra de link entende: `authentication_required` (botão Entrar no YouTube; só para links do YouTube, os outros sites recebem `site_login_required`, sem botão), `youtube_session_expired` (a conta foi usada e o YouTube não a reconheceu; botão Entrar de novo), `browser_locked`, `youtube_session_not_found` e os de PO Token (botão Tentar novamente). Mensagens: "Este vídeo precisa de login no YouTube." e "Sua sessão do YouTube expirou.".
 - Configuração e status de autenticação só aceitam loopback; os POSTs também validam a origem local.
 - `_extract_info_sync()` tenta sem sessão e só repete com `cookiesfrombrowser` diante de erro explícito de autenticação. `auth_required` acompanha a prévia até o download, sem levar cookies nem segredos.
@@ -528,7 +535,7 @@ Layout: os dois botões ficam empilhados, cada um com a largura toda, usando `.b
 - `load.keepZoom` mantém `state.zoom`, mas uma faixa nova sempre começa em `state.view = 0`.
 - `tl.seek` vale para as setas sem modificador; `Shift + seta` anda exatamente 1 segundo.
 - `scope.smooth` só vale para `columns`; o slider tem direção invertida porque mostra `1 - smooth`.
-- O estado de movimento fica em `html[data-motion]`, então `motion.level=off` e `prefers-reduced-motion` controlam CSS e JavaScript juntos.
+- O estado de movimento fica em `html[data-motion]`, então `motion.level=off` e `prefers-reduced-motion` controlam CSS e JavaScript juntos. Os blocos `@media (prefers-reduced-motion: reduce)` do `styles.css` começam com `:where(:root:not([data-motion='full']))`: quem escolhe animações completas fica com elas mesmo se o sistema pede menos movimento, e o `:where` não muda o peso dos seletores.
 - `motion.sweep` é a chave única da varredura em exportar, abrir e adicionar à Biblioteca.
 - Testar Osciloscópio, Animações e os campos dependentes ficam indisponíveis quando a função principal está desligada; as linhas dependentes recebem `aria-disabled` junto com `.is-off` e `input.disabled`.
 - O diagnóstico diz `localStorage` ou `memória temporária`; a mídia da Biblioteca fica no IndexedDB, que é outra coisa.
@@ -726,7 +733,7 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 - A última linha fica até a música acabar. `finaleAt()` diz quando ela acende: na linha vazia que fecha o LRC ou, sem ela, depois do tempo estimado de canto, e no mínimo 4 s antes do fim da música. `light()` acende e `unlight()` apaga a partir de onde a luz estiver. No desfecho, não anime escala nem opacidade da linha inteira: o navegador redesenha o texto em outra camada e as letras andam uma fração de pixel de uma vez. Por isso a última linha da coluna já nasce dividida em palavras, e nela a luz anima cor e sombra.
 - O fundo é a capa borrada uma vez. Quatro cópias giram e passeiam num canvas de 192 × 120 que o CSS amplia, e `bend()` entorta o conjunto em ondas, uma fileira e uma coluna por vez. Camadas grandes com `transform` no lugar dele derrubam os quadros em computadores sem placa de vídeo.
 - As linhas em volta dos três pontos saem do áudio decodificado, sem passar pelo analisador. `createTrack()` lê 1,5 s de música por quadro enquanto a tela está aberta e guarda 60 leituras por segundo. Cada instante da música tem sempre o mesmo desenho, e o vídeo usa a leitura direto. Como a leitura conhece o que vem depois, a subida da batida é suave e chega na hora.
-- `currentTime` avança em passos desiguais (medido: de metade a uma vez e meia por quadro). `createClock()` anda por conta própria e corrige a diferença aos poucos. Sem ele, a rotação treme.
+- `currentTime` avança em passos desiguais (medido: de metade a uma vez e meia por quadro). `createClock()` anda por conta própria e corrige a diferença aos poucos. Sem ele, a rotação treme. Quando o tempo volta, alguém buscou outra posição, e o relógio vai junto na hora. A onda, o disco e a prévia do vídeo usam o mesmo relógio.
 - Na tela, `createView()` fica entre a leitura e o desenho. Ao buscar uma posição, repetir um trecho ou mudar a velocidade, o giro continua de onde estava e o brilho muda aos poucos. Se a posição ainda não foi lida, a fita some, a leitura passa a 6 s de música por quadro e a fita volta quando chega lá.
 - As linhas somem 0,6 s antes da voz (`presence()`), porque os pontos saem logo depois. `point()` nunca encosta nos pontos; um teste confere isso na batida mais forte.
 - Os visualizadores não desenham enquanto a letra está aberta.

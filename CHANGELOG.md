@@ -1,5 +1,41 @@
 # Registro de mudanças
 
+## Dezembro de 2026: revisão de fluidez
+
+Animações:
+
+- Com zoom, a onda desliza junto com a música em vez de pular de tela em tela, e o marcador fica parado perto do meio, sem tremer.
+- Trocar de música enquanto outra toca não estala mais: a primeira some em menos de dois décimos de segundo.
+- Abrir um diálogo com música tocando não trava mais a tela. O fundo escurece, sem desfoque.
+- Passar da coluna para uma linha por vez troca a letra com uma transição, e fechar a letra não faz mais as linhas saltarem.
+- A prévia do vídeo anda lisa e, parada, não gasta processamento. Mudar o tempo da letra não a refaz inteira.
+- O lago não anda mais aos trancos, e o rastro do vectorscope dura o mesmo em monitores de 60 e de 144 Hz.
+- Quem escolhe animações completas nas Configurações recebe todas, mesmo com as animações do Windows desligadas.
+- A barra da abertura enche até o fim.
+
+Som:
+
+- O reverb soa igual em arquivos de 44,1, 48 e 96 kHz.
+- Um arquivo mono exportado com reverb ou 8D sai em estéreo, como se ouve no editor.
+- O WAV não distorce mais quando a mudança de velocidade passa do volume máximo.
+
+Biblioteca e editor:
+
+- Listas longas respondem mais rápido, porque as linhas são reaproveitadas.
+- Abrir um arquivo ou link que já está na Biblioteca usa a música salva, com a velocidade e os efeitos dela, e não baixa de novo.
+- Atalhos e colar não agem mais atrás de um diálogo aberto.
+- A velocidade mínima das Configurações não passa mais abaixo de 10%.
+- Ao soltar vários arquivos de uma vez, o app avisa qual foi aberto.
+
+Links e servidor:
+
+- A conta do YouTube conectada vale mais que um arquivo de cookies antigo.
+- Fechar a janela de login antes da hora não aparece mais como sucesso.
+- Atualizar o yt-dlp ou mudar o acesso pela rede espera a importação em andamento.
+- Uma instalação interrompida se conserta sozinha na abertura seguinte.
+- Mais erros de link aparecem em português: estreia que ainda não aconteceu, disco cheio, conexão que caiu e data do computador errada.
+- No Linux e no macOS, o modo automático encontra os perfis dos navegadores, inclusive o Chromium.
+
 ## Dezembro de 2026: pausa suave, areia, disco e escuta na Biblioteca
 
 Novidades no som:
