@@ -67,8 +67,7 @@
   let selectedId = '';
   let browseCategoryId = '';
   let listEnterKey = '';
-  let listSignature = '';
-  let opening = false;
+  let opening = false, openingStays = false;
   let engine = null;
   let resizeTimer = 0;
   let focusFrame = 0;
@@ -148,6 +147,14 @@
     });
   }
 
+  /* Pede ao navegador para não apagar os áudios quando o disco encher. */
+  let storageAsked = false;
+  function keepStorage() {
+    if (storageAsked) return;
+    storageAsked = true;
+    navigator.storage?.persist?.().catch(() => {});
+  }
+
   async function storeMedia(item, blob) {
     const db = await openMediaDb();
     return new Promise((resolve, reject) => {
@@ -164,7 +171,7 @@
         // o hydrate recupera a música a partir daqui em vez de apagar o áudio.
         item: { ...item },
       });
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => { keepStorage(); resolve(); };
       tx.onerror = () => reject(tx.error || new Error('Não foi possível armazenar o áudio'));
       tx.onabort = () => reject(tx.error || new Error('Armazenamento do áudio interrompido'));
     });
@@ -484,7 +491,7 @@
      primeira visível. Contar pelo índice animava as primeiras da lista
      mesmo roladas para fora da tela e deixava as visíveis paradas. */
   const WAVE_MAX_ROWS = 14;
-  function waveVisibleTracks() {
+  function waveVisibleTracks(fresh) {
     const box = el.tracks.getBoundingClientRect();
     if (!box.height) return;
     let order = 0;
@@ -492,12 +499,9 @@
       const r = row.getBoundingClientRect();
       if (r.bottom <= box.top || r.top >= box.bottom) continue;
       if (order >= WAVE_MAX_ROWS) break;
+      if (!fresh.has(row)) continue;
       row.classList.add('is-entering');
       row.style.setProperty('--i', String(order));
-      row.addEventListener('animationend', (event) => {
-        // a subida é a mais longa das duas: só termina a onda depois dela
-        if (event.target === row && event.animationName === 'cine-lift') row.classList.remove('is-entering');
-      });
       order += 1;
     }
   }
@@ -517,7 +521,7 @@
       selectedId = '';
       // reabrir a mesma categoria refaz a lista e repete a onda
       listEnterKey = '';
-      listSignature = '';
+      rowCache.clear();
       refresh();
       engine?.resize();
       scheduleGraphFit();
@@ -545,7 +549,8 @@
   }
 
   function selectTrack(id, { focus = false } = {}) {
-    if (opening || !currentTracks().some((item) => item.id === id)) return;
+    // Ouvindo daqui, dá para olhar outras músicas enquanto uma abre.
+    if ((opening && !openingStays) || !currentTracks().some((item) => item.id === id)) return;
     selectedId = id;
     refreshBrowser();
     refreshDetails();
@@ -557,12 +562,78 @@
     }
   }
 
+  const rowCache = new Map(); // id da música: { key, row }
+  function buildTrackRow(item) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'library__track';
+    row.dataset.id = item.id;
+    row.setAttribute('role', 'option');
+    const part = (className, value) => {
+      const span = document.createElement('span');
+      span.className = className;
+      span.textContent = value;
+      return span;
+    };
+    const art = part('library__track-art', '');
+    art.setAttribute('aria-hidden', 'true');
+    art.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-waveform"/></svg>';
+    if (item.thumbnail) {
+      const img = document.createElement('img');
+      img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+      img.src = item.thumbnail;
+      img.addEventListener('error', () => img.remove(), { once: true });
+      art.append(img);
+    }
+    /* Estado da música no editor sobre a capa: barras tocando, pausa parada. */
+    const indicator = part('library__track-indicator', '');
+    indicator.setAttribute('aria-hidden', 'true');
+    indicator.innerHTML = '<span class="library__track-eq"><i></i><i></i><i></i></span><span class="library__track-paused"><svg class="ui-icon" viewBox="0 0 24 24" focusable="false"><use href="#ui-icon-pause"/></svg></span>';
+    const listen = part('library__track-listen', '');
+    listen.innerHTML = '<svg class="ui-icon ui-icon--solid" viewBox="0 0 24 24" focusable="false"><use href="#ui-icon-play"/></svg>';
+    art.append(indicator, listen);
+    const wash = part('library__track-wash', '');
+    wash.setAttribute('aria-hidden', 'true');
+    if (item.thumbnail) {
+      const washImg = document.createElement('img');
+      washImg.alt = ''; washImg.loading = 'lazy'; washImg.decoding = 'async'; washImg.referrerPolicy = 'no-referrer';
+      washImg.src = item.thumbnail;
+      washImg.addEventListener('error', () => wash.remove(), { once: true });
+      /* Segunda cópia, mais borrada e clara, faz o brilho que vaza da capa. */
+      const bloomImg = washImg.cloneNode();
+      bloomImg.className = 'library__track-bloom';
+      wash.append(washImg, bloomImg);
+    } else {
+      wash.hidden = true;
+    }
+    const info = part('library__track-info', '');
+    info.append(part('library__track-title', item.title), part('library__track-byline', item.byline || item.sourceLabel));
+    const status = part('library__track-state mono', '');
+    /* Velocidade salva e duração nessa velocidade, em colunas alinhadas. */
+    const rateLabel = `${window.VarispeedCore.rateText(item.rate, 'pct')}%`;
+    const meta = part('library__track-meta mono', '');
+    meta.append(part('library__track-rate', rateLabel),
+      part('library__track-duration', item.rate > 0 ? formatTime(item.duration / (item.rate / 100)) : '—'));
+    meta.title = `Velocidade salva: ${rateLabel}. Duração nessa velocidade (original ${formatTime(item.duration)})`;
+    row.append(wash, art, info, status, meta);
+    row.title = `${item.title}. Clique para ver os detalhes, na capa para ouvir. Enter ou clique duplo abre no editor`;
+    row.addEventListener('click', (event) => {
+      // A capa toca a música aqui mesmo; o resto da linha mostra os detalhes.
+      if (!event.detail || !event.target.closest('.library__track-art')) { selectTrack(item.id); return; }
+      // No celular o detalhe cobriria a lista, então a música só toca.
+      if (!compactList.matches) selectTrack(item.id);
+      openSelected({ stay: true, id: item.id });
+    });
+    row.addEventListener('dblclick', () => { selectTrack(item.id); openSelected(); });
+    return row;
+  }
+
   function refreshBrowser() {
     if (!mounted) return;
     const category = categoryForId(browseCategoryId);
     el.browser.hidden = !category;
     el.view.classList.toggle('is-browsing', Boolean(category));
-    el.total.textContent = `${musicCountLabel(items.length).toLocaleLowerCase('pt-BR')} em ${categories.length + 2} categorias`;
+    el.total.textContent = `${musicCountLabel(items.length).toLocaleLowerCase('pt-BR')}${categories.length ? ` em ${categories.length} ${categories.length === 1 ? 'categoria' : 'categorias'}` : ''}`;
     // Native select keeps every category reachable by keyboard and on narrow screens.
     const groups = [categoryForId(ROOT_ID), categoryForId(FAVORITES_ID), ...categories];
     const navKey = JSON.stringify(groups.map((entry) => [entry.id, entry.name]));
@@ -590,85 +661,31 @@
           : 'Abra os detalhes de uma música em Biblioteca e escolha esta categoria.';
     const elsewhere = searching && category.id !== ROOT_ID && !rows.length ? foundInAll() : 0;
     el.listEmptyAction.textContent = elsewhere ? `Ver ${elsewhere} em toda a Biblioteca` : searching ? 'Limpar busca' : category.id === ROOT_ID ? 'Ir ao editor' : 'Ver todas as músicas';
-    const signature = JSON.stringify(rows.map((item) => [item.id, item.title, item.byline, item.sourceLabel, item.thumbnail, item.duration, item.rate, item.favorite]));
-    if (signature !== listSignature) {
-      const focusedId = document.activeElement?.dataset.id;
+    /* Abrir outra categoria faz a lista entrar em onda. Na busca só entram em
+       onda as músicas que ainda não estavam na tela. Favoritar ou ordenar move
+       as linhas que já existem, sem recarregar as capas. */
+    if (category.id !== listEnterKey) { rowCache.clear(); listEnterKey = category.id; }
+    const fresh = new Set();
+    const next = rows.map((item) => {
+      const key = JSON.stringify([item.title, item.byline, item.sourceLabel, item.thumbnail, item.duration, item.rate]);
+      let known = rowCache.get(item.id);
+      if (known?.key !== key) {
+        const row = buildTrackRow(item);
+        // Mudou só um dado da música: a linha nova toma o lugar sem se mexer.
+        if (!known) fresh.add(row);
+        known = { key, row };
+        rowCache.set(item.id, known);
+      } else if (!known.row.isConnected) fresh.add(known.row);
+      return known.row;
+    });
+    const current = el.tracks.children;
+    if (next.length !== current.length || next.some((row, index) => row !== current[index])) {
+      const focusedId = el.tracks.contains(document.activeElement) ? document.activeElement.dataset.id : '';
       const scrollTop = el.tracks.scrollTop;
-      const fragment = document.createDocumentFragment();
-      /* Abrir outra categoria ou mudar a busca faz as primeiras músicas
-         entrarem em onda. Outras mudanças (favoritar, renomear) não. */
-      const enterKey = `${category.id}|${text(el.search.value)}`;
-      const entering = enterKey !== listEnterKey;
-      listEnterKey = enterKey;
-      rows.forEach((item, index) => {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = 'library__track';
-        row.dataset.id = item.id;
-        row.setAttribute('role', 'option');
-        const part = (className, value) => {
-          const span = document.createElement('span');
-          span.className = className;
-          span.textContent = value;
-          return span;
-        };
-        const art = part('library__track-art', '');
-        art.setAttribute('aria-hidden', 'true');
-        art.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-waveform"/></svg>';
-        if (item.thumbnail) {
-          const img = document.createElement('img');
-          img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
-          img.src = item.thumbnail;
-          img.addEventListener('error', () => img.remove(), { once: true });
-          art.append(img);
-        }
-        /* Estado da música no editor sobre a capa: barras tocando, pausa parada. */
-        const indicator = part('library__track-indicator', '');
-        indicator.setAttribute('aria-hidden', 'true');
-        indicator.innerHTML = '<span class="library__track-eq"><i></i><i></i><i></i></span><span class="library__track-paused"><svg class="ui-icon" viewBox="0 0 24 24" focusable="false"><use href="#ui-icon-pause"/></svg></span>';
-        const listen = part('library__track-listen', '');
-        listen.innerHTML = '<svg class="ui-icon ui-icon--solid" viewBox="0 0 24 24" focusable="false"><use href="#ui-icon-play"/></svg>';
-        art.append(indicator, listen);
-        const wash = part('library__track-wash', '');
-        wash.setAttribute('aria-hidden', 'true');
-        if (item.thumbnail) {
-          const washImg = document.createElement('img');
-          washImg.alt = ''; washImg.loading = 'lazy'; washImg.decoding = 'async'; washImg.referrerPolicy = 'no-referrer';
-          washImg.src = item.thumbnail;
-          washImg.addEventListener('error', () => wash.remove(), { once: true });
-          /* Segunda cópia, mais borrada e clara, faz o brilho que vaza da capa. */
-          const bloomImg = washImg.cloneNode();
-          bloomImg.className = 'library__track-bloom';
-          wash.append(washImg, bloomImg);
-        } else {
-          wash.hidden = true;
-        }
-        const info = part('library__track-info', '');
-        info.append(part('library__track-title', item.title), part('library__track-byline', item.byline || item.sourceLabel));
-        const status = part('library__track-state mono', '');
-        /* Velocidade salva e duração nessa velocidade, em colunas alinhadas. */
-        const rateLabel = `${window.VarispeedCore.rateText(item.rate, 'pct')}%`;
-        const meta = part('library__track-meta mono', '');
-        meta.append(part('library__track-rate', rateLabel),
-          part('library__track-duration', item.rate > 0 ? formatTime(item.duration / (item.rate / 100)) : '—'));
-        meta.title = `Velocidade salva: ${rateLabel}. Duração nessa velocidade (original ${formatTime(item.duration)})`;
-        row.append(wash, art, info, status, meta);
-        row.title = `${item.title}. Clique para ver os detalhes, na capa para ouvir. Enter ou clique duplo abre no editor`;
-        row.addEventListener('click', (event) => {
-          // A capa toca a música aqui mesmo; o resto da linha mostra os detalhes.
-          if (!event.detail || !event.target.closest('.library__track-art')) { selectTrack(item.id); return; }
-          // No celular o detalhe cobriria a lista, então a música só toca.
-          if (!compactList.matches) selectTrack(item.id);
-          openSelected({ stay: true, id: item.id });
-        });
-        row.addEventListener('dblclick', () => { selectTrack(item.id); openSelected(); });
-        fragment.append(row);
-      });
-      el.tracks.replaceChildren(fragment);
-      listSignature = signature;
+      el.tracks.replaceChildren(...next);
       el.tracks.scrollTop = scrollTop;
-      if (entering) waveVisibleTracks();
-      if (focusedId) [...el.tracks.children].find((row) => row.dataset.id === focusedId)?.focus({ preventScroll: true });
+      if (fresh.size) waveVisibleTracks(fresh);
+      if (focusedId) next.find((row) => row.dataset.id === focusedId)?.focus({ preventScroll: true });
     }
     [...el.tracks.children].forEach((row, index) => {
       const item = rows[index];
@@ -700,7 +717,12 @@
       event.preventDefault();
       event.stopPropagation();
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, index + delta));
-      selectTrack(rows[next].id, { focus: true });
+      // Em tela estreita os detalhes cobrem a lista: a seta só anda, Enter escolhe.
+      if (compactList.matches) {
+        [...el.tracks.children].forEach((row, at) => { row.tabIndex = at === next ? 0 : -1; });
+        focusRowAt(next);
+        el.tracks.children[next].scrollIntoView({ block: 'nearest' });
+      } else selectTrack(rows[next].id, { focus: true });
     } else if (event.key === 'Enter') {
       event.preventDefault(); event.stopPropagation();
       selectTrack(rows[index].id); openSelected();
@@ -1332,13 +1354,15 @@
   }
 
   /* Com stay, a música toca e a Biblioteca continua aberta. */
-  async function openSelected({ stay = false, id = selectedId, fromStart = false, queued = false } = {}) {
+  async function openSelected({ stay = false, id = selectedId, fromStart = false, queued = false, play = queued } = {}) {
     if (opening) {
-      if (!stay) return;
+      // Pedir o editor enquanto uma música abre daqui também espera a vez.
+      if (!stay && !openingStays) return;
+      if (!stay && id === openingId && !openingDropped) { pending = () => openSelected({ id, fromStart, queued, play }); return; }
       // Voltar à que já está abrindo só desfaz a troca, a menos que o download dela tenha sido cancelado.
       if (id === openingId && !openingDropped) { pending = null; return; }
       if (options.onInterrupt?.()) openingDropped = true;
-      pending = () => openSelected({ stay, id, fromStart, queued });
+      pending = () => openSelected({ stay, id, fromStart, queued, play });
       return;
     }
     if (!queued) queue = currentTracks().map((entry) => entry.id);
@@ -1354,7 +1378,7 @@
       return;
     }
 
-    if (stay && item.id === activeId) { options.onTogglePlay?.(queued); return; }
+    if (stay && item.id === activeId) { options.onTogglePlay?.(play); return; }
 
     const busyAt = performance.now();
     openingId = item.id;
@@ -1390,6 +1414,7 @@
 
   function setOpenBusy(on, label = '', stay = false) {
     opening = Boolean(on);
+    openingStays = opening && stay;
     openingDropped = false;
     el.tracks.setAttribute('aria-busy', String(opening));
     // Desativar o botão em foco jogaria o teclado para fora do painel.
@@ -1429,6 +1454,9 @@
       size: file.size,
       lastModified: file.lastModified,
       rate: item.rate,
+      reverb: item.reverb,
+      bass: item.bass,
+      spin: item.spin,
       position: 0,
       favorite: item.favorite,
       categoryId: item.categoryId,
@@ -1636,10 +1664,15 @@
       const first = currentTracks()[0];
       if (!first || !browseCategoryId || !['ArrowDown', 'Enter'].includes(event.key)) return;
       event.preventDefault();
-      if (event.key === 'Enter') openSelected({ stay: true, id: first.id });
+      // Enter na busca sempre toca: não pausa a música que já é a primeira.
+      if (event.key === 'Enter') { if (!event.repeat) openSelected({ stay: true, id: first.id, play: true }); }
       else el.tracks.firstElementChild?.focus();
     });
     el.tracks.addEventListener('keydown', onTrackKey);
+    // A subida é a mais longa das duas animações: a onda da linha termina com ela.
+    el.tracks.addEventListener('animationend', (event) => {
+      if (event.animationName === 'cine-lift') event.target.classList.remove('is-entering');
+    });
     compactList.addEventListener('change', () => {
       refreshDetails();
       if (compactList.matches && selectedId) el.detailClose.focus({ preventScroll: true });
@@ -1753,6 +1786,9 @@
       const item = items.find((entry) => sameMedia(entry, data));
       return item ? { ...item } : null;
     },
+    /* O áudio desta música está guardado neste navegador. */
+    isStored: (id) => durable.has(id),
+    media: async (id) => cache.get(id) || loadMedia(id),
     setActive(id = '') {
       activeId = items.some((item) => item.id === id) ? id : '';
       engine?.refreshStyles();
