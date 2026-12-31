@@ -94,11 +94,14 @@
   /* O tempo do áudio chega em passos desiguais. Este relógio anda por conta própria e
      corrige a diferença aos poucos; só um salto na música faz ele saltar. */
   function createClock() {
-    let shown = null, last = 0, speed = 0;
+    let shown = null, last = 0, speed = 0, before = 0;
     return (heard, now, rate, playing) => {
       const dt = clamp(now - last, 0, 0.1);
       last = now;
-      if (shown === null || Math.abs(heard - shown) > 0.35 * Math.max(1, rate)) {
+      // O som nunca volta sozinho: se voltou, alguém buscou outra posição.
+      const back = heard < before - 0.01;
+      before = heard;
+      if (shown === null || back || Math.abs(heard - shown) > 0.35 * Math.max(1, rate)) {
         speed = playing ? rate : 0;
         shown = heard;
         return shown;
@@ -127,7 +130,7 @@
       last = now;
       const time = clock(heard, now, rate, playing);
       const sound = read(time);
-      const jumped = before === null || Math.abs(time - before) > 0.3 * Math.max(1, rate);
+      const jumped = before === null || time < before || Math.abs(time - before) > 0.3 * Math.max(1, rate);
       before = time;
       if (sound) {
         if (jumped || !shown || shown.lost) {

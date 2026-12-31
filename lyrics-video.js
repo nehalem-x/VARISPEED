@@ -34,7 +34,8 @@ window.LyricsVideo = (() => {
 
   /* ── cena ──
      Desenha num quadro de 1080 × 1920; o tamanho do canvas só muda a escala. */
-  function createScene({ canvas, art, cover, title, artist, list, offset, track }) {
+  function createScene({ canvas, art, cover, waiting, title, artist, list, track }) {
+    let offset = 0;             // tempo da letra: muda sem refazer a cena
     const c = canvas.getContext('2d', { alpha: false });
     const back = document.createElement('canvas');
     back.width = 108;
@@ -284,7 +285,8 @@ window.LyricsVideo = (() => {
       return `${chars.join('').trimEnd()}…`;
     }
     const names = [600, 400].map((weight, i) => `${weight} ${i ? 36 : 46}px ${family}`);
-    const left = cover ? SIDE + 160 + 32 : SIDE;
+    // Com a capa a caminho, o título já nasce no lugar dele.
+    const left = cover || waiting ? SIDE + 160 + 32 : SIDE;
     const heading = [cut(title, names[0], WIDTH - SIDE - left), cut(artist, names[1], WIDTH - SIDE - left)];
     function drawHeading() {
       if (cover) {
@@ -308,6 +310,7 @@ window.LyricsVideo = (() => {
     // seconds conta do começo do vídeo; clip, em segundos da música.
     function draw(seconds, look) {
       const { clip, rate, duration, deep, turn } = look;
+      offset = look.offset;
       k = canvas.width / WIDTH;
       c.setTransform(k, 0, 0, k, 0, 0);
       const lean = deep ? Model.camera(seconds, turn ? 1 : 0) : STILL;
@@ -539,6 +542,7 @@ window.LyricsVideo = (() => {
     let scene = null;
     let cover = null;
     let coverOf = null;
+    let loading = false;      // a capa ainda não chegou
     let working = null;       // AbortController da geração
     let drag = null;
     let able = true;
@@ -554,8 +558,8 @@ window.LyricsVideo = (() => {
       at: Math.max(0, row.t - host.offset() - EARLY * rate), gap: row.gap, text: row.gap ? '' : row.text.split('\n')[0],
       end: Math.min(duration(), (list[i + 1] ? list[i + 1].t - EARLY * rate : row.voiced ?? Infinity) - host.offset()),
     }));
-    const timing = () => ({ zoom: host.size(), clip, rate, duration: duration(), deep, turn: deep ? host.turn() : null });
-    const makeScene = (canvas) => createScene({ canvas, art: host.createArt, cover, ...host.heading(), list: host.list(), offset: host.offset(), track: host.track() });
+    const timing = () => ({ zoom: host.size(), clip, rate, duration: duration(), offset: host.offset(), deep, turn: deep ? host.turn() : null });
+    const makeScene = (canvas) => createScene({ canvas, art: host.createArt, cover, waiting: loading, ...host.heading(), list: host.list(), track: host.track() });
 
     /* ── a janela da barra ampliada ──
        view é o que aparece agora e goal, para onde ela vai. byHand fica ligado quando a
@@ -897,15 +901,17 @@ window.LyricsVideo = (() => {
     let veil = null;
     for (const button of el.looks.children) button.addEventListener('click', () => {
       const value = button.dataset.deep === 'yes';
-      if (value !== deep && !window.Motion.reduced()) {
-        const last = document.createElement('canvas');
-        last.width = el.preview.width;
-        last.height = el.preview.height;
-        last.getContext('2d').drawImage(el.preview, 0, 0);
-        veil = { last, at: performance.now() };
-      }
+      if (value !== deep) keepLast();
       look(value);
     });
+    function keepLast() {
+      if (window.Motion.reduced() || !el.preview.width) return;
+      const last = document.createElement('canvas');
+      last.width = el.preview.width;
+      last.height = el.preview.height;
+      last.getContext('2d').drawImage(el.preview, 0, 0);
+      veil = { last, at: performance.now() };
+    }
     function paintVeil() {
       if (!veil) return;
       const left = 1 - V.easeSway(Math.min(1, (performance.now() - veil.at) / VEIL_MS));
@@ -1003,13 +1009,24 @@ window.LyricsVideo = (() => {
       if (coverOf === src) return;
       coverOf = src;
       cover = null;
+      loading = Boolean(src);
+      let failed = false;
       coverReady = readCover(src).catch(() => {
         if (coverOf !== src) return null;
-        coverOf = null; // na próxima vez tenta de novo
+        failed = true;
         if (on) say('O vídeo vai sair sem a capa: não deu para baixar a imagem.');
         return null;
       })
-        .then((image) => { if (coverOf === src) { cover = image; if (on) scene = makeScene(el.preview); } });
+        .then((image) => {
+          if (coverOf !== src) return;
+          if (failed) coverOf = null; // na próxima vez tenta de novo
+          cover = image;
+          loading = false;
+          if (!on) return;
+          // Só a cena já desenhada serve de saída; antes disso o quadro é o da música anterior.
+          if (!working && painted.scene === scene) keepLast();
+          scene = makeScene(el.preview);
+        });
     }
     function firstClip() {
       const list = host.list();
@@ -1047,8 +1064,9 @@ window.LyricsVideo = (() => {
       el.make.disabled = !able;
       if (!able) say('Este navegador não gera MP4 com som. Abra o VARISPEED no Chrome ou no Edge, no computador em que ele roda.');
     }
-    function close() {
-      if (!on) return;
+    /* Com keep, o painel some junto com a tela da letra: quem fecha esconde depois. */
+    function close({ keep = false } = {}) {
+      if (!on) return null;
       on = false;
       working?.abort();
       working = null;
@@ -1058,13 +1076,18 @@ window.LyricsVideo = (() => {
       waves = null;
       veil = null;
       scene = null;
-      el.root.hidden = true;
+      const hide = () => { if (!on) el.root.hidden = true; };
+      if (!keep) hide();
       if (host.song() === song) host.setRegion(before, mark);
+      return hide;
     }
     // Esc cancela a geração; parado, volta para a letra.
     function back() { if (working) working.abort(); else host.onBack(); }
 
     let at0 = 0;
+    // A prévia usa o mesmo relógio da tela da letra; o arquivo conta quadros.
+    const heard = Orbit.createClock();
+    let painted = { key: '', scene: null };
     function frame() {
       if (!on || !scene || working || host.song() !== song) return;
       if (rate !== host.rate()) {
@@ -1077,12 +1100,18 @@ window.LyricsVideo = (() => {
         playing = host.playing();
         el.play.textContent = playing ? 'Pausar' : 'Tocar trecho';
       }
-      const time = drag?.moved && drag.edge !== 'pan' ? (drag.edge === 'end' ? clip.end - 0.05 : clip.start) : host.time();
+      const time = drag?.moved && drag.edge !== 'pan' ? (drag.edge === 'end' ? clip.end - 0.05 : clip.start) : heard(host.time(), performance.now() / 1000, rate, host.playing());
       const at = Math.max(clip.start, Math.min(clip.end, time));
       const box = el.preview.getBoundingClientRect();
       const width = Math.min(WIDTH, Math.max(180, Math.round(box.width * Math.min(2, devicePixelRatio || 1))));
       if (el.preview.width !== width) { el.preview.width = width; el.preview.height = Math.round(width * HEIGHT / WIDTH); }
-      scene.draw((at - clip.start) / rate, timing());
+      // Parada, a cena é sempre igual: não há o que redesenhar.
+      const { clip: part, ...rest } = timing();
+      const key = JSON.stringify([at, part.start, part.end, width, rest, Boolean(host.track()?.done), document.fonts.status]);
+      if (veil || painted.scene !== scene || painted.key !== key) {
+        scene.draw((at - clip.start) / rate, timing());
+        painted = { key: veil ? '' : key, scene };
+      }
       paintVeil();
       const now = performance.now(), dt = at0 ? Math.min(0.05, (now - at0) / 1000) : 0;
       at0 = now;
@@ -1104,13 +1133,20 @@ window.LyricsVideo = (() => {
       gather();
     }
 
+    // Mudou só o tempo da letra: a cena e a onda são as mesmas, as linhas andam.
+    function shifted() {
+      if (!on || working) return;
+      paint();
+      if (waves) { waves.lines = lines(); drawn = ''; }
+    }
+
     // Um .lrc solto no meio da geração jogaria o vídeo fora.
     function refuse() {
       if (working) say('O vídeo está sendo gerado. Cancele antes de trocar a letra.');
       return Boolean(working);
     }
 
-    return { open, close, back, frame, refresh, refuse, get busy() { return Boolean(working); } };
+    return { open, close, back, frame, refresh, shifted, refuse, get busy() { return Boolean(working); } };
   }
 
   return { create };

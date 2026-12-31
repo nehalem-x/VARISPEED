@@ -940,8 +940,23 @@ window.LyricsView = (() => {
       host.setSize(size);
       notice(`Tamanho ${Math.round(size * 100)}%`);
     }
+    /* Entre a coluna e a linha única, o que está na tela some antes, e a coluna volta
+       aos poucos. Trocando de novo no meio, vale a última escolha. */
+    let switching = null;
     function viewChanged() {
+      if (switching) return;
       const before = el.root.dataset.view;
+      const next = synced && host.view() !== 'column' ? 'line' : 'column';
+      if (!isOpen || el.root.dataset.mode !== 'text' || next === before || reduced()) { swapView(before); return; }
+      const away = switching = (before === 'line' ? el.line : el.text).animate([{ opacity: 0 }], { duration: 150, easing: 'ease-in-out', fill: 'forwards' });
+      away.onfinish = () => {
+        switching = null;
+        swapView(before);
+        if (el.root.dataset.view !== before && !el.text.hidden) el.text.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-in-out' });
+        away.cancel();
+      };
+    }
+    function swapView(before) {
       layout();
       sizeColumn();
       // Se só a animação da linha mudou, quem troca é paintLine().
@@ -1040,7 +1055,7 @@ window.LyricsView = (() => {
       if (!record) return;
       record.offset = Math.max(-OFFSET_MAX, Math.min(OFFSET_MAX, Math.round((record.offset + by) * 100) / 100));
       paintOffset();
-      video.refresh();
+      video.shifted();
       store.put(record).catch(() => {});
     }
     // Segurar repete: uma introdução longa pede vários segundos de ajuste.
@@ -1355,11 +1370,19 @@ window.LyricsView = (() => {
     }, true);
 
     let closeTimer = 0;
+    /* Enquanto a tela some, o que se mexia continua: parar tudo no primeiro quadro
+       fazia as linhas saltarem para o lugar à vista. */
+    let settleClosed = null;
+    function finishClose() {
+      clearTimeout(closeTimer);
+      settleClosed?.();
+      settleClosed = null;
+    }
     function open() {
       if (isOpen || !song) return;
+      finishClose();
       sizeColumn();
       isOpen = true;
-      clearTimeout(closeTimer);
       focusBack = document.activeElement;
       host.onOpen?.();
       el.root.hidden = false;
@@ -1386,12 +1409,15 @@ window.LyricsView = (() => {
     function close({ restoreFocus = true } = {}) {
       if (!isOpen) return;
       isOpen = false;
-      video.close();
-      cancelAnimationFrame(raf);
+      const hideVideo = video.close({ keep: true });
       clearTimeout(idleTimer);
       clearTimeout(freeTimer);
       cancelSearch();
-      nodes.forEach(settle);
+      settleClosed = () => {
+        cancelAnimationFrame(raf);
+        nodes.forEach(settle);
+        hideVideo?.();
+      };
       delete el.root.dataset.idle;
       el.root.inert = true;
       el.root.classList.remove('is-on');
@@ -1403,7 +1429,9 @@ window.LyricsView = (() => {
         // Quem veio do modo foco não encontra mais o botão de lá.
         if (document.activeElement !== focusBack) $('btnLyrics').focus({ preventScroll: true, focusVisible: false });
       }
-      closeTimer = setTimeout(() => { el.root.hidden = true; }, reduced() ? 0 : 280);
+      // Sem música não há o que continuar desenhando.
+      if (!song) finishClose();
+      closeTimer = setTimeout(() => { finishClose(); el.root.hidden = true; }, reduced() ? 0 : 280);
     }
     el.exit.addEventListener('click', () => close());
     el.root.addEventListener('keydown', (e) => {
