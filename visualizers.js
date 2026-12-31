@@ -551,7 +551,8 @@
           ctx.beginPath();
           for (let y = 0; y < lines; y++) {
             for (let x = 0; x < cols; x++) {
-              const v = now[y * cols + x] * gain;
+              // Entre um passo da água e o seguinte: sem isso os anéis andam aos trancos.
+              const j = y * cols + x, v = (old[j] + (now[j] - old[j]) * clock) * gain;
               if (v < from || v >= to) continue;
               const r = cell * clamp(0.11 + v * 0.42, 0.045, 0.47) * size;
               const px = left + x * cell, py = top + y * cell;

@@ -46,6 +46,11 @@
       }
       if (d.title) document.title = `Visualização: ${d.title}`;
       note.hidden = true;
+    } else if (d.type === 'tempo:off') {
+      lastMsg = performance.now();
+      if (frame.state !== 'idle') frame = { state: 'idle', samples: null, stereo: null, ts: 0, t0: 0, mediaKey: '' };
+      note.textContent = 'Visualização desligada nas Configurações.';
+      note.hidden = false;
     } else if (d.type === 'tempo:bye') {
       note.textContent = 'A sessão do VARISPEED foi encerrada.';
       note.hidden = false;
@@ -99,7 +104,11 @@
 
   /* o pedido de quadro é feito pelo próprio ritmo de vídeo desta
      janela — mantém baixa latência sem inundar o canal */
+  let lastTurn = 0;
   function loop(ts) {
+    // Minimizada, a janela para de pedir quadros: o silêncio desse tempo não conta.
+    if (lastMsg && ts - lastTurn > 500) lastMsg = ts;
+    lastTurn = ts;
     post({ type: 'tempo:need' });
     view.render({ ...frame, ts }, opts);
     frame.moved = false;

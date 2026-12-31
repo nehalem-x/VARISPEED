@@ -26,6 +26,9 @@
     const shapes = {};
     let shapeNeedsRedraw = true;
     let fitGain = 1;
+    /* Quadros de 60 Hz desde o último desenho com som. O rastro e a suavização
+       duram o mesmo tempo num monitor de 60 ou de 144 Hz. */
+    let lastLive = 0, dt = 1, faded = 0;
     let mediaKey = '';
 
     /* cores lidas do próprio documento — cada alvo respeita o seu tema */
@@ -113,10 +116,11 @@
       for (let i = 0; i < left.length; i += 4) peak = Math.max(peak, Math.abs(left[i] + right[i]), Math.abs(left[i] - right[i]));
       if (peak < 0.01) return;
       const target = clamp(1.1 / (peak * Math.SQRT1_2), 1, 5);
-      fitGain += (target - fitGain) * (target < fitGain ? 0.2 : 0.03);
+      fitGain += (target - fitGain) * (1 - (target < fitGain ? 0.8 : 0.97) ** dt);
     }
 
-    function drawVector(left, right, options, alpha = 1) {
+    // weight: quadros de 60 Hz que este desenho representa. Mais quadros, cada um mais fraco.
+    function drawVector(left, right, options, alpha = 1, weight = 1) {
       if (!left || !right || !Core) return;
       const opts = viewOptions.autoFit ? { ...options, gain: (Number(options.gain) || 1) * fitGain } : options;
       const N = Math.min(left.length, right.length);
@@ -143,7 +147,7 @@
       ctx.fillStyle = color;
 
       /* Halo difuso em uma única passagem; evita shadowBlur por partícula. */
-      ctx.globalAlpha = 0.12 * alpha;
+      ctx.globalAlpha = (1 - 0.88 ** weight) * alpha;
       ctx.beginPath();
       for (let i = 0; i < N; i += stride) {
         const p = Core.stereoVectorPoint(left[i], right[i], opts.gain);
@@ -153,7 +157,7 @@
       }
       ctx.fill();
 
-      ctx.globalAlpha = 0.72 * alpha;
+      ctx.globalAlpha = (1 - 0.28 ** weight) * alpha;
       ctx.beginPath();
       for (let i = 0; i < N; i += stride) {
         const p = Core.stereoVectorPoint(left[i], right[i], opts.gain);
@@ -204,13 +208,19 @@
       if (st === 'live' && stereo && stereo.left && stereo.right) {
         /* Apaga apenas uma fração do quadro anterior. A persistência nasce do
            próprio canvas, sem manter milhares de partículas em JavaScript. */
-        ctx.save();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.fillStyle = `rgba(0,0,0,${clamp(1 - opts.vectorTrail, 0.035, 0.5)})`;
-        ctx.fillRect(0, 0, w, h);
-        ctx.restore();
+        faded += dt;
+        const fade = 1 - clamp(opts.vectorTrail, 0.5, 0.965) ** faded;
+        // Abaixo disso o canvas arredonda para zero e sobra sujeira: junta para o próximo quadro.
+        if (fade > 0.034) {
+          faded = 0;
+          ctx.save();
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.fillStyle = `rgba(0,0,0,${fade})`;
+          ctx.fillRect(0, 0, w, h);
+          ctx.restore();
+        }
         if (viewOptions.autoFit) fitTo(stereo.left, stereo.right);
-        drawVector(stereo.left, stereo.right, opts);
+        drawVector(stereo.left, stereo.right, opts, 1, dt);
         vectorLeft = stereo.left;
         vectorRight = stereo.right;
         vectorNeedsRedraw = false;
@@ -247,6 +257,9 @@
        opts:  { gain, mode, smooth }                                */
     function render(frame, opts) {
       if (!w || !h) return;
+      const at = Number(frame.ts) || 0;
+      dt = frame.state === 'live' && lastLive ? clamp((at - lastLive) / 16.7, 0.2, 3) : 1;
+      lastLive = frame.state === 'live' ? at : 0;
       if (frame.mediaKey !== undefined && String(frame.mediaKey) !== mediaKey) {
         mediaKey = String(frame.mediaKey);
         // Outra música começa do zero, sem a areia ou a água da anterior.
@@ -320,7 +333,7 @@
           return;
         }
 
-        const k = opts.smooth;
+        const k = 1 - (1 - opts.smooth) ** dt;
         ctx.fillStyle = c.text;
         for (let x = 0; x < w; x++) {
           let lo, hi;
