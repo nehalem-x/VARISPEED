@@ -173,6 +173,7 @@
       return words;
     });
     settle(verses, rate);
+    for (const word of verses.at(-1) || []) word.last = true;
     const seed = hash(verses.map(joinWords).join('\n')), scenes = [], choose = director(seed, only);
     let left = verses;
     while (left.length) {
@@ -564,6 +565,7 @@
       });
       Object.assign(scene, made, { phase: 40 * random(), away: random() < 0.6 ? 0.35 + 0.25 * random() : -0.3 - 0.2 * random(), drift: spin(0.12 * W * random(), 0, 360 * random()) });
       retime(scene);
+      if (scene === film.at(-1)) closing(scene);
       return scene;
     }
 
@@ -604,6 +606,7 @@
     function limit(from, until) {
       if (from === part[0] && until === part[1]) return;
       part = [from, until];
+      for (const scene of film) scene.closing = null; // as escolhas do desfecho dependem do que aparece
       tune(pace, true);
     }
     const inPart = (scene) => scene.flat.at(-1).s >= part[0] && scene.flat[0].s <= part[1];
@@ -663,8 +666,9 @@
       return { x: word.x + spot.x, y: word.y + spot.y + 0.022 * word.size * wave(1.13, 1.3), z: spot.z, yaw: word.yaw + 7 * wave(1, 0), pitch: word.pitch + 5 * wave(0.83, 1.7), roll: word.roll + 1.8 * wave(0.71, 0.6) };
     }
     /* Todas as letras de uma cena, já projetadas. ready é um instante da música: as palavras
-       de antes dele aparecem prontas, como no primeiro quadro do vídeo. */
-    function letters(scene, time, sway, ready = -Infinity) {
+       de antes dele aparecem prontas, como no primeiro quadro do vídeo. finale acende a última
+       cena: age é o tempo desde que a voz acabou, e force vai de 0 a 1. */
+    function letters(scene, time, sway, ready = -Infinity, finale = null) {
       const cam = eye(lay(scene), time, sway), out = [];
       const left = scene.gone === Infinity ? 0 : clamp((time - scene.gone + scene.exit) / scene.exit, 0, 1);
       const zoom = Math.exp(cam.zoom + scene.away * 0.45 * left * left), stay = 1 - smooth(left * 1.08);
@@ -691,11 +695,133 @@
           const at = { x: mx + off.x, y: my + off.y - climb + (wave ? wave.y * zoom : 0), z: pose.z * zoom + off.z };
           const p = Model.project(at, scene.turns ? { ...cam, roll: 0 } : cam, VIEW, turn);
           if (!(p.scale > 0.05 && p.scale < 3.2)) return;
-          out.push({ w, i, sharp: word.sharp, char: letter.char, box: letter.box, p, grown: size / 100 * (1 + 0.08 * up), lean: word.lean, alpha: show * stay * near, up,
+          out.push({ w, i, sharp: word.sharp, char: letter.char, box: letter.box, p, grown: size / 100 * (1 + 0.08 * up), lean: word.lean, up,
+            alpha: show * stay * near, glow: 0, near: near * smooth((p.scale - 0.05) / 0.1) * smooth((3.2 - p.scale) / 0.5),
             haze: (9 + 5 * (add.haze || 0)) * (1 - show) + 7 * (1 - stay) + 6 * (1 - near), shade: 0.4 * lift * stay * show * near, x: W / 2 + p.x, y: H / 2 + p.y });
         });
       });
-      return out;
+      return finale && finale.force > 0 && finale.age >= 0 && scene === film.at(-1) && scene.flat.at(-1).s <= part[1] ? gather(scene, out, sway, finale) : out;
+    }
+
+    /* ── o desfecho ──
+       A câmera para na última palavra, e o resto da frase pode ficar fora do quadro. Quando a
+       voz acaba, cada letra sai de onde está e vai para o lugar dela na frase inteira, no meio
+       da tela. Depois a luz passa. O que é de outro verso some, e a parte da frase que ficou
+       numa cena anterior aparece já no lugar. */
+    const GATHER = 3.8;           // segundos, com folga até o fim da música
+    /* Quando ele começa, em segundos da música. from é a hora do desfecho das outras formas
+       de ver e end, o fim. As letras só saem do lugar depois que a última palavra chegou, a
+       não ser que a música pare antes disso. */
+    function ending(from, end = Infinity) {
+      const last = film.at(-1)?.flat.at(-1);
+      if (!last) return from;
+      const here = Math.max(last.s + (COME - EARLY + 0.2) * pace, Math.min(last.e, end - 2.2 * pace));
+      return Math.max(from, Math.min(here, end - 0.05 * pace));
+    }
+    function closing(scene) {
+      if (scene.closing) return scene.closing;
+      const words = film.flatMap((one) => one.flat).filter((word) => word.last).map((word) => ({ text: word.text, gap: word.gap, s: word.s, form: shape(word.text) }));
+      const wide = (row) => row.reduce((sum, word, i) => sum + word.form.width + (i < row.length - 1 ? (word.gap ? measure(' ').width / 100 + SPACE + 2 * TIGHT : TIGHT) : 0), 0);
+      // As linhas mais parecidas entre si, com a letra no maior tamanho que cabe.
+      const split = (most) => {
+        const rows = [[]];
+        for (const word of words) { if (rows.at(-1).length && wide([...rows.at(-1), word]) > most) rows.push([]); rows.at(-1).push(word); }
+        return rows;
+      };
+      const whole = wide(words), STEP = 1.14;
+      let best = null;
+      for (let n = 1; n <= Math.min(8, words.length); n++) for (let more = 1; more < 1.6; more += 0.06) {
+        const rows = split(whole / n * more + 1e-6);
+        const size = Math.min(0.24 * least, 0.8 * W / Math.max(...rows.map(wide)), 0.6 * H / (rows.length * STEP)) * shrink;
+        if (!best || size > best.size * 1.001) best = { rows, size };
+      }
+      const { rows, size } = best, way = wayOf(words);
+      rows.forEach((row, n) => {
+        let x = -wide(row) / 2;
+        row.forEach((word, i) => {
+          Object.assign(word, { x: way * (x + word.form.width / 2) * size, y: (n - (rows.length - 1) / 2) * STEP * size });
+          x += wide(row.slice(0, i + 2)) - wide(row.slice(0, i + 1)) - (row[i + 1]?.form.width || 0) + word.form.width;
+        });
+      });
+      let count = 0;
+      for (const word of words) {
+        word.first = count;
+        count += word.form.letters.length;
+        word.w = scene.words.findIndex((other) => other.s === word.s);
+      }
+      scene.closing = { words, size, count };
+      for (const { w } of words) if (w >= 0) scene.words[w].sharp = Math.max(scene.words[w].sharp, size);
+      /* Com a cena parada, duas escolhas que valem até o fim: por que lado a palavra desvira, e
+         se ela voa até o lugar novo. A que está atrás da câmera ou de costas não voa. */
+      const still = letters(scene, scene.words.at(-1).t + 20, -scene.phase);
+      for (const word of words) {
+        const own = still.filter((l) => l.w === word.w);
+        word.roll = own.length ? shapeOf(own[0]).roll : 0;
+        word.flies = own.length === word.form.letters.filter(({ char }) => char !== ' ').length && own.every((l) => l.near > 0.6 && shapeOf(l).tall > 0);
+      }
+      return scene.closing;
+    }
+    // O giro, o tamanho e a inclinação que a letra tem na tela.
+    function shapeOf({ p, grown, lean }) {
+      const [a, b, c, d] = [p.a * grown, p.b * grown, (p.c + lean * p.a) * grown, (p.d + lean * p.b) * grown], wide = Math.hypot(a, b) || 1e-6;
+      return { roll: Math.atan2(b, a) / RAD, wide, tall: (a * d - b * c) / wide, skew: (a * c + b * d) / wide };
+    }
+    // Os quatro cantos da letra na tela.
+    const outline = (l) => [[0, 1], [2, 1], [2, 3], [0, 3]].map(([a, b]) => { const u = (l.box[a] + l.lean * l.box[b]) * l.grown, v = l.box[b] * l.grown; return [l.x + l.p.a * u + l.p.c * v, l.y + l.p.b * u + l.p.d * v]; });
+    const mix = (a, b, p) => a + (b - a) * p;
+    const around = (deg, to) => deg - 360 * Math.round((deg - to) / 360);
+    // Quanto a reorganização demora. Quando não dá para acabar antes do fim, vai no tempo dela.
+    const lasts = ({ room = Infinity }) => (room < 1.6 ? GATHER : clamp(0.8 * room, 1.3, GATHER));
+    function gather(scene, out, sway, finale) {
+      const { words, size, count } = closing(scene), take = lasts(finale), force = smooth(finale.force);
+      const late = Math.min(0.5, 0.15 * take), done = [], from = new Map();
+      for (const l of out) {
+        if (!scene.words[l.w].last) {
+          const gone = smooth(finale.age / (0.45 * take)) * force;
+          if (gone < 0.996) done.push({ ...l, alpha: l.alpha * (1 - gone), shade: l.shade * (1 - gone), haze: l.haze + 7 * gone });
+        } else if (from.has(l.w)) from.get(l.w).push(l);
+        else from.set(l.w, [l]);
+      }
+      // A frase pronta ainda flutua um pouco, inteira.
+      const lean = { yaw: 3 * Math.sin(sway * 0.5), pitch: 1.4 * Math.sin(sway * 0.41 + 1), roll: 0 };
+      for (const word of words) {
+        const own = from.get(word.w) || [];
+        // Uma palavra longe do quadro começa logo depois da borda, para não atravessar a tela correndo.
+        let push = [0, 0];
+        if (own.length) {
+          const spots = own.flatMap(outline), edge = 0.12 * least;
+          push = [W, H].map((far, side) => {
+            const all = spots.map((spot) => spot[side]), [low, high] = [Math.min(...all), Math.max(...all)];
+            return high < -edge ? -edge - high : low > far + edge ? far + edge - low : 0;
+          });
+        }
+        word.form.letters.forEach((letter, i) => {
+          if (letter.char === ' ') return;
+          const n = word.first + i, l = own.find((one) => one.i === i);
+          const wait = late * n / Math.max(1, count - 1), g = smooth((finale.age - wait) / (take - late)) * force;
+          const shine = Model.finale(finale.age - 0.9 * take, n, count);
+          const p = Model.project({ x: word.x + letter.x * size, y: word.y - (shine ? 0.05 * shine.lift * size * force : 0), z: 0 }, lean, VIEW);
+          const to = { ...shapeOf({ p, grown: size / 100, lean: 0 }), x: W / 2 + p.x, y: H / 2 + p.y };
+          /* Sem um lugar de onde sair, a letra nasce onde vai ficar, quando as outras já estão
+             chegando, e a que ainda se vê some. */
+          let at = { ...to, wide: to.wide * 0.94, tall: to.tall * 0.94 }, shown = 0;
+          if (l && word.flies) {
+            at = { ...shapeOf(l), x: l.x + push[0], y: l.y + push[1] };
+            at.roll = around(at.roll, word.roll);
+            at.tall = Math.max(at.tall, 0.05 * at.wide);
+            shown = l.alpha;
+          } else if (l && g < 0.3) done.push({ ...l, alpha: l.alpha * (1 - smooth(g / 0.3)), shade: l.shade * (1 - smooth(g / 0.3)) });
+          const [wide, tall] = [Math.exp(mix(Math.log(at.wide), Math.log(to.wide), g)), Math.exp(mix(Math.log(at.tall), Math.log(to.tall), g))];
+          const skew = mix(at.skew, to.skew, g), roll = mix(at.roll, to.roll, g) * RAD, [c, s] = [Math.cos(roll), Math.sin(roll)];
+          const full = word.flies ? shown + (1 - shown) * g : smooth((finale.age - wait - 0.58 * take) / (0.42 * take)) * force;
+          if (full < 0.004) return;
+          done.push({ w: word.flies ? word.w : -1 - word.first, i, sharp: l ? l.sharp : size, char: letter.char, box: letter.box, grown: tall, lean: 0, up: (l?.up || 0) * (1 - g),
+            p: { scale: 1, a: c * wide / tall, b: s * wide / tall, c: (c * skew - s * tall) / tall, d: (s * skew + c * tall) / tall },
+            alpha: full * (shine ? 1 - (1 - shine.alpha) * force : 1), glow: shine ? shine.glow * force : 0, haze: shown ? l.haze * (1 - g) : 0, shade: mix(shown ? l.shade : 0, 0.22 * full, g),
+            x: mix(at.x, to.x, g), y: mix(at.y, to.y, g) });
+        });
+      }
+      return done;
     }
 
     /* ── o desenho ──
@@ -703,46 +829,81 @@
        imagem, no tamanho em que a palavra fica na tela, e a imagem anda por frações de pixel.
        O borrão, a sombra e o brilho são a mesma letra, já borrada. */
     const SOFT = [0, 0.8, 1.6, 2.8, 4.4, 6.6, 9.5, 13, 18, 24];
-    const SHADE = 26, GLOW = [[28, 0.55], [90, 0.5]];
+    const SHADE = 26, GLOW = [[28, 0.55], [90, 0.5]], SHINE = [[12, 0.7], [42, 0.7], [100, 0.5]];
     const KEEP = 3e7;             // pixels guardados em imagens de letra
     const stamps = new Map();
     let kept = 0;
     /* half: a letra ainda pequena usa uma imagem com metade ou um quarto do tamanho. Encolher
        muito uma imagem grande custa caro sem placa de vídeo e deixa a borda serrilhada. */
     const fineness = (l, k) => 2 ** (Math.ceil(2 * Math.log2(clamp(l.sharp * k, 40, 900) / 100)) / 2);
+    // blur pode ser um brilho inteiro, uma lista de [borrão, força] que vira uma imagem só.
     function stamp(l, k, blur = 0, color = '#fff', half = 1) {
-      const fine = fineness(l, k) * half;
-      const zoom = blur ? Math.min(fine, Math.max(0.12, 7 / blur)) : fine, key = `${l.char} ${zoom} ${blur} ${color}`;
+      const fine = fineness(l, k) * half, layers = Array.isArray(blur) ? blur : [[blur, 1]];
+      const least = layers[0][0], most = layers.at(-1)[0];
+      const zoom = least ? Math.min(fine, Math.max(0.12, 7 / least)) : fine, key = `${l.char} ${zoom} ${layers} ${color}`;
       let made = stamps.get(key);
       if (made) { stamps.delete(key); stamps.set(key, made); return made; } // a mais usada fica por último
-      const w = l.box[2] + 14 + blur * 1.6, h = 80 + blur * 1.6;
+      const w = l.box[2] + 14 + most * 1.6, h = 80 + most * 1.6;
       const image = canvas(Math.ceil(2 * w * zoom), Math.ceil(2 * h * zoom)), x = image.getContext('2d');
-      const far = blur ? image.width * 2 : 0;
+      const far = most ? image.width * 2 : 0;
       x.setTransform(zoom, 0, 0, zoom, image.width / 2 - far, image.height / 2);
       x.font = font;
       x.textAlign = 'center';
       x.fillStyle = color;
       // Só a sombra cai dentro da imagem. Ela borra igual em qualquer navegador.
-      if (blur) { x.shadowBlur = blur * zoom; x.shadowOffsetX = far; x.shadowColor = color; }
-      x.fillText(l.char, 0, 35);
+      for (const [wide, force] of layers) {
+        if (wide) { x.shadowBlur = wide * zoom; x.shadowOffsetX = far; x.shadowColor = color; }
+        x.globalAlpha = force;
+        x.fillText(l.char, 0, 35);
+      }
       made = { image, w: image.width / 2 / zoom, h: image.height / 2 / zoom, area: image.width * image.height };
       stamps.set(key, made);
       kept += made.area;
       for (const [old, { area }] of stamps) { if (kept <= KEEP || old === key) break; stamps.delete(old); kept -= area; }
       return made;
     }
+    /* Sombra e brilho são largos e borrados: vão para um quadro com um terço do tamanho, que
+       depois cobre a tela de uma vez. Letra por letra, sem placa de vídeo, o desfecho travava. */
+    const THIN = 3;
+    let soft = null;
+    function under(c, all, k, x, y, put) {
+      const dark = all.filter((l) => l.shade > 0.002), bright = all.filter((l) => l.glow || l.up);
+      if (!dark.length && !bright.length) return;
+      const w = Math.ceil(c.canvas.width / THIN), h = Math.ceil(c.canvas.height / THIN);
+      if (soft?.width !== w || soft.height !== h) soft = canvas(w, h);
+      // Só a parte do quadro que tem sombra ou brilho.
+      let [left, top, right, bottom] = [w, h, 0, 0];
+      const reach = (l, blur) => {
+        const far = (Math.hypot(l.box[2] + 14, 80) + 1.6 * blur) * l.grown * Math.max(Math.hypot(l.p.a, l.p.b), Math.hypot(l.p.c, l.p.d)), [u, v] = [(l.x + x) * k / THIN, (l.y + y) * k / THIN], r = far * k / THIN;
+        [left, top, right, bottom] = [Math.min(left, u - r), Math.min(top, v - r), Math.max(right, u + r), Math.max(bottom, v + r)];
+      };
+      for (const l of dark) reach(l, SHADE + 10);
+      for (const l of bright) reach(l, l.glow ? 100 : 90);
+      [left, top, right, bottom] = [Math.max(0, Math.floor(left)), Math.max(0, Math.floor(top)), Math.min(w, Math.ceil(right)), Math.min(h, Math.ceil(bottom))];
+      if (right <= left || bottom <= top) return;
+      const s = soft.getContext('2d');
+      s.setTransform(1, 0, 0, 1, 0, 0);
+      s.clearRect(left, top, right - left, bottom - top);
+      s.imageSmoothingQuality = 'low';
+      for (const l of dark) put(l, l.shade, SHADE, '#000', 13 * l.grown * l.p.scale, s, k / THIN);
+      for (const l of bright) if (l.glow) put(l, l.glow * l.alpha, SHINE, '#fff', 0, s, k / THIN);
+      for (const l of bright) if (l.up) put(l, l.up * l.alpha, GLOW, '#fff', 0, s, k / THIN);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalAlpha = 1;
+      c.drawImage(soft, left, top, right - left, bottom - top, left * THIN, top * THIN, (right - left) * THIN, (bottom - top) * THIN);
+    }
     // Entre dois borrões prontos, mistura os dois sem perder força. roof: acima do quadro, a letra some aos poucos.
-    function draw(c, { time, sway, k = 1, x = 0, y = 0, ready, roof = false }) {
+    function draw(c, { time, sway, k = 1, x = 0, y = 0, ready, roof = false, finale = null }) {
       const now = time / pace;
-      const put = (l, alpha, blur, color, dy = 0) => {
+      const put = (l, alpha, blur, color, dy = 0, to = c, zoom = k) => {
         if (alpha <= 0.002) return;
         const seen = l.grown * l.p.scale * k / fineness(l, k);
         const { image, w, h } = stamp(l, k, blur, color, blur || seen > 0.5 ? 1 : seen > 0.25 ? 0.5 : 0.25);
-        c.setTransform(k, 0, 0, k, k * x, k * y);
-        c.transform(l.p.a, l.p.b, l.p.c, l.p.d, l.x, l.y + dy);
-        c.transform(l.grown, 0, l.lean * l.grown, l.grown, 0, 0);
-        c.globalAlpha = Math.min(1, alpha);
-        c.drawImage(image, -w, -h, w * 2, h * 2);
+        to.setTransform(zoom, 0, 0, zoom, zoom * x, zoom * y);
+        to.transform(l.p.a, l.p.b, l.p.c, l.p.d, l.x, l.y + dy);
+        to.transform(l.grown, 0, l.lean * l.grown, l.grown, 0, 0);
+        to.globalAlpha = Math.min(1, alpha);
+        to.drawImage(image, -w, -h, w * 2, h * 2);
       };
       c.save();
       c.imageSmoothingEnabled = true;
@@ -750,14 +911,13 @@
       for (const scene of film) {
         if (now < scene.from) break;
         if (now >= scene.gone || !inPart(scene)) continue;
-        const all = letters(scene, now, sway, ready).filter((l) => l.x > -W * 0.4 && l.x < W * 1.4 && l.y > -H * 0.5 && l.y < H * 1.5);
+        const all = letters(scene, now, sway, ready, finale).filter((l) => l.x > -W * 0.4 && l.x < W * 1.4 && l.y > -H * 0.5 && l.y < H * 1.5);
         if (roof) for (const l of all) {
           const shown = smooth(1 + (l.y - 38 * l.grown * l.p.scale) / 60);
           l.alpha *= shown;
           l.shade *= shown;
         }
-        for (const l of all) put(l, l.shade, SHADE, '#000', 13 * l.grown * l.p.scale);
-        for (const l of all) if (l.up) for (const [blur, force] of GLOW) put(l, force * l.up * l.alpha, blur);
+        under(c, all, k, x, y, put);
         for (const l of all) {
           let i = 0;
           while (i < SOFT.length - 2 && l.haze > SOFT[i + 1]) i++;
@@ -779,16 +939,17 @@
       if (!warming.todo) {
         lay(scene);
         const seen = new Map();
-        for (const word of scene.words) for (const { char, box } of word.form.letters) if (char !== ' ') seen.set(`${char} ${word.sharp}`, { char, box, sharp: word.sharp });
-        warming.todo = [...seen.values()].flatMap((l) => [...SOFT.map((blur) => [l, blur]), [l, SHADE, '#000']]);
+        const end = scene === film.at(-1) ? closing(scene) : null;
+        for (const word of [...scene.words, ...(end ? end.words.filter(({ w }) => w < 0) : [])]) for (const { char, box } of word.form.letters) if (char !== ' ') seen.set(`${char} ${word.sharp ?? end.size}`, { char, box, sharp: word.sharp ?? end.size });
+        warming.todo = [...seen.values()].flatMap((l) => [...SOFT.map((blur) => [l, blur]), [l, SHADE, '#000'], ...(end ? [[l, SHINE]] : [])]);
       }
       while (warming.todo.length && clock() < until) { const [l, blur, color] = warming.todo.pop(); stamp(l, k, blur, color); }
     }
 
     // Os contornos na tela, para os testes. time em segundos da música.
-    const quads = (time, sway = time / pace) => film.flatMap((scene, id) => (time / pace < scene.from || time / pace >= scene.gone || !inPart(scene) ? [] : letters(scene, time / pace, sway).map((l) => ({ id, w: l.w, i: l.i, alpha: l.alpha, x: l.x, y: l.y, tall: l.grown * l.p.scale * 100,
-      q: [[0, 1], [2, 1], [2, 3], [0, 3]].map(([a, b]) => { const u = (l.box[a] + l.lean * l.box[b]) * l.grown, v = l.box[b] * l.grown; return [l.x + l.p.a * u + l.p.c * v, l.y + l.p.b * u + l.p.d * v]; }) }))));
-    return { draw, warm, tune, limit, film, quads, lay, width: W, height: H, size: scale, list, rate,
+    const quads = (time, sway = time / pace) => film.flatMap((scene, id) => (time / pace < scene.from || time / pace >= scene.gone || !inPart(scene) ? [] : letters(scene, time / pace, sway).map((l) => ({ id, w: l.w, i: l.i, alpha: l.alpha, x: l.x, y: l.y, tall: l.grown * l.p.scale * 100, q: outline(l) }))));
+    const seen = (time, sway = time / pace, finale = null) => film.flatMap((scene) => (time / pace < scene.from || time / pace >= scene.gone ? [] : letters(scene, time / pace, sway, -Infinity, finale)));
+    return { draw, warm, tune, limit, ending, film, quads, letters: seen, lay, width: W, height: H, size: scale, list, rate,
       // Muito mais lenta ou mais rápida, a letra pede outra divisão em cenas.
       fits: (next) => Math.abs(Math.log(next / rate)) < 0.2 };
   }

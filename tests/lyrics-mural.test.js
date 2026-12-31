@@ -271,3 +271,113 @@ test('nitidez: não fica indo e voltando quando a nitidez cheia pesa', () => {
   for (let i = 0; i < 60 * 120; i++) { view.see(view.value === 1 ? 1 / 40 : 1 / 60); if (view.value !== before) { changes++; before = view.value; } }
   assert.ok(changes <= 12, String(changes));
 });
+
+const LONG = [['uma frase comprida demais para caber numa cena só porque ela continua andando pela rua até o fim da madrugada inteira', 0.4, 0.5]];
+const ENDS = { comum: COMMON, curta: [...LINES, ['vem', 0.5, 0.5]], comprida: [...LINES, ...LONG], direita: [...LINES, ['يا حبيبي السلام في البيت', 0.5, 0.5]], japonês: [...LINES, ['夜明けまで歩いて行こう', 0.5, 0.5]] };
+const SIZES = [[1920, 1080], [1366, 600], [420, 820], [1080, 1920]];
+const boxOf = (l) => [[0, 1], [2, 1], [2, 3], [0, 3]].map(([a, b]) => { const u = (l.box[a] + l.lean * l.box[b]) * l.grown, v = l.box[b] * l.grown; return [l.x + l.p.a * u + l.p.c * v, l.y + l.p.b * u + l.p.d * v]; });
+test('desfecho: a última frase aparece inteira, em pé e na ordem, em qualquer movimento e tela', () => {
+  for (const [name, verses] of Object.entries(ENDS)) for (const [width, height] of SIZES) for (const path of name === 'comum' ? [...Mural.OTHERS, Mural.BLOCK] : ['voo', 'roda', Mural.BLOCK]) {
+    const list = song(verses), end = list.at(-1).words.at(-1).end + 2, made = film(list, { width, height, only: [path] });
+    for (const sway of [end, end + 3, end + 7]) {
+      const all = made.letters(end, sway, { age: 8, force: 1 }), at = `${name} ${path} ${width}x${height}`;
+      assert.equal(all.length, Model.linePieces(verses.at(-1)[0]).groups.flat().filter((char) => char !== ' ').length, at);
+      const rtl = name === 'direita';
+      all.forEach((l, i) => {
+        assert.ok(l.alpha >= 0.83 && Math.abs(Math.atan2(l.p.b, l.p.a)) < 0.06 && l.haze < 0.01, at);
+        for (const [x, y] of boxOf(l)) assert.ok(x > 0.03 * width && x < 0.97 * width && y > 0.08 * height && y < 0.92 * height, `${at} ${x} ${y}`);
+        const next = all[i + 1];
+        if (next) assert.ok(next.y > l.y + 0.5 * 100 * l.grown || (rtl ? next.x < l.x + 1 : next.x > l.x), `${at}: ordem`);
+      });
+    }
+  }
+});
+test('desfecho: as letras se reorganizam sem salto, e desfazem sem salto se a música volta', () => {
+  for (const name of ['comum', 'comprida']) for (const path of [...Mural.OTHERS, Mural.BLOCK]) {
+    const list = song(ENDS[name]), made = film(list, { only: [path] }), end = list.at(-1).words.at(-1).end + 0.2;
+    const id = (l) => `${l.w} ${l.i} ${l.char}`;
+    let before = null, speed = new Map();
+    const step = (sway, finale) => {
+      const now = new Map(made.letters(end, sway, finale).map((l) => [id(l), l]));
+      if (before) for (const [key, l] of now) {
+        const was = before.get(key);
+        if (!was) { assert.ok(l.alpha < 0.05, `${path} ${key} surge com ${l.alpha}`); continue; }
+        if (Math.max(l.alpha, was.alpha) < 0.02) continue;
+        assert.ok(Math.abs(l.alpha - was.alpha) < (finale?.force < 1 ? 0.13 : 0.09), `${path} ${key} alfa ${was.alpha} ${l.alpha}`);
+        const [dx, dy] = [l.x - was.x, l.y - was.y], old = speed.get(key), out = l.x < -60 || l.x > 1980 || l.y < -60 || l.y > 1140;
+        // Nenhum tranco: a velocidade muda aos poucos de um quadro para o outro.
+        if (old && !out) assert.ok(Math.hypot(dx - old[0], dy - old[1]) < (finale?.force === 1 ? 1 : 12), `${path} ${key} tranco ${Math.hypot(dx - old[0], dy - old[1])}`);
+        const turn = Math.abs(Math.atan2(l.p.b, l.p.a) - Math.atan2(was.p.b, was.p.a));
+        assert.ok(Math.min(turn, 2 * Math.PI - turn) < (finale?.force < 1 ? 0.3 : 0.12), `${path} ${key} giro ${turn}`);
+        speed.set(key, [dx, dy]);
+      }
+      if (before) for (const [key, l] of before) if (!now.has(key)) assert.ok(l.alpha < 0.05, `${path} ${key} some com ${l.alpha}`);
+      before = now;
+    };
+    let t = 0;
+    step(end, null);
+    for (t = 1 / 60; t < 9; t += 1 / 60) step(end + t, { age: t, force: 1 });
+    speed = new Map();
+    for (let f = 1; f > 0; f -= 1 / 42) { t += 1 / 60; step(end + t, { age: t, force: f }); }
+    step(end + t + 1 / 60, null);
+  }
+});
+test('desfecho: espera a última palavra chegar, mesmo com a música no fim', () => {
+  const list = song(COMMON), made = film(list), last = made.film.at(-1).flat.at(-1);
+  assert.equal(made.ending(last.e + 2, last.e + 9), last.e + 2);
+  assert.ok(made.ending(last.s - 1, last.e + 9) >= last.e);
+  assert.ok(made.ending(last.s - 3, last.e + 1) > last.s + 0.6);
+  assert.ok(made.ending(last.s - 3, last.s + 0.2) < last.s + 0.2, 'começa antes de o tempo parar');
+});
+test('desfecho: com a música acabando junto com a voz, nada salta nem perde a medida', () => {
+  for (const words of [true, false]) for (const path of [...Mural.OTHERS, Mural.BLOCK]) for (const rest of [0.1, 0.5, 1, 1.5, 2.5]) {
+    const list = song([...LINES, ['e a cidade inteira escuta esse som', 0.4, 0.5]], { words }), made = film(list, { only: [path] }), last = made.film.at(-1).flat.at(-1);
+    const end = last.e + rest, from = made.ending(Model.finaleAt(list, end), end), old = new Map();
+    for (let n = 0; n < 200; n++) {
+      const t = from + n / 60, all = made.letters(Math.min(t, end), t, { age: n / 60, force: 1 });
+      const now = new Map(all.map((l) => [`${l.w} ${l.i}`, l]));
+      for (const [key, l] of now) {
+        assert.ok([l.x, l.y, l.alpha, l.grown, l.p.a, l.p.b, l.p.c, l.p.d].every(Number.isFinite), `${path} ${rest} ${key} sem medida`);
+        const was = old.get(key), at = [l.x, l.y], step = was && [at[0] - was.at[0], at[1] - was.at[1]];
+        if (was?.step && l.alpha > 0.15 && l.x > 0 && l.x < 1920 && l.y > 0 && l.y < 1080) assert.ok(Math.hypot(step[0] - was.step[0], step[1] - was.step[1]) < 12, `${path} ${rest} ${key} salta em ${(n / 60).toFixed(2)}: ${Math.hypot(step[0] - was.step[0], step[1] - was.step[1])}`);
+        old.set(key, { at, step });
+      }
+      for (const key of old.keys()) if (!now.has(key)) old.delete(key);
+    }
+  }
+});
+test('desfecho: o que estava fora da tela não surge nela de uma vez', () => {
+  const slice = (l, W, H) => {
+    const box = boxOf(l), [xs, ys] = [box.map((o) => o[0]), box.map((o) => o[1])];
+    return Math.min(Math.max(...xs), W) - Math.max(Math.min(...xs), 0) > 0 && Math.min(Math.max(...ys), H) - Math.max(Math.min(...ys), 0) > 0;
+  };
+  for (const verse of ['vem ver a lua comigo', 'e a cidade inteira escuta esse som', 'é o fim', 'só eu e você à luz']) for (const [width, height] of [[1920, 1080], [1080, 1180]]) for (const path of [...Mural.OTHERS, Mural.BLOCK]) {
+    const list = song([...LINES, [verse, 0.4, 0.5]]), made = film(list, { width, height, only: [path] }), end = list.at(-1).words.at(-1).end + 1;
+    const plain = new Map(made.letters(end, end).map((l) => [`${l.w} ${l.i}`, l]));
+    for (const l of made.letters(end, end, { age: 0, force: 1 })) if (l.alpha > 0.1 && slice(l, width, height)) {
+      const was = plain.get(`${l.w} ${l.i}`);
+      assert.ok(was && slice(was, width, height), `${path} ${verse} ${width}: ${l.char} em ${l.x}, ${l.y}`);
+    }
+  }
+});
+test('desfecho: mudar o corte do vídeo não muda o final', () => {
+  const list = song([...LINES, ['vem comigo', 0.5, 0.5], ['a rua toda canta', 0.4, 0.5]]), end = list.at(-1).words.at(-1).end + 1;
+  const used = film(list), fresh = film(list);
+  used.limit(list[0].t, list.at(-1).t - 0.001);
+  used.letters(list.at(-1).t - 0.1);
+  for (const made of [used, fresh]) made.limit(list[0].t, Infinity);
+  const see = (made) => made.letters(end, 5, { age: 2, force: 1, room: 9 });
+  assert.deepEqual(see(used), see(fresh));
+});
+test('desfecho: com pouco tempo até o fim, a frase chega antes', () => {
+  const list = song(COMMON), made = film(list), end = list.at(-1).words.at(-1).end;
+  const late = made.letters(end, end, { age: 2.4, force: 1, room: 3 }), slow = made.letters(end, end, { age: 9, force: 1 });
+  late.forEach((l, i) => assert.ok(Math.abs(l.x - slow[i].x) < 2 && Math.abs(l.y - slow[i].y) < 15));
+});
+test('desfecho: a luz passa pela frase, e o resto da música não muda', () => {
+  const list = song(COMMON), made = film(list), end = list.at(-1).words.at(-1).end + 1;
+  const lit = made.letters(end, end, { age: 5, force: 1 });
+  assert.ok(lit.some((l) => l.glow > 0.6) && lit.every((l) => l.glow > 0.1));
+  assert.deepEqual(made.letters(end, end, { age: 2, force: 0 }), made.letters(end, end));
+  assert.deepEqual(made.letters(3, 3, { age: 2, force: 1 }), made.letters(3, 3));
+});

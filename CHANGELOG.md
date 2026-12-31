@@ -1,5 +1,12 @@
 # Registro de mudanças
 
+## Dezembro de 2026: desfecho das palavras em movimento
+
+- Quando a voz acaba, as letras da última frase saem devagar de onde estão e formam a frase inteira no meio da tela. Antes, conforme o movimento da câmera, parte dela ficava fora do quadro.
+- Com a frase pronta, a luz do desfecho passa por ela até a música acabar, como nas outras formas de ver. O vídeo tem o mesmo final.
+- As letras não perdem mais a nitidez no meio da música. O app diminuía a imagem pela metade por causa de poucos quadros atrasados e não voltava. Agora ele só diminui num computador que não acompanha, até 75%, e volta quando dá.
+- Sombra e brilho ficaram mais leves para computadores sem placa de vídeo.
+
 ## Dezembro de 2026: letra mais junto da voz
 
 - Quando a letra escolhida na busca não tem o tempo das palavras, o app usa o de outra cópia da mesma letra, se os versos e os tempos baterem. Mais músicas passam a acompanhar palavra por palavra. Nas letras já guardadas, é preciso buscar e escolher de novo.

@@ -668,6 +668,20 @@
     return Math.max(last.t, Math.min(last.voiced, end - FINALE_MIN * rate));
   }
 
+  /* A luz do desfecho numa letra: a onda sobe uma vez e depois só a luz passa. age é o
+     tempo desde que acendeu, i é a letra e count é quantas são. */
+  const sway = (x) => (1 - Math.cos(Math.PI * clamp(x, 0, 1))) / 2;
+  function finale(age, i, count) {
+    if (age < 0) return null;
+    const from = age - i * Math.min(70, 2400 / count) / 1000;
+    const p = from < 0 ? 0 : (from / 6) % 1;
+    const light = p < 0.17 ? sway(p / 0.17) : p < 0.52 ? 1 - sway((p - 0.17) / 0.35) : 0;
+    const q = from / 3.2;
+    const lift = q <= 0 || q >= 1 ? 0 : q < 0.4 ? sway(q / 0.4) : 1 - sway((q - 0.4) / 0.6);
+    const dim = sway(age / 2);
+    return { alpha: 1 - 0.16 * dim * (1 - light), glow: 0.25 * dim + (1 - 0.25 * dim) * light, lift };
+  }
+
   /* O que entra de cada vez. Letra por letra, menos onde separar estraga a escrita:
      as que se ligam ou correm da direita para a esquerda entram por palavra. Cada
      grupo fica junto na quebra de linha; sem espaços, cada letra é um grupo. */
@@ -694,5 +708,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, voicing, wordTurn, splitRows, place, project, orient, arrange, complete, paced, fold, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, voicing, wordTurn, splitRows, place, project, orient, arrange, complete, paced, fold, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, finale, lengthText, offsetText };
 });

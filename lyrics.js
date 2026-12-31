@@ -845,12 +845,23 @@ window.LyricsView = (() => {
     function dropMural() {
       mural = at = veil = null;
       view = Mural.sharpness();
+      finale = { age: -1, force: 0 };
       el.mural.width = el.mural.height = 1;
     }
     function keepFrame(now) {
       const last = sheet(el.mural.width, el.mural.height);
       if (at) last.getContext('2d').drawImage(el.mural, 0, 0);
       veil = { last, from: now };
+    }
+    /* O desfecho das outras formas de ver: a última cena acende quando a voz acaba. O tempo é
+       o de quem ouve, então a luz continua passando na pausa. */
+    let finale = { age: -1, force: 0 };
+    function paintLight(dt) {
+      const end = host.duration() > 0 ? host.duration() + (record?.offset || 0) : Infinity, from = mural.ending(Model.finaleAt(list, end, host.rate()), end);
+      const on = clock() >= from;
+      if (!on && !finale.force) return;
+      const force = on ? (finale.force ? Math.min(1, finale.force + dt / (FADE_MS / 1000)) : 1) : Math.max(0, finale.force - dt / (FADE_MS / 1000));
+      finale = force ? { age: Math.max(0, finale.age) + dt, force, room: finale.room ?? (end - from) / host.rate() } : { age: -1, force: 0 };
     }
     function paintMoving(now) {
       const rate = host.rate();
@@ -876,13 +887,14 @@ window.LyricsView = (() => {
       if ((changed || jumped) && !veil) keepFrame(now);
       if (fresh || changed) mural = makeMural({ width, height, rate, size });
       mural.tune(rate);
+      paintLight(at ? Math.min(0.1, now - at.now) : 0);
       const [w, h] = [Math.round(width * k), Math.round(height * k)];
       if (el.mural.width !== w || el.mural.height !== h) { el.mural.width = w; el.mural.height = h; }
       const c = el.mural.getContext('2d');
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.clearRect(0, 0, w, h);
       const fit = Math.min(width / mural.width, height / mural.height);
-      mural.draw(c, { time, sway: now, k: k * fit, x: (width / fit - mural.width) / 2, y: (height / fit - mural.height) / 2 });
+      mural.draw(c, { time, sway: now, k: k * fit, x: (width / fit - mural.width) / 2, y: (height / fit - mural.height) / 2, finale });
       at = { time, now };
       const p = veil ? (now - veil.from) / VEIL : 1;
       if (p >= 1) { veil = null; mural.warm(time, k, 3, () => performance.now()); return; }

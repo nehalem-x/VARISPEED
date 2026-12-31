@@ -119,18 +119,6 @@ window.LyricsVideo = (() => {
       return made;
     }
 
-    // O desfecho da tela: a onda sobe uma vez e depois só a luz passa.
-    function finale(age, i, count) {
-      if (age < 0) return null;
-      const from = age - i * Math.min(70, 2400 / count) / 1000;
-      const p = from < 0 ? 0 : (from / 6) % 1;
-      const light = p < 0.17 ? V.easeSway(p / 0.17) : p < 0.52 ? 1 - V.easeSway((p - 0.17) / 0.35) : 0;
-      const q = from / 3.2;
-      const lift = q <= 0 || q >= 1 ? 0 : q < 0.4 ? V.easeSway(q / 0.4) : 1 - V.easeSway((q - 0.4) / 0.6);
-      const dim = V.easeSway(age / 2);
-      return { alpha: 1 - 0.16 * dim * (1 - light), glow: 0.25 * dim + (1 - 0.25 * dim) * light, lift };
-    }
-
     // A tinta de uma letra: branca, apagada ou no meio da luz que passa.
     function ink(glyph, size, time) {
       if (!glyph.word) return { fill: '#fff', at: () => 1 };
@@ -193,7 +181,7 @@ window.LyricsVideo = (() => {
           if (glyph.char === ' ') return;
           const pose = V.glyphPose(block.plan[n], age, gone, block.outs[n]);
           if (pose.alpha <= 0.002) return;
-          const shine = finale(end, n, block.glyphs.length);
+          const shine = Model.finale(end, n, block.glyphs.length);
           const alpha = pose.alpha * (j ? 0.74 : 1);
           const { pose: word, row: line } = glyph.place;
           // Na palavra prolongada, a letra sobe, cresce e brilha como na tela.
@@ -312,7 +300,7 @@ window.LyricsVideo = (() => {
        corte só aparece quando divide a cena com a primeira. */
     const FILM = { width: WIDTH, height: 1180 };
     let film = null, filmKey = '';
-    function drawMoving(seconds, time, from, until, first, { rate, zoom }) {
+    function drawMoving(seconds, time, from, until, first, { clip, duration, rate, zoom }) {
       const key = `${rate} ${zoom}`;
       if (key !== filmKey) {
         filmKey = key;
@@ -321,7 +309,9 @@ window.LyricsVideo = (() => {
       // Pelos começos das linhas: arrastar a ponta do corte só refaz as contas quando uma linha entra ou sai.
       const last = list.findLast((row) => row.t <= until);
       film.limit(list[from].t, (list[list.indexOf(last) + 1]?.t ?? Infinity) - 0.001);
-      film.draw(c, { time, sway: seconds, k, y: MIDDLE - FILM.height / 2 + 30, ready: first, roof: true });
+      // Um corte que acaba junto com a voz não tem tempo de reorganizar a frase.
+      const end = film.ending(Model.finaleAt(list, duration + offset, rate), duration + offset), room = (clip.end + offset - end) / rate;
+      film.draw(c, { time, sway: seconds, k, y: MIDDLE - FILM.height / 2 + 30, ready: first, roof: true, finale: room < 1.6 ? null : { age: (time - end) / rate, force: 1, room } });
     }
 
     // seconds conta do começo do vídeo; clip, em segundos da música.
