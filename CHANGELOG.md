@@ -2,7 +2,10 @@
 
 ## Dezembro de 2026: variações do desfecho
 
+- Em "Palavras em movimento", o desfecho muda de uma música para outra. São oito jeitos de as letras chegarem, quatro arranjos da frase, oito caminhos da luz e quatro brilhos, sorteados pela letra. A mesma música repete sempre o seu, na tela e no vídeo.
+- As palavras viajam inteiras até a frase, e as letras delas não se amontoam mais no caminho.
 - Voltar a música durante o desfecho não faz mais uma palavra pular de lugar.
+- O brilho do desfecho ficou mais leve: sem placa de vídeo, em Full HD, a maioria dos quadros sai a 60 por segundo. Antes saía a 30.
 
 ## Dezembro de 2026: desfecho das palavras em movimento
 

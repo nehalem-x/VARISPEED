@@ -374,6 +374,56 @@ test('desfecho: com pouco tempo até o fim, a frase chega antes', () => {
   const late = made.letters(end, end, { age: 2.4, force: 1, room: 3 }), slow = made.letters(end, end, { age: 9, force: 1 });
   late.forEach((l, i) => assert.ok(Math.abs(l.x - slow[i].x) < 2 && Math.abs(l.y - slow[i].y) < 15));
 });
+const EACH = Object.entries(Mural.ENDS).flatMap(([part, names]) => names.map((name) => [part, name]));
+test('desfecho: as variações cobrem todas as escolhas, e a mesma letra repete a dela', () => {
+  const got = new Set(), whole = new Set();
+  for (let n = 0; n < 400; n++) {
+    const list = song([[`verso inventado ${n}`, 0.4, 0.5], ['outra frase aqui', 0.4, 0.5]]), one = film(list).end;
+    assert.deepEqual(film(list, { width: 1080, height: 1180 }).end, one);
+    for (const part of Object.keys(Mural.ENDS)) got.add(`${part} ${one[part]}`);
+    whole.add(JSON.stringify(one));
+  }
+  assert.equal(got.size, EACH.length);
+  assert.ok(whole.size > 250, String(whole.size));
+});
+test('desfecho: em toda variação a frase termina inteira, na ordem e sem letras encavaladas', () => {
+  for (const [part, name] of EACH) for (const verses of Object.values(ENDS)) for (const [width, height] of SIZES) {
+    const list = song(verses), end = list.at(-1).words.at(-1).end + 2, made = film(list, { width, height, ends: { [part]: name } }), at = `${part} ${name} ${width}x${height} ${verses.at(-1)[0]}`;
+    const all = made.letters(end, end, { age: 9, force: 1 }), rtl = /[\u0600-\u06ff]/.test(verses.at(-1)[0]);
+    all.forEach((l, i) => {
+      for (const [x, y] of boxOf(l)) assert.ok(x > 0.03 * width && x < 0.97 * width && y > 0.08 * height && y < 0.92 * height, `${at} ${x} ${y}`);
+      assert.ok(l.alpha >= 0.83 && l.glow >= 0 && l.glow <= 1 && Math.abs(Math.atan2(l.p.b, l.p.a)) < 0.06, at);
+      const next = all[i + 1], lines = next && next.y > l.y + 40 * l.grown;
+      if (next && !lines) assert.ok(rtl ? next.x < l.x : next.x > l.x, `${at} ordem`);
+      if (lines) assert.ok(next.y - l.y > 50 * Math.min(l.grown, next.grown), `${at} linhas`);
+    });
+  }
+});
+test('desfecho: em toda chegada a frase está completa quando a luz começa', () => {
+  for (const arrive of Mural.ENDS.arrive) for (const path of [...Mural.OTHERS, Mural.BLOCK]) {
+    const list = song(ENDS.comprida), made = film(list, { only: [path], ends: { arrive } }), end = list.at(-1).words.at(-1).end + 1;
+    const [now, after] = [3.8, 3.9].map((age) => made.letters(end, end, { age, force: 1 }));
+    assert.equal(now.length, after.length, `${arrive} ${path}`);
+    now.forEach((l, i) => assert.ok(l.alpha > 0.93 && Math.hypot(l.x - after[i].x, l.y - after[i].y) < 4, `${arrive} ${path} ${l.char} ${l.alpha}`));
+  }
+});
+test('desfecho: em toda variação as letras chegam e a luz passa sem tranco', () => {
+  // Só a chegada depende do movimento da câmera. As outras escolhas valem com a frase já pronta.
+  const cases = EACH.flatMap(([part, name]) => (part === 'arrive' ? ['voo', 'roda', 'onda', Mural.BLOCK] : part === 'halo' ? [] : ['voo']).flatMap((path) => (name === 'redemoinho' ? [-1, 1] : [1]).map((way) => [part, name, path, way])));
+  for (const [part, name, path, way] of cases) {
+    const list = song(ENDS.comprida), made = film(list, { only: [path], ends: { [part]: name, way } }), end = list.at(-1).words.at(-1).end + 1, old = new Map();
+    for (let n = 0; n < (part === 'light' ? 15 : 5) * 60; n++) for (const l of made.letters(end + n / 60, end + n / 60, { age: n / 60, force: 1 })) {
+      const key = `${l.w} ${l.i}`, was = old.get(key), fresh = !was || was.n < n - 1, at = `${part} ${name} ${path} ${key} em ${(n / 60).toFixed(2)}`;
+      const step = fresh ? null : [l.x - was.l.x, l.y - was.l.y];
+      if (fresh && n) assert.ok(l.alpha < 0.05, `${at} surge`);
+      if (!fresh && Math.max(l.alpha, was.l.alpha) > 0.02) {
+        assert.ok(Math.abs(l.alpha - was.l.alpha) < 0.09 && Math.abs(l.glow - was.l.glow) < 0.06, `${at} luz`);
+        if (was.step && l.x > 0 && l.x < 1920 && l.y > 0 && l.y < 1080) assert.ok(Math.hypot(step[0] - was.step[0], step[1] - was.step[1]) < 1.2, `${at} tranco ${Math.hypot(step[0] - was.step[0], step[1] - was.step[1])}`);
+      }
+      old.set(key, { l, n, step });
+    }
+  }
+});
 test('desfecho: a luz passa pela frase, e o resto da música não muda', () => {
   const list = song(COMMON), made = film(list), end = list.at(-1).words.at(-1).end + 1;
   const lit = made.letters(end, end, { age: 5, force: 1 });

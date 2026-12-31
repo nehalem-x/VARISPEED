@@ -671,15 +671,21 @@
   /* A luz do desfecho numa letra: a onda sobe uma vez e depois só a luz passa. age é o
      tempo desde que acendeu, i é a letra e count é quantas são. */
   const sway = (x) => (1 - Math.cos(Math.PI * clamp(x, 0, 1))) / 2;
+  // Uma luz que acende em rise, apaga em fall e volta a cada every segundos.
+  function gleam(from, every = 6, rise = 1.02, fall = 2.1) {
+    const p = from < 0 ? 0 : from % every;
+    return p < rise ? sway(p / rise) : p < rise + fall ? 1 - sway((p - rise) / fall) : 0;
+  }
+  const hop = (from) => (from <= 0 || from >= 3.2 ? 0 : from < 1.28 ? sway(from / 1.28) : 1 - sway((from - 1.28) / 1.92));
+  // Entre um clarão e outro, a letra fica um pouco apagada, com um resto de brilho.
+  function shine(age, light, lift = 0) {
+    const dim = sway(age / 2);
+    return { alpha: 1 - 0.16 * dim * (1 - light), glow: 0.25 * dim + (1 - 0.25 * dim) * light, lift };
+  }
   function finale(age, i, count) {
     if (age < 0) return null;
     const from = age - i * Math.min(70, 2400 / count) / 1000;
-    const p = from < 0 ? 0 : (from / 6) % 1;
-    const light = p < 0.17 ? sway(p / 0.17) : p < 0.52 ? 1 - sway((p - 0.17) / 0.35) : 0;
-    const q = from / 3.2;
-    const lift = q <= 0 || q >= 1 ? 0 : q < 0.4 ? sway(q / 0.4) : 1 - sway((q - 0.4) / 0.6);
-    const dim = sway(age / 2);
-    return { alpha: 1 - 0.16 * dim * (1 - light), glow: 0.25 * dim + (1 - 0.25 * dim) * light, lift };
+    return shine(age, gleam(from), hop(from));
   }
 
   /* O que entra de cada vez. Letra por letra, menos onde separar estraga a escrita:
@@ -708,5 +714,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, voicing, wordTurn, splitRows, place, project, orient, arrange, complete, paced, fold, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, finale, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, voicing, wordTurn, splitRows, place, project, orient, arrange, complete, paced, fold, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, finale, gleam, hop, shine, lengthText, offsetText };
 });
