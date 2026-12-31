@@ -27,7 +27,7 @@ import time
 import urllib.request
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -44,7 +44,7 @@ from server import app_version, cover, desktop_shortcut, lyrics, network_prefs, 
 from server.browser_auth import BrowserAuthError, BrowserSessionResolver
 from server.dedicated_auth import DedicatedAuthError, DedicatedYouTubeSession, is_plain_directory
 from server.relaunch import detached_flags
-from server.youtube_pot import authenticated_youtube_options
+from server.youtube_pot import authenticated_youtube_options, helper_browser_allowed, prepare_helper_browser
 from server.youtube_pot import status as youtube_pot_status
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -453,13 +453,10 @@ class ExtractionLogger(QuietLogger):
     """Registra somente sinais de autenticacao, nunca valores de cookies."""
 
     def __init__(self) -> None:
-        self.account_cookies = False
         self.playback_verification = False
 
     def _track(self, msg: str) -> None:
         text = str(msg or "")
-        if re.search(r"found youtube account cookies", text, re.I):
-            self.account_cookies = True
         if re.search(r"requiring account age-verification", text, re.I):
             self.playback_verification = True
 
@@ -546,15 +543,56 @@ def _requires_authentication(message: object) -> bool:
     ))
 
 
+def _account_recognized(ydl: Any) -> bool:
+    """A conta continua valendo depois da tentativa.
+
+    O YouTube apaga LOGIN_INFO quando a sessão vence; é também o que o yt-dlp olha.
+    """
+    names = {
+        cookie.name for cookie in getattr(ydl, "cookiejar", None) or ()
+        if f".{cookie.domain}".endswith(".youtube.com")
+    }
+    return "LOGIN_INFO" in names and bool(names & {"SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID"})
+
+
+def _needs_playback_token(exc: Exception, url: str) -> bool:
+    """O YouTube aceitou a conta e ainda assim não entregou o áudio."""
+    if not _is_youtube(url) or not helper_browser_allowed():
+        return False
+    if getattr(exc, "varispeed_playback_verification", False):
+        return True
+    text = str(exc)
+    if not getattr(exc, "varispeed_account_cookies", False) or re.search(r"private video|members[- ]only", text, re.I):
+        return False
+    return _requires_authentication(text) or bool(
+        re.search(r"requested format is not available|http error 403", text, re.I)
+    )
+
+
+def _with_playback_token_if_needed(url: str, attempt: Callable[[bool], dict[str, Any]]) -> dict[str, Any]:
+    """Tenta primeiro sem o navegador auxiliar, que só abre se o YouTube exigir."""
+    try:
+        return attempt(False)
+    except yt_dlp.utils.DownloadError as exc:
+        if not _needs_playback_token(exc, url):
+            raise
+    return attempt(True)
+
+
 SESSION_EXPIRED_MESSAGE = "Sua sessão do YouTube expirou."
+ACCOUNT_REFUSED_MESSAGE = (
+    "Sua conta está conectada, mas o YouTube não liberou este vídeo. Ele pode ser privado ou só para "
+    "membros, ou o YouTube está limitando os acessos. Neste caso, tente de novo em alguns minutos."
+)
 
 
 def _authentication_error_code(exc: Exception, auth_browser: str = "") -> str:
     if getattr(exc, "varispeed_playback_verification", False):
         return "youtube_po_token_failed" if youtube_pot_status()["ready"] else "youtube_po_token_unavailable"
-    # A conta conectada foi usada e o YouTube não a reconheceu: a sessão venceu.
-    if auth_browser == "dedicated" and not getattr(exc, "varispeed_account_cookies", False):
-        return "youtube_session_expired"
+    if auth_browser == "dedicated":
+        # Só pede outro login quando o YouTube deixou de reconhecer a conta.
+        recognized = getattr(exc, "varispeed_account_cookies", False)
+        return "youtube_account_refused" if recognized else "youtube_session_expired"
     return "authentication_required"
 
 
@@ -572,7 +610,10 @@ def _authentication_error(exc: Exception, auth_browser: str = "", url: str = "")
             "em Configurações, Biblioteca, Opções avançadas.",
         })
     code = _authentication_error_code(exc, auth_browser)
-    message = SESSION_EXPIRED_MESSAGE if code == "youtube_session_expired" else _clean_error(exc)
+    message = {
+        "youtube_session_expired": SESSION_EXPIRED_MESSAGE,
+        "youtube_account_refused": ACCOUNT_REFUSED_MESSAGE,
+    }.get(code) or _clean_error(exc)
     return HTTPException(status_code=401, detail={"code": code, "message": message})
 
 
@@ -626,7 +667,13 @@ def _retry_wait(n: int) -> float:
     return min(4.0, 0.5 * 2**n)
 
 
-def _common_opts(auth_browser: str = "", auth_profile: str = "", *, allow_account: bool = True) -> dict[str, Any]:
+def _common_opts(
+    auth_browser: str = "",
+    auth_profile: str = "",
+    *,
+    allow_account: bool = True,
+    playback_token: bool = False,
+) -> dict[str, Any]:
     """Opções comuns do yt-dlp.
 
     Sem allow_account (aparelhos da rede), nenhuma sessão do dono entra: nem o
@@ -647,6 +694,8 @@ def _common_opts(auth_browser: str = "", auth_profile: str = "", *, allow_accoun
         "extract_flat": "in_playlist",
         "playlist_items": "1",
         "cachedir": False,
+        # Sem isto, o componente de PO Token pode abrir um navegador em qualquer link.
+        "extractor_args": {"youtube": {"fetch_pot": ["never"]}},
     }
     if not allow_account:
         return opts
@@ -676,10 +725,7 @@ def _common_opts(auth_browser: str = "", auth_profile: str = "", *, allow_accoun
         opts["cookiesfrombrowser"] = (auth_browser, auth_profile or None, None, None)
         authenticated_source = True
     if authenticated_source:
-        # O provider é acionado sob demanda pelo yt-dlp. Links públicos e
-        # extrações sem sessão continuam usando o cliente padrão, sem navegador
-        # auxiliar nem custo adicional.
-        opts.update(authenticated_youtube_options())
+        opts.update(authenticated_youtube_options(playback_token=playback_token))
     return opts
 
 
@@ -734,6 +780,24 @@ def _auth_mode_for_url(url: str, auth_browser: str) -> str:
     return auth_browser if _is_youtube(url) else ""
 
 
+def _run_ytdlp(url: str, opts: dict[str, Any], *, download: bool, playback_token: bool) -> dict[str, Any]:
+    logger = ExtractionLogger()
+    opts["logger"] = logger
+    ydl = None
+    try:
+        with _network_guard(loopback=_uses_account(opts)), yt_dlp.YoutubeDL(opts) as ydl:
+            if playback_token:
+                prepare_helper_browser()
+            info = ydl.extract_info(url, download=download)
+            return info if download else ydl.sanitize_info(_single_media(info))
+    except Exception as exc:
+        # Os atributos carregam apenas booleanos e permitem uma mensagem correta
+        # sem guardar o log tecnico (que pode conter informacao sensivel).
+        setattr(exc, "varispeed_account_cookies", _uses_account(opts) and _account_recognized(ydl))
+        setattr(exc, "varispeed_playback_verification", logger.playback_verification)
+        raise
+
+
 def _extract_info_once(
     url: str,
     auth_browser: str = "",
@@ -741,20 +805,13 @@ def _extract_info_once(
     *,
     allow_account: bool = True,
 ) -> dict[str, Any]:
-    logger = ExtractionLogger()
-    opts = _common_opts(auth_browser, auth_profile, allow_account=allow_account)
-    opts["logger"] = logger
-    opts.update({"skip_download": True, "format": "bestaudio/best"})
-    try:
-        with _network_guard(loopback=_uses_account(opts)), yt_dlp.YoutubeDL(opts) as ydl:
-            info = _single_media(ydl.extract_info(url, download=False))
-            return ydl.sanitize_info(info)
-    except Exception as exc:
-        # Os atributos carregam apenas booleanos e permitem uma mensagem correta
-        # sem guardar o log tecnico (que pode conter informacao sensivel).
-        setattr(exc, "varispeed_account_cookies", logger.account_cookies)
-        setattr(exc, "varispeed_playback_verification", logger.playback_verification)
-        raise
+    def attempt(playback_token: bool) -> dict[str, Any]:
+        opts = _common_opts(
+            auth_browser, auth_profile, allow_account=allow_account, playback_token=playback_token)
+        opts.update({"skip_download": True, "format": "bestaudio/best"})
+        return _run_ytdlp(url, opts, download=False, playback_token=playback_token)
+
+    return _with_playback_token_if_needed(url, attempt)
 
 
 def _extract_with_auto_browser(url: str) -> tuple[dict[str, Any], str]:
@@ -900,8 +957,8 @@ def _download_sync(
     watch = _DownloadWatch(cancel or threading.Event())
     temp_dir = _new_download_dir(watch.cancel)
 
-    def options(browser: str = "", profile: str = "") -> dict[str, Any]:
-        opts = _common_opts(browser, profile, allow_account=allow_account)
+    def options(browser: str, profile: str, playback_token: bool) -> dict[str, Any]:
+        opts = _common_opts(browser, profile, allow_account=allow_account, playback_token=playback_token)
         opts.update({
             # M4A e WebM são preferidos por terem bom suporte nos navegadores
             # atuais e evitarem uma transcodificação desnecessária no servidor.
@@ -932,20 +989,19 @@ def _download_sync(
         return None
 
     def download_once(browser: str = "", profile: str = "") -> dict[str, Any]:
-        watch.stop_if_cancelled()
-        logger = ExtractionLogger()
-        opts = options(browser, profile)
-        opts["logger"] = logger
-        try:
-            with _network_guard(loopback=_uses_account(opts)), yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=True)
-            if refused.get("reason"):
-                raise HTTPException(status_code=413, detail=refused["reason"])
-            return _single_media(info)
-        except Exception as exc:
-            setattr(exc, "varispeed_account_cookies", logger.account_cookies)
-            setattr(exc, "varispeed_playback_verification", logger.playback_verification)
-            raise
+        def attempt(playback_token: bool) -> dict[str, Any]:
+            watch.stop_if_cancelled()
+            # Um pedaço da tentativa anterior seria continuado em outro formato.
+            for leftover in temp_dir.iterdir():
+                with suppress(OSError):
+                    leftover.unlink()
+            return _run_ytdlp(
+                url, options(browser, profile, playback_token), download=True, playback_token=playback_token)
+
+        info = _with_playback_token_if_needed(url, attempt)
+        if refused.get("reason"):
+            raise HTTPException(status_code=413, detail=refused["reason"])
+        return _single_media(info)
 
     def resolved_source() -> tuple[str, str]:
         if auth_browser != "auto":

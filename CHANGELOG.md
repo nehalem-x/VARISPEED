@@ -1,5 +1,11 @@
 # Registro de mudanças
 
+## Dezembro de 2026: navegador que abria sozinho
+
+- Com a conta do YouTube conectada, colar um link não abre mais um navegador a cada vez. Ele só abre se o YouTube reconhecer a conta e recusar o áudio, e, se for fechado ou falhar, não volta até o app reiniciar.
+- O navegador auxiliar abre sem extensões, que mostravam páginas de outros programas.
+- Se a conta está valendo e o vídeo não foi liberado, a mensagem diz isso, sem pedir outro login.
+
 ## Dezembro de 2026: atalho sem script
 
 - O atalho da Área de Trabalho agora é criado em Configurações → Sistema.

@@ -36,14 +36,16 @@ class YouTubePoTokenTests(unittest.TestCase):
             patch("server.youtube_pot.find_chromium_executable", return_value=(browser, "Edge")),
             patch("server.youtube_pot.find_node_runtime", return_value=(node, "Node 24")),
         ):
-            result = authenticated_youtube_options()
+            result = authenticated_youtube_options(playback_token=True)
+            self.assertEqual(authenticated_youtube_options(), {"js_runtimes": {"node": {"path": str(node)}}})
         self.assertEqual(result["extractor_args"]["youtube"]["player_client"], ["mweb"])
         self.assertEqual(result["extractor_args"]["youtubepot-wpc"]["browser_path"], [str(browser)])
         self.assertEqual(result["js_runtimes"], {"node": {"path": str(node)}})
 
     def test_sem_runtime_nao_forca_cliente_incompleto(self) -> None:
-        with patch("server.youtube_pot.status", return_value={"ready": False}):
-            self.assertEqual(authenticated_youtube_options(), {})
+        with patch("server.youtube_pot.status", return_value={"ready": False}), \
+                patch("server.youtube_pot.find_node_runtime", return_value=(None, "")):
+            self.assertEqual(authenticated_youtube_options(playback_token=True), {})
 
     def test_navegador_do_linux_ou_mac_vem_da_busca_do_login(self) -> None:
         self.addCleanup(find_chromium_executable.cache_clear)

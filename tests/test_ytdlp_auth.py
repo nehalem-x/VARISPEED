@@ -47,7 +47,7 @@ class YtDlpAuthTests(unittest.TestCase):
     def test_link_publico_nao_inicia_provider_nem_runtime_auxiliar(self) -> None:
         with patch.dict(os.environ, {"VARISPEED_COOKIES_FILE": "", "TEMPO_COOKIES_FILE": ""}, clear=False):
             opts = _common_opts()
-        self.assertNotIn("extractor_args", opts)
+        self.assertEqual(opts["extractor_args"], {"youtube": {"fetch_pot": ["never"]}})
         self.assertNotIn("js_runtimes", opts)
 
     def test_perfil_descoberto_e_entregue_sem_expor_arquivo(self) -> None:

@@ -1,17 +1,21 @@
 """Compatibilidade local de PO Token e desafios JavaScript do YouTube.
 
-O VARISPEED usa o plugin ``yt-dlp-getpot-wpc`` somente quando uma extração
-autenticada é necessária. O plugin abre um Chromium isolado e minimizado para
+O VARISPEED usa o plugin ``yt-dlp-getpot-wpc`` somente quando o YouTube recusa
+a conta sem ele. O plugin abre um Chromium isolado e minimizado para
 executar o WebPoClient do próprio YouTube; cookies continuam sendo entregues
 diretamente ao yt-dlp e nunca são copiados para esse navegador auxiliar.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import shutil
 import subprocess
+import sys
+import threading
+from contextlib import suppress
 from functools import lru_cache
 from importlib import metadata
 from pathlib import Path
@@ -21,6 +25,16 @@ from server.dedicated_auth import find_login_browser
 
 MIN_NODE_MAJOR = 22
 PROVIDER_DISTRIBUTION = "yt-dlp-getpot-wpc"
+PROVIDER_MODULE = "yt_dlp_plugins.extractor.getpot_wpc"
+# O perfil do navegador auxiliar é novo a cada vez. Sem a primeira opção, as
+# extensões que outros programas registram no sistema abrem a página de
+# boas-vindas nele, e a janela aparece na frente.
+HELPER_BROWSER_ARGS = ("--disable-extensions", "--start-minimized")
+
+HELPER_BROWSER_SECONDS = 20
+
+_attempt = threading.local()
+_helper_failed = threading.Event()
 
 
 def _first_executable(candidates: list[str | None]) -> Path | None:
@@ -138,15 +152,72 @@ def status() -> dict[str, Any]:
     }
 
 
-def authenticated_youtube_options() -> dict[str, Any]:
-    """Opções privadas aplicadas apenas ao retry autenticado do YouTube."""
+def helper_browser_allowed() -> bool:
+    """O navegador auxiliar ainda pode abrir. Depois de uma falha, só ao reiniciar o app."""
+    return not _helper_failed.is_set() and bool(status()["ready"])
 
-    current = status()
-    if not current["ready"]:
-        return {}
-    browser, _ = find_chromium_executable()
+
+def prepare_helper_browser() -> None:
+    """Começa uma tentativa com PO Token; chamar depois de criar o YoutubeDL.
+
+    O plugin abre outro navegador sempre que encontra o anterior fechado, e espera 10 s
+    por token quando o YouTube não entrega o componente que ele usa. Aqui cada tentativa
+    abre um só, com prazo, e a primeira falha encerra o assunto.
+    """
+    _attempt.opened = False
+    plugin = sys.modules.get(PROVIDER_MODULE)
+    launch = getattr(plugin, "launch_browser", None)
+    if launch is None or getattr(launch, "varispeed", False):
+        return
+    mint = plugin.mint_po_token
+
+    async def in_time(work: Any) -> Any:
+        try:
+            return await asyncio.wait_for(work, HELPER_BROWSER_SECONDS)
+        except Exception as exc:
+            _helper_failed.set()
+            raise plugin.PoTokenProviderError(f"O navegador auxiliar não respondeu: {exc!r}") from exc
+
+    async def launch_once(config: Any) -> Any:
+        if getattr(_attempt, "opened", False) or _helper_failed.is_set():
+            _helper_failed.set()
+            raise plugin.PoTokenProviderError("O navegador auxiliar foi fechado.")
+        _attempt.opened = True
+        for argument in HELPER_BROWSER_ARGS:
+            config.add_argument(argument)
+        before = _open_browsers()
+        try:
+            return await in_time(launch(config))
+        except Exception:
+            # Sem isto, um navegador que abriu e não respondeu ficaria aberto.
+            for browser in _open_browsers() - before:
+                with suppress(Exception):
+                    browser.stop()
+            raise
+
+    async def mint_in_time(*args: Any, **kwargs: Any) -> Any:
+        if _helper_failed.is_set():
+            raise plugin.PoTokenProviderError("O navegador auxiliar já falhou.")
+        return await in_time(mint(*args, **kwargs))
+
+    launch_once.varispeed = True
+    plugin.launch_browser = launch_once
+    plugin.mint_po_token = mint_in_time
+
+
+def _open_browsers() -> set[Any]:
+    util = sys.modules.get("nodriver.core.util")
+    return set(util.get_registered_instances()) if util else set()
+
+
+def authenticated_youtube_options(*, playback_token: bool = False) -> dict[str, Any]:
+    """Opções da tentativa com conta. O navegador auxiliar só entra com playback_token."""
+
     node, _ = find_node_runtime()
-    assert browser is not None and node is not None
+    runtime = {"js_runtimes": {"node": {"path": str(node)}}} if node else {}
+    if not playback_token or not helper_browser_allowed():
+        return runtime
+    browser, _ = find_chromium_executable()
     return {
         "extractor_args": {
             # mweb solicita ao provider o token GVS ligado ao vídeo. O cliente
@@ -154,5 +225,5 @@ def authenticated_youtube_options() -> dict[str, Any]:
             "youtube": {"player_client": ["mweb"]},
             "youtubepot-wpc": {"browser_path": [str(browser)]},
         },
-        "js_runtimes": {"node": {"path": str(node)}},
+        **runtime,
     }

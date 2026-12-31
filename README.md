@@ -378,7 +378,7 @@ Opções avançadas, para quando o login não funciona:
 
 Use só contas que você pode usar e prefira uma conta secundária.
 
-Vídeos que reconhecem a conta mas ainda pedem verificação de reprodução usam o provedor local WPC PO Token. O backend mantém a sessão só no `yt-dlp`, força o cliente `mweb` apenas nessa nova tentativa, abre um Chromium isolado e minimizado para rodar o WebPoClient, gera o token do vídeo, fecha a instância e habilita o Node local e os scripts `yt-dlp-ejs` para os desafios de assinatura. O navegador auxiliar não recebe os cookies. Chrome, Edge, Brave ou Vivaldi servem de runtime; `VARISPEED_CHROMIUM_PATH` e `VARISPEED_NODE_PATH` apontam outro executável. O estado aparece em `/api/health` e `/api/auth/status`, sem caminhos locais.
+Quando o YouTube reconhece a conta e mesmo assim recusa o áudio, o app tenta o provedor local WPC PO Token. O backend mantém a sessão só no `yt-dlp`, força o cliente `mweb` apenas nessa nova tentativa, abre um Chromium isolado e minimizado para rodar o WebPoClient, gera o token do vídeo e fecha a instância. Se o navegador falhar ou for fechado, ele não abre de novo até o app reiniciar. O `yt-dlp` usa também o Node local e os scripts `yt-dlp-ejs` nos desafios de assinatura. O navegador auxiliar não recebe os cookies. Chrome, Edge, Brave ou Vivaldi servem de runtime; `VARISPEED_CHROMIUM_PATH` e `VARISPEED_NODE_PATH` apontam outro executável. O estado aparece em `/api/health` e `/api/auth/status`, sem caminhos locais.
 
 ## Áudio
 

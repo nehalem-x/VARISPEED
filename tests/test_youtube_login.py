@@ -276,7 +276,7 @@ class AuthSourceTests(unittest.TestCase):
     def test_recognized_account_is_not_called_expired(self):
         error = yt_dlp.utils.DownloadError("ERROR: Sign in to confirm your age")
         error.varispeed_account_cookies = True
-        self.assertEqual(main._authentication_error(error, "dedicated").detail["code"], "authentication_required")
+        self.assertEqual(main._authentication_error(error, "dedicated").detail["code"], "youtube_account_refused")
 
 
 if __name__ == "__main__":
