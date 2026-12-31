@@ -229,6 +229,12 @@ class EndpointTests(unittest.TestCase):
         self.assertFalse(result["restarting"])
         restart.assert_not_called()
 
+    def test_import_in_progress_blocks_the_update(self):
+        with mock.patch.dict(main._ACTIVE_DOWNLOADS, {"pasta": None}), \
+                mock.patch.object(ytdlp_update, "run_upgrade") as upgrade:
+            self.assertEqual(self.status_of(main.ytdlp_update_now(request_from(LOCAL))), 409)
+        upgrade.assert_not_called()
+
     def test_failed_pip_reports_an_error(self):
         with mock.patch.object(ytdlp_update, "run_upgrade", return_value=(False, "ERROR: no network")):
             with self.assertRaises(HTTPException) as ctx:

@@ -20,7 +20,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import traceback
@@ -32,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import IO, Any
 
-from server import app_version, network_prefs, port_choice, ytdlp_update
+from server import app_logs, app_version, network_prefs, port_choice, ytdlp_update
 
 ROOT = Path(__file__).resolve().parent
 STARTUP_HOST = "127.0.0.1"
@@ -45,18 +44,7 @@ APP_URL = f"http://{APP_HOST}:{APP_PORT}/"
 HEALTH_URL = f"http://{APP_HOST}:{APP_PORT}/api/health"
 
 
-def _log_dir() -> Path:
-    """logs/ na pasta do app ou, se ela só permite leitura, na pasta do usuário."""
-    folder = ROOT / "logs"
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryFile(dir=folder):
-            return folder
-    except OSError:
-        return ytdlp_update.storage_root() / "logs"
-
-
-LOG_DIR = _log_dir()
+LOG_DIR = app_logs.log_dir(ROOT)
 LOG_FILE = LOG_DIR / "startup.log"
 VENV_DIR = ROOT / ".venv"
 # O download pronto traz o Python e o Node em runtime/, já com as
@@ -483,6 +471,27 @@ def _stop_stale_backend() -> bool:
     return False
 
 
+def _create_venv() -> None:
+    STATE.set_step("environment", "active", "Criando .venv")
+    STATE.set_stage("CRIANDO AMBIENTE", "Criando ambiente Python local...")
+    result = _run([sys.executable, "-m", "venv", str(VENV_DIR)])
+    if result.returncode != 0 or not VENV_PY.exists():
+        # Um .venv pela metade seria aceito na próxima abertura.
+        shutil.rmtree(VENV_DIR, ignore_errors=True)
+        STATE.set_step("environment", "error", "Falha ao criar .venv")
+        raise RuntimeError("Não foi possível criar o ambiente Python local.")
+
+
+def _ensure_pip() -> None:
+    """Sem pip o .venv não instala nada: recria uma vez. O pacote pronto fica como está."""
+    if PORTABLE or _run([str(VENV_PY), "-m", "pip", "--version"]).returncode == 0:
+        return
+    STATE.log("Ambiente .venv sem pip; recriando.")
+    shutil.rmtree(VENV_DIR, ignore_errors=True)
+    _create_venv()
+    STATE.set_step("environment", "ok", "Ambiente recriado")
+
+
 def _bootstrap(other_port: bool = False) -> None:
     # Um "tentar de novo" pode chegar enquanto a tentativa anterior ainda se encerra.
     if not BOOT_LOCK.acquire(timeout=10):
@@ -545,12 +554,7 @@ def _bootstrap(other_port: bool = False) -> None:
             if VENV_DIR.exists():
                 STATE.log("Ambiente .venv incompleto/incompatível encontrado; recriando.")
                 shutil.rmtree(VENV_DIR, ignore_errors=True)
-            STATE.set_step("environment", "active", "Criando .venv")
-            STATE.set_stage("CRIANDO AMBIENTE", "Criando ambiente Python local...")
-            result = _run([sys.executable, "-m", "venv", str(VENV_DIR)])
-            if result.returncode != 0 or not VENV_PY.exists():
-                STATE.set_step("environment", "error", "Falha ao criar .venv")
-                raise RuntimeError("Não foi possível criar o ambiente Python local.")
+            _create_venv()
             venv_version = _python_version(VENV_PY)
         STATE.set_step("environment", "ok", f"Python {'.'.join(map(str, venv_version or version))}")
 
@@ -558,6 +562,7 @@ def _bootstrap(other_port: bool = False) -> None:
         STATE.set_step("dependencies", "active", "Verificando pacotes")
         deps_ok, ytdlp_version = _deps_ok()
         if not deps_ok:
+            _ensure_pip()
             STATE.set_stage("INSTALANDO DEPENDÊNCIAS", "Preparando componentes necessários...")
             STATE.set_step("dependencies", "active", "pip install -r server/requirements.txt")
             result = _run([str(VENV_PY), "-m", "pip", "install", "-r", str(REQ_FILE)], stream=True)

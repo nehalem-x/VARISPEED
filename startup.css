@@ -101,7 +101,14 @@ h1 span {
   white-space: nowrap;
 }
 .boot__dots { flex: none; width: 24px; height: 24px; color: var(--muted); }
-.boot__dots[hidden] { display: none; }
+/* Pronto, os pontos somem sem tirar o texto do lugar. Com erro, o título encosta na mensagem. */
+.boot__dots[hidden] {
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity .24s var(--ease-out), visibility .24s;
+}
+body[data-state="error"] .boot__dots[hidden] { display: none; }
 .boot__dots canvas { display: block; }
 .boot__track {
   position: relative;
@@ -121,16 +128,26 @@ h1 span {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(420%); }
 }
-body[data-state="ready"] .boot__track span {
-  width: 100%;
-  transform: none;
-  animation: none;
+/* O fim enche o trilho por cima da varredura, que some aos poucos.
+   A transição só vale na ida: tentar de novo recomeça do zero na hora. */
+.boot__track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: left;
 }
+body[data-state="ready"] .boot__track::after,
+body[data-state="error"] .boot__track::after {
+  transform: scaleX(1);
+  transition: transform .24s var(--ease-out);
+}
+body[data-state="error"] .boot__track::after { background: var(--error); }
+body[data-state="ready"] .boot__track span,
 body[data-state="error"] .boot__track span {
-  width: 100%;
-  transform: none;
-  animation: none;
-  background: var(--error);
+  opacity: 0;
+  transition: opacity .24s var(--ease-out);
 }
 .boot__error {
   margin: 18px 0 0;
@@ -214,6 +231,9 @@ button:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .boot__track span { animation: none; width: 100%; opacity: .45; transform: none; }
+  body[data-state] .boot__track span,
+  body[data-state] .boot__track::after,
+  .boot__dots[hidden] { transition: none; }
   .ch--in { animation: none; opacity: 1; }
   .eph { opacity: 1; transform: none; filter: none; transition: none; }
 }

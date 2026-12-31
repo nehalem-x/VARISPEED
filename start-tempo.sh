@@ -3,8 +3,10 @@ set -eu
 cd "$(dirname "$0")"
 
 PY=".venv/bin/python"
-if [ ! -x "$PY" ]; then
+# Um .venv sem pip ficou pela metade: cria de novo.
+if ! "$PY" -c 'import pip' >/dev/null 2>&1; then
   echo "[VARISPEED] Criando ambiente Python local..."
+  rm -rf .venv
   python3 -m venv .venv
 fi
 

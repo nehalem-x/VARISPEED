@@ -17,6 +17,8 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+from server.dedicated_auth import find_login_browser
+
 MIN_NODE_MAJOR = 22
 PROVIDER_DISTRIBUTION = "yt-dlp-getpot-wpc"
 
@@ -66,6 +68,10 @@ def find_chromium_executable() -> tuple[Path | None, str]:
     for label, candidates in groups:
         if path := _first_executable(candidates):
             return path, label
+    # No Linux e no macOS os nomes e caminhos são outros: vale a busca do login.
+    found = find_login_browser()
+    if found and "firefox" not in found[0].name.lower():
+        return found[0], {"Edge": "Microsoft Edge", "Chrome": "Google Chrome"}.get(found[1], found[1])
     return None, ""
 
 

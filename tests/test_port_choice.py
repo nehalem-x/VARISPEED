@@ -241,7 +241,7 @@ class ServeTests(PortCase):
                 os.environ.pop("VARISPEED_PORT", None)
                 code, _, run = self.run_serve(lan)
                 self.assertEqual(code, 0)
-                self.assertEqual(run.call_args.kwargs, {"host": host, "port": port})
+                self.assertEqual(run.call_args.kwargs, {"host": host, "port": port, "timeout_graceful_shutdown": 2})
                 self.assertEqual(os.environ["VARISPEED_BIND_HOST"], host)
                 self.assertEqual(os.environ["VARISPEED_PORT"], str(port))
                 self.assertEqual(port_choice.stored_port(), port)

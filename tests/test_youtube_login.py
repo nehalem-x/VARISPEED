@@ -235,6 +235,17 @@ class AuthSourceTests(unittest.TestCase):
             opts = main._common_opts()
         self.assertIsInstance(opts["cookiefile"], dedicated_auth.EphemeralCookieBuffer)
 
+    def test_fresh_login_wins_over_an_old_cookies_file_on_the_retry(self):
+        self.session.save_manual_cookies(COOKIES)
+        self.session.cookie_file.write_text("# conta nova\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"VARISPEED_COOKIES_FILE": "", "TEMPO_COOKIES_FILE": ""}), \
+                mock.patch.object(main, "authenticated_youtube_options", return_value={}):
+            self.assertEqual(main._common_opts("dedicated")["cookiefile"].getvalue(), "# conta nova\n")
+            # A primeira tentativa, sem conta, continua com o arquivo escolhido.
+            self.assertNotEqual(main._common_opts()["cookiefile"].getvalue(), "# conta nova\n")
+            self.session.cookie_file.unlink()
+            self.assertIn("cookiefile", main._common_opts("dedicated"))
+
     def test_other_devices_never_use_the_owner_cookies(self):
         self.session.save_manual_cookies(COOKIES)
         payload = main.MediaRequest(url="https://exemplo.com/a", authenticated=True)

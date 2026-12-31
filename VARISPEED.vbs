@@ -1,6 +1,6 @@
 Option Explicit
 
-Dim shell, fso, root, launcher, cmd, checkCmd, status
+Dim shell, fso, root, launcher, cmd, checkArgs, python, status
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 root = fso.GetParentFolderName(WScript.ScriptFullName)
@@ -28,9 +28,18 @@ End If
 
 ' Valida o runtime sem exibir console. Isso evita falha silenciosa quando o
 ' Python Install Manager existe, mas nenhum Python 3 compativel esta instalado.
-checkCmd = "py -3 -c ""import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)"""
+checkArgs = " -c ""import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)"""
 On Error Resume Next
-status = shell.Run(checkCmd, 0, True)
+python = "py -3"
+status = 1
+status = shell.Run(python & checkArgs, 0, True)
+If Err.Number <> 0 Or status <> 0 Then
+  ' Sem o py, tenta o python do PATH.
+  Err.Clear
+  python = "python"
+  status = 1
+  status = shell.Run(python & checkArgs, 0, True)
+End If
 If Err.Number <> 0 Or status <> 0 Then
   Err.Clear
   MsgBox "Python 3.11 ou superior nao foi encontrado." & vbCrLf & vbCrLf & _
@@ -42,7 +51,7 @@ End If
 Err.Clear
 
 ' Executa o launcher com a janela do console oculta.
-cmd = "py -3 """ & launcher & """"
+cmd = python & " """ & launcher & """"
 shell.Run cmd, 0, False
 If Err.Number <> 0 Then
   Err.Clear

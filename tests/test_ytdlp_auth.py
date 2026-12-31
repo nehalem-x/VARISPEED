@@ -172,6 +172,30 @@ class YtDlpAuthTests(unittest.TestCase):
             asyncio.run(start_dedicated_auth(request))
         self.assertEqual(raised.exception.status_code, 403)
 
+    def test_so_pede_reinicio_quando_falta_o_componente_de_po_token(self) -> None:
+        error = RuntimeError("bloqueio")
+        error.varispeed_playback_verification = True
+        for version, expected in (("", "Reinicie o VARISPEED para concluir"), ("1.2", "Instale o que falta")):
+            with self.subTest(version=version), patch(
+                "server.main.youtube_pot_status",
+                return_value={"ready": False, "message": "Falta algo.", "provider_version": version},
+            ):
+                self.assertIn(expected, _clean_error(error))
+
+    def test_erros_comuns_viram_frases_em_portugues(self) -> None:
+        for text, expected in (
+            ("ERROR: [youtube] x: Premieres in 5 hours", "ainda não estreou"),
+            ("ERROR: [youtube] x: This live event will begin in 2 days.", "ainda não estreou"),
+            ("ERROR: unable to write data: [Errno 28] No space left on device", "Falta espaço"),
+            ("ERROR: Requested format is not available. Use --list-formats", "Atualize o yt-dlp"),
+            ("ERROR: <urlopen error [WinError 10054] fechada>", "A conexão caiu"),
+            ("ERROR: Connection reset by peer", "A conexão caiu"),
+            ("ERROR: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED]>", "identidade do site"),
+            ("ERROR: Got error: Connection reset by peer. Giving up after 3 retries", "falhou no meio"),
+        ):
+            with self.subTest(text=text):
+                self.assertIn(expected, _clean_error(RuntimeError(text)))
+
 
 if __name__ == "__main__":
     unittest.main()

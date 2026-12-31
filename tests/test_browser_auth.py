@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from server.browser_auth import BrowserAuthError, BrowserSessionResolver, discover_browser_profiles
 
@@ -43,8 +44,8 @@ class BrowserAuthTests(unittest.TestCase):
                 }},
             }), encoding="utf-8")
             import server.browser_auth as module
-            original = module._windows_browser_roots
-            module._windows_browser_roots = lambda: {"edge": edge}
+            original = module._browser_roots
+            module._browser_roots = lambda: {"edge": edge}
             try:
                 def tester(url: str, browser: str, profile: str) -> dict[str, str]:
                     if profile.endswith("Default"):
@@ -53,7 +54,7 @@ class BrowserAuthTests(unittest.TestCase):
 
                 candidate, info = resolver.resolve("https://youtube.com/watch?v=x", tester)
             finally:
-                module._windows_browser_roots = original
+                module._browser_roots = original
         self.assertEqual(candidate.label, "YouTube")
         self.assertEqual(info["id"], "ok")
         self.assertNotIn(str(candidate.profile), str(candidate.public()))
@@ -66,8 +67,8 @@ class BrowserAuthTests(unittest.TestCase):
             database.parent.mkdir(parents=True)
             database.touch()
             import server.browser_auth as module
-            original = module._windows_browser_roots
-            module._windows_browser_roots = lambda: {"edge": edge}
+            original = module._browser_roots
+            module._browser_roots = lambda: {"edge": edge}
             try:
                 with self.assertRaises(BrowserAuthError) as raised:
                     resolver.resolve(
@@ -75,9 +76,34 @@ class BrowserAuthTests(unittest.TestCase):
                         lambda *_: (_ for _ in ()).throw(RuntimeError("Could not copy Chrome cookie database")),
                     )
             finally:
-                module._windows_browser_roots = original
+                module._browser_roots = original
         self.assertEqual(raised.exception.code, "browser_locked")
         self.assertIn("Entrar no YouTube", str(raised.exception))
+
+    def test_pastas_de_cada_sistema(self) -> None:
+        import server.browser_auth as module
+        home = Path("/home/teste")
+        with patch.object(module.Path, "home", return_value=home):
+            with patch.object(module.sys, "platform", "linux"):
+                linux = module._browser_roots()
+            with patch.object(module.sys, "platform", "darwin"):
+                mac = module._browser_roots()
+        self.assertEqual(linux["chrome"], home / ".config/google-chrome")
+        self.assertEqual(linux["chromium"], home / ".config/chromium")
+        self.assertEqual(linux["firefox"], home / ".mozilla/firefox")
+        support = home / "Library/Application Support"
+        self.assertEqual(mac["edge"], support / "Microsoft Edge")
+        self.assertEqual(mac["firefox"], support / "Firefox/Profiles")
+        with patch.object(module.sys, "platform", "win32"):
+            self.assertTrue(str(module._browser_roots()["chrome"]).endswith("User Data"))
+
+    def test_chromium_e_descoberto(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            database = Path(tmp) / "Default/Cookies"
+            database.parent.mkdir(parents=True)
+            database.touch()
+            found = discover_browser_profiles({"chromium": Path(tmp)})
+        self.assertEqual([item.public()["browser_label"] for item in found], ["Chromium"])
 
 
 if __name__ == "__main__":

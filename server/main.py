@@ -59,7 +59,7 @@ APP_BIND_HOST = os.getenv("VARISPEED_BIND_HOST", network_prefs.LOCAL_HOST) or ne
 MANAGED = os.getenv("VARISPEED_MANAGED") == "1"
 LATEST_CACHE_SECONDS = 6 * 60 * 60
 _UPDATE_LOCK = threading.Lock()
-SUPPORTED_AUTH_BROWSERS = frozenset({"chrome", "edge", "firefox", "brave", "vivaldi"})
+SUPPORTED_AUTH_BROWSERS = frozenset({"chrome", "chromium", "edge", "firefox", "brave", "vivaldi"})
 SUPPORTED_AUTH_MODES = SUPPORTED_AUTH_BROWSERS | {"auto", "dedicated"}
 
 # Tamanho máximo de uma mídia baixada por link. Livra o disco de um download
@@ -479,6 +479,12 @@ FRIENDLY_ERRORS = (
      "Sem conexão com a internet, ou o site está fora do ar. Confira a rede e tente de novo."),
     (r"not available in your country|geo[- ]?restrict|not made this video available in your country",
      "O site não libera esta mídia no seu país."),
+    (r"premieres in|live event will begin", "Esta mídia ainda não estreou."),
+    (r"no space left|errno 28\b", "Falta espaço no disco para baixar o áudio."),
+    (r"requested format is not available",
+     "O site não ofereceu um áudio que dê para baixar. Atualize o yt-dlp em Configurações e tente de novo."),
+    (r"certificate_verify_failed",
+     "Não foi possível confirmar a identidade do site. Confira a data e a hora do computador."),
     (r"unsupported url", "Este site não é compatível com a importação por link."),
     (r"video unavailable|has been removed|no longer available|account .*terminated|http error 404",
      "Esta mídia não existe mais ou foi removida."),
@@ -488,6 +494,7 @@ FRIENDLY_ERRORS = (
     (r"timed out|timeout", "O site demorou demais para responder. Tente de novo."),
     (r"fragment .*not found|unable to continue|giving up after",
      "O download falhou no meio. Confira a rede e tente de novo."),
+    (r"winerror 1005[34]|connection reset", "A conexão caiu. Tente de novo."),
     (r"drm protected|drm protection", "Esta mídia tem proteção contra cópia e não pode ser importada."),
 )
 
@@ -498,7 +505,13 @@ def _clean_error(exc: Exception) -> str:
     if getattr(exc, "varispeed_playback_verification", False):
         provider = youtube_pot_status()
         if not provider["ready"]:
-            return f"{provider['message']} Reinicie o VARISPEED para concluir a instalação e tente novamente."
+            # Só o componente de PO Token é instalado sozinho quando o VARISPEED reinicia.
+            advice = (
+                "Instale o que falta, abra o VARISPEED de novo e tente outra vez."
+                if provider.get("provider_version")
+                else "Reinicie o VARISPEED para concluir a instalação e tente novamente."
+            )
+            return f"{provider['message']} {advice}"
         return (
             "A sessão foi reconhecida, mas o provedor local não conseguiu concluir a verificação de "
             "reprodução deste link. Tente novamente; se persistir, reinicie o VARISPEED para atualizar "
@@ -598,7 +611,7 @@ def _validate_url(raw: str) -> str:
     try:
         infos = socket.getaddrinfo(host, port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
-        raise HTTPException(status_code=400, detail="Não foi possível resolver o domínio informado.") from exc
+        raise HTTPException(status_code=400, detail="Não foi possível encontrar este site. Confira o endereço e a internet.") from exc
     except ValueError as exc:
         # Ponto duplo ou trecho com mais de 63 letras: o nome nem chega ao DNS.
         raise HTTPException(status_code=400, detail="O domínio do endereço é inválido.") from exc
@@ -639,22 +652,24 @@ def _common_opts(auth_browser: str = "", auth_profile: str = "", *, allow_accoun
         return opts
     cookie_file = os.getenv("VARISPEED_COOKIES_FILE", os.getenv("TEMPO_COOKIES_FILE", "")).strip()
     authenticated_source = False
-    manual_cookies = None if cookie_file else DEDICATED_AUTH.manual_cookie_buffer()
+    # Na tentativa com a conta conectada, o login novo vale mais que um arquivo antigo.
+    account_cookies = None
+    if not cookie_file and auth_browser == "dedicated":
+        account_cookies = DEDICATED_AUTH.cookie_buffer()
+    manual_cookies = None if cookie_file or account_cookies else DEDICATED_AUTH.manual_cookie_buffer()
     if cookie_file:
         opts["cookiefile"] = cookie_file
+        authenticated_source = True
+    elif account_cookies is not None:
+        # O yt-dlp pode atualizar seu cookiejar ao encerrar. O buffer mantém
+        # essas mudanças somente em memória e preserva o arquivo filtrado.
+        opts["cookiefile"] = account_cookies
         authenticated_source = True
     elif manual_cookies is not None:
         # Arquivo escolhido em Opções avançadas: vale para todo site, como a
         # variável de ambiente, e também fica protegido contra regravação.
         opts["cookiefile"] = manual_cookies
         authenticated_source = True
-    elif auth_browser == "dedicated":
-        cookie_buffer = DEDICATED_AUTH.cookie_buffer()
-        if cookie_buffer is not None:
-            # O yt-dlp pode atualizar seu cookiejar ao encerrar. O buffer mantém
-            # essas mudanças somente em memória e preserva o arquivo filtrado.
-            opts["cookiefile"] = cookie_buffer
-            authenticated_source = True
     elif auth_browser in SUPPORTED_AUTH_BROWSERS:
         # A API Python usa a mesma especificação de --cookies-from-browser.
         # Perfil/keyring/container ficam automáticos; nenhum cookie é gravado.
@@ -1219,6 +1234,7 @@ async def ytdlp_prefs(payload: YtDlpPrefsRequest, request: Request) -> dict[str,
 @app.post("/api/system/ytdlp/update")
 async def ytdlp_update_now(request: Request) -> dict[str, Any]:
     _require_local_system_control(request)
+    _refuse_restart_during_import()
     if not _UPDATE_LOCK.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Uma atualização do yt-dlp já está em andamento.")
     try:
@@ -1247,6 +1263,14 @@ async def ytdlp_update_now(request: Request) -> dict[str, Any]:
     }
 
 
+def _refuse_restart_during_import() -> None:
+    """Reiniciar o servidor agora interromperia o download."""
+    with _ACTIVE_DOWNLOADS_LOCK:
+        busy = bool(_ACTIVE_DOWNLOADS)
+    if busy:
+        raise HTTPException(status_code=409, detail="Há uma importação em andamento. Espere terminar e tente de novo.")
+
+
 def _require_local_system_control(request: Request) -> None:
     if not _is_loopback_client(request):
         raise HTTPException(status_code=403, detail="Só é possível alterar o sistema neste computador.")
@@ -1262,6 +1286,7 @@ class NetworkRequest(BaseModel):
 async def system_network(payload: NetworkRequest, request: Request) -> dict[str, Any]:
     """Liga ou desliga o acesso de outros aparelhos da rede (só neste computador)."""
     _require_local_system_control(request)
+    _refuse_restart_during_import()
     await asyncio.to_thread(network_prefs.set_lan, payload.lan)
     wanted = network_prefs.bind_host()
     changed = wanted != APP_BIND_HOST

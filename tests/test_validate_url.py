@@ -197,7 +197,7 @@ class ResolutionTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 _validate_url("https://nao-existe.exemplo/a.mp3")
             self.assertEqual(ctx.exception.status_code, 400)
-            self.assertIn("resolver", ctx.exception.detail.lower())
+            self.assertIn("encontrar este site", ctx.exception.detail)
 
     def test_dominio_malformado_vira_400(self):
         """O codec idna recusa o nome antes do DNS, com UnicodeError."""

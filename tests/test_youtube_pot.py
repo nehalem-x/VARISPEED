@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from server.youtube_pot import authenticated_youtube_options, status
+from server.youtube_pot import authenticated_youtube_options, find_chromium_executable, status
 
 
 class YouTubePoTokenTests(unittest.TestCase):
@@ -44,6 +44,20 @@ class YouTubePoTokenTests(unittest.TestCase):
     def test_sem_runtime_nao_forca_cliente_incompleto(self) -> None:
         with patch("server.youtube_pot.status", return_value={"ready": False}):
             self.assertEqual(authenticated_youtube_options(), {})
+
+    def test_navegador_do_linux_ou_mac_vem_da_busca_do_login(self) -> None:
+        self.addCleanup(find_chromium_executable.cache_clear)
+        for found, expected in (
+            ((Path("/usr/bin/google-chrome"), "Chrome"), "Google Chrome"),
+            ((Path("/usr/bin/chromium"), "Chromium"), "Chromium"),
+            ((Path("/usr/bin/firefox"), "Firefox"), ""),
+            (None, ""),
+        ):
+            find_chromium_executable.cache_clear()
+            with self.subTest(found=found), \
+                    patch("server.youtube_pot._first_executable", return_value=None), \
+                    patch("server.youtube_pot.find_login_browser", return_value=found):
+                self.assertEqual(find_chromium_executable(), (found[0] if expected else None, expected))
 
 
 if __name__ == "__main__":

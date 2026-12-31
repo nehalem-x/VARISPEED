@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from typing import Any
 
 BROWSER_LABELS = {
     "chrome": "Google Chrome",
+    "chromium": "Chromium",
     "edge": "Microsoft Edge",
     "firefox": "Mozilla Firefox",
     "brave": "Brave",
@@ -40,15 +42,37 @@ class BrowserAuthError(RuntimeError):
         self.detected = detected
 
 
-def _windows_browser_roots() -> dict[str, Path]:
-    local = Path(os.getenv("LOCALAPPDATA", ""))
-    roaming = Path(os.getenv("APPDATA", ""))
+def _browser_roots() -> dict[str, Path]:
+    home = Path.home()
+    if sys.platform == "win32":
+        local = Path(os.getenv("LOCALAPPDATA", ""))
+        roaming = Path(os.getenv("APPDATA", ""))
+        return {
+            "chrome": local / "Google/Chrome/User Data",
+            "edge": local / "Microsoft/Edge/User Data",
+            "brave": local / "BraveSoftware/Brave-Browser/User Data",
+            "vivaldi": local / "Vivaldi/User Data",
+            "firefox": roaming / "Mozilla/Firefox/Profiles",
+        }
+    if sys.platform == "darwin":
+        support = home / "Library/Application Support"
+        return {
+            "chrome": support / "Google/Chrome",
+            "chromium": support / "Chromium",
+            "edge": support / "Microsoft Edge",
+            "brave": support / "BraveSoftware/Brave-Browser",
+            "vivaldi": support / "Vivaldi",
+            "firefox": support / "Firefox/Profiles",
+        }
+    config = home / ".config"
     return {
-        "chrome": local / "Google/Chrome/User Data",
-        "edge": local / "Microsoft/Edge/User Data",
-        "brave": local / "BraveSoftware/Brave-Browser/User Data",
-        "vivaldi": local / "Vivaldi/User Data",
-        "firefox": roaming / "Mozilla/Firefox/Profiles",
+        "chrome": config / "google-chrome",
+        "chromium": config / "chromium",
+        "edge": config / "microsoft-edge",
+        "brave": config / "BraveSoftware/Brave-Browser",
+        "vivaldi": config / "vivaldi",
+        # No Linux os perfis ficam direto aqui, sem a pasta Profiles.
+        "firefox": home / ".mozilla/firefox",
     }
 
 
@@ -87,9 +111,9 @@ def _chromium_profiles(root: Path) -> list[tuple[Path, str]]:
 
 
 def discover_browser_profiles(roots: dict[str, Path] | None = None) -> list[BrowserProfile]:
-    roots = roots or _windows_browser_roots()
+    roots = roots or _browser_roots()
     found: list[BrowserProfile] = []
-    for browser in ("firefox", "chrome", "edge", "brave", "vivaldi"):
+    for browser in ("firefox", "chrome", "chromium", "edge", "brave", "vivaldi"):
         root = roots.get(browser)
         if not root or not root.is_dir():
             continue

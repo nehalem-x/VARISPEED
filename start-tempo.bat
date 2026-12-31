@@ -6,8 +6,12 @@ echo [VARISPEED] MODO DIAGNOSTICO - o launcher normal e VARISPEED.vbs
 echo.
 set "VENV_PY=.venv\Scripts\python.exe"
 
-if exist "%VENV_PY%" goto :venv_ready
+if not exist "%VENV_PY%" goto :no_venv
+rem Um .venv sem pip ficou pela metade.
+"%VENV_PY%" -c "import pip" >nul 2>&1
+if not errorlevel 1 goto :venv_ready
 
+:no_venv
 if exist ".venv" (
   echo [VARISPEED] Ambiente .venv incompleto encontrado. Recriando...
   rmdir /s /q ".venv"

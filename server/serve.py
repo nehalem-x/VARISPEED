@@ -46,7 +46,8 @@ def main() -> int:
     # O servidor lê o próprio endereço destas variáveis.
     os.environ["VARISPEED_PORT"] = str(port)
     os.environ["VARISPEED_BIND_HOST"] = host
-    uvicorn.run("server.main:app", host=host, port=port)
+    # Ctrl+C não espera um download inteiro terminar.
+    uvicorn.run("server.main:app", host=host, port=port, timeout_graceful_shutdown=2)
     return 0
 
 

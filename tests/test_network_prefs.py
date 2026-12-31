@@ -66,6 +66,16 @@ class NetworkPrefsTests(unittest.TestCase):
         self.assertTrue(body["restarting"])
         restart.assert_called_once()
 
+    def test_import_in_progress_blocks_the_change(self) -> None:
+        with mock.patch.dict(main._ACTIVE_DOWNLOADS, {"pasta": None}), \
+                mock.patch.object(main, "_schedule_restart") as restart, \
+                self.assertRaises(HTTPException) as caught:
+            asyncio.run(main.system_network(main.NetworkRequest(lan=True), _request("127.0.0.1")))
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertIn("importação em andamento", caught.exception.detail)
+        self.assertFalse(network_prefs.lan_enabled())
+        restart.assert_not_called()
+
     def test_relaunch_tells_the_new_server_its_address(self) -> None:
         from server import relaunch
 
