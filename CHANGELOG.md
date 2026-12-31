@@ -1,5 +1,9 @@
 # Registro de mudanças
 
+## Dezembro de 2026: variações do desfecho
+
+- Voltar a música durante o desfecho não faz mais uma palavra pular de lugar.
+
 ## Dezembro de 2026: desfecho das palavras em movimento
 
 - Quando a voz acaba, as letras da última frase saem devagar de onde estão e formam a frase inteira no meio da tela. Antes, conforme o movimento da câmera, parte dela ficava fora do quadro.

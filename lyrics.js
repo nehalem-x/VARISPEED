@@ -856,8 +856,12 @@ window.LyricsView = (() => {
     /* O desfecho das outras formas de ver: a última cena acende quando a voz acaba. O tempo é
        o de quem ouve, então a luz continua passando na pausa. */
     let finale = { age: -1, force: 0 };
+    function lightSpan() {
+      const end = host.duration() > 0 ? host.duration() + (record?.offset || 0) : Infinity;
+      return { from: mural.ending(Model.finaleAt(list, end, host.rate()), end), end };
+    }
     function paintLight(dt) {
-      const end = host.duration() > 0 ? host.duration() + (record?.offset || 0) : Infinity, from = mural.ending(Model.finaleAt(list, end, host.rate()), end);
+      const { from, end } = lightSpan();
       const on = clock() >= from;
       if (!on && !finale.force) return;
       const force = on ? (finale.force ? Math.min(1, finale.force + dt / (FADE_MS / 1000)) : 1) : Math.max(0, finale.force - dt / (FADE_MS / 1000));
@@ -884,7 +888,10 @@ window.LyricsView = (() => {
         || ((mural.width !== width || mural.height !== height) && now - sized.since > 0.15));
       const jumped = !at || Math.abs(time - at.time) > 0.1 + 3 * rate * Math.min(0.1, now - at.now);
       // Arrastando a barra, os saltos vêm um atrás do outro: a passagem que já começou vai até o fim.
-      if ((changed || jumped) && !veil) keepFrame(now);
+      // Voltar a música no desfecho troca de cena de uma vez, sob a passagem: há palavras que ainda nem foram cantadas.
+      const leaving = jumped && !fresh && finale.force > 0 && clock() < lightSpan().from;
+      if ((changed || jumped) && (!veil || leaving)) keepFrame(now);
+      if (leaving) finale = { age: -1, force: 0 };
       if (fresh || changed) mural = makeMural({ width, height, rate, size });
       mural.tune(rate);
       paintLight(at ? Math.min(0.1, now - at.now) : 0);
