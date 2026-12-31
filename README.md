@@ -134,7 +134,6 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 │   ├── varispeed.ico       # ícone multi-resolução do atalho Windows
 │   └── icons/              # licença e manifesto do Lucide
 ├── VARISPEED.vbs           # launcher normal no Windows, sem terminal visível
-├── Create VARISPEED shortcut.vbs # cria atalho com ícone do gato no Desktop
 ├── VARISPEED.sh            # launcher gráfico no Linux (usa runtime/ se existir)
 ├── criar-atalho.sh         # cria o atalho no menu de aplicativos do Linux
 ├── VARISPEED.desktop       # modelo de atalho para Linux (ajustar caminhos)
@@ -152,6 +151,7 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 │   ├── ytdlp_update.py     # versão, preferências e pip do yt-dlp (só stdlib)
 │   ├── relaunch.py         # reinicia o servidor depois de atualizar o yt-dlp
 │   ├── port_choice.py      # escolhe e guarda a porta (só stdlib)
+│   ├── desktop_shortcut.py # cria o atalho na Área de Trabalho do Windows
 │   ├── serve.py            # sobe o Uvicorn na porta escolhida
 │   ├── requirements.txt
 │   └── requirements-dev.txt # lint e auditoria usados na CI
@@ -169,7 +169,7 @@ O antigo `providers.js`, com adapters CORS, foi substituído pela importação v
 
 Para usar, baixe o arquivo do seu sistema na página de [Releases](https://github.com/nehalem-x/VARISPEED/releases), descompacte e abra:
 
-- **Windows:** `VARISPEED-<versão>-windows-x64.zip` → dois cliques em `VARISPEED.vbs`. Para um atalho na Área de Trabalho, `Create VARISPEED shortcut.vbs`.
+- **Windows:** `VARISPEED-<versão>-windows-x64.zip` → dois cliques em `VARISPEED.vbs`. Para um atalho na Área de Trabalho, Configurações → Sistema → Criar atalho na Área de Trabalho.
 - **Linux:** `VARISPEED-<versão>-linux-x64.tar.gz` → `./VARISPEED.sh`. Para o menu de aplicativos, `./criar-atalho.sh`.
 
 O navegador abre sozinho. Não precisa instalar Python nem Node: a pasta `runtime/` traz um Python portátil (python-build-standalone) com todas as dependências e o Node.js LTS. O yt-dlp se atualiza sozinho (ver [Atualização do yt-dlp](#atualização-do-yt-dlp)). FFmpeg não vem no pacote; se estiver instalado no sistema, é usado.
@@ -188,7 +188,7 @@ As seções abaixo são para quem roda a partir do código.
 
 ### Windows
 
-Use `VARISPEED.vbs` ou o atalho `VARISPEED` da Área de Trabalho. Para criar o atalho, rode uma vez `Create VARISPEED shortcut.vbs`; ele cria `VARISPEED.lnk` com o ícone `assets/varispeed.ico`.
+Use `VARISPEED.vbs` ou o atalho `VARISPEED` da Área de Trabalho. Para criar o atalho, use Configurações → Sistema → Criar atalho na Área de Trabalho, que grava `VARISPEED.lnk` com o ícone `assets/varispeed.ico`. Se a pasta do VARISPEED mudar de lugar, crie o atalho de novo.
 
 ```text
 Atalho VARISPEED
@@ -293,7 +293,8 @@ O arquivo principal é `server/main.py`. O backend não edita áudio: não alter
 | Endpoint | Método | Função |
 |---|---|---|
 | `/api/health` | GET | estado do backend e versão do yt-dlp |
-| `/api/system/info` | GET | porta, URL local, URLs da LAN e permissão de desligamento |
+| `/api/system/info` | GET | porta, URL local, URLs da LAN e permissões de desligar e de criar o atalho |
+| `/api/system/shortcut` | POST | cria o atalho na Área de Trabalho do Windows; loopback + origem local |
 | `/api/system/shutdown` | POST | encerra o backend; só via loopback |
 | `/api/system/ytdlp` | GET | versão carregada, instalada e mais recente do yt-dlp; `?refresh=1` consulta o PyPI |
 | `/api/system/ytdlp/prefs` | POST | atualização ao abrir e canal (estável ou nightly); loopback + origem local |

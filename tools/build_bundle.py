@@ -53,7 +53,7 @@ PLATFORM_ONLY = {
     "windows": {"VARISPEED.sh", "criar-atalho.sh", "VARISPEED.desktop"},
     # O .desktop do repositório é um modelo com caminho fixo; no pacote,
     # criar-atalho.sh gera um com o caminho real.
-    "linux": {"VARISPEED.vbs", "Create VARISPEED shortcut.vbs", "VARISPEED.desktop"},
+    "linux": {"VARISPEED.vbs", "VARISPEED.desktop"},
 }
 
 
@@ -182,7 +182,7 @@ def write_notes(bundle: Path, target: str, version: str, python: Path) -> None:
     ).stdout.strip()
     start = "Dê dois cliques em VARISPEED.vbs." if target == "windows" else "Rode ./VARISPEED.sh."
     shortcut = (
-        "Para ter um atalho na Área de Trabalho, dê dois cliques em “Create VARISPEED shortcut.vbs”."
+        "Para ter um atalho na Área de Trabalho, use Configurações → Sistema → Criar atalho na Área de Trabalho."
         if target == "windows"
         else "Para ter o VARISPEED no menu de aplicativos, rode ./criar-atalho.sh."
     )

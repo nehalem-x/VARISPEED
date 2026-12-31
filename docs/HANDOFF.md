@@ -173,7 +173,7 @@ As actions ficam presas ao SHA completo, o workflow só declara `contents: read`
 
 ### 3.1 Launcher do Windows
 
-O ponto de entrada é `VARISPEED.vbs` ou o atalho criado por `Create VARISPEED shortcut.vbs`. O atalho chama `wscript.exe` com `VARISPEED.vbs` e usa `assets/varispeed.ico`; `WshShell.Run(..., 0, False)` mantém o console oculto.
+O ponto de entrada é `VARISPEED.vbs` ou o atalho criado em Configurações → Sistema (`POST /api/system/shortcut`, só neste computador). `server/desktop_shortcut.py` grava o `.lnk` direto pela interface do Windows, com `ctypes`. Não voltar a usar um script `.vbs` para isso: o antivírus do Windows marcava o arquivo como `Trojan:Script/Wacatac.B!ml` e bloqueava o download do repositório. O atalho chama `wscript.exe` com `VARISPEED.vbs` e usa `assets/varispeed.ico`; `WshShell.Run(..., 0, False)` mantém o console oculto.
 
 ```text
 VARISPEED.lnk
@@ -333,7 +333,7 @@ A versão antiga bloqueava YouTube, Spotify e outros no navegador por causa do C
 
 Por padrão o backend escuta só em `127.0.0.1:8765`. Em Configurações → Sistema, "Permitir acesso de outros aparelhos da rede" grava `{"lan": true}` em `%LOCALAPPDATA%/VARISPEED/network.json` (`server/network_prefs.py`) por `POST /api/system/network`, que só aceita o próprio computador; o servidor reinicia em `0.0.0.0:8765` e o Sistema mostra o IPv4 da rede. O host sempre acessa por `127.0.0.1:8765`.
 
-- `GET /api/system/info` devolve `local_url`, `lan_urls`, `port` e `can_shutdown`.
+- `GET /api/system/info` devolve `local_url`, `lan_urls`, `port`, `can_shutdown` e `can_create_shortcut`.
 - Mudar a rede ou atualizar o yt-dlp responde 409 enquanto há importação em andamento, porque os dois reiniciam o servidor. Depois da troca de rede, a interface espera `/api/system/info` responder com o `lan` pedido.
 - `POST /api/system/shutdown` encerra o processo depois de responder. Só aceita cliente loopback e, quando há header `Origin`, exige `127.0.0.1` ou `localhost` na porta do app. Clientes em `192.168.x.x:8765` usam o editor, mas não desligam o host.
 - Se o Firewall do Windows bloquear, liberar o Python/Uvicorn só em redes privadas. Não orientar redirecionamento da porta 8765 para a internet.
@@ -524,9 +524,9 @@ Mudar a apresentação não renomeia chaves salvas nem muda `tempo.cfg.v1`.
 
 ### 8.3 Grupo Sistema
 
-O grupo é só de runtime: não entra em `tempo.cfg.v1` nem nos presets. Mostra servidor, URL da rede e porta, com `Copiar endereço` e `Desligar VARISPEED`. O desligamento dispara `varispeed:shutdown` antes do POST, para `app.js` pausar o áudio e fechar o AudioContext.
+O grupo é só de runtime: não entra em `tempo.cfg.v1` nem nos presets. Mostra servidor, URL da rede e porta, com `Copiar endereço`, `Criar atalho na Área de Trabalho` (só no Windows e neste computador, por `can_create_shortcut`) e `Desligar VARISPEED`. O desligamento dispara `varispeed:shutdown` antes do POST, para `app.js` pausar o áudio e fechar o AudioContext.
 
-Layout: os dois botões ficam empilhados, cada um com a largura toda, usando `.btn.cfg__system-action` e não `btn--ghost` (que é compacto demais para rótulos longos). Mantêm `white-space: nowrap`, `min-width: 0`, `overflow: hidden` e `text-overflow: ellipsis`. Não voltar a pôr os dois lado a lado sem testar em larguras estreitas. As linhas Servidor, Rede local e Porta têm rótulo à esquerda e valor à direita, sem overflow. `Desligar VARISPEED` fica isolado por `.cfg__system-danger`. Impacto: `buildSystemGroup()` em `settings.js` e `.cfg__system-*` em `styles.css`.
+Layout: os botões ficam empilhados, cada um com a largura toda, usando `.btn.cfg__system-action` e não `btn--ghost` (que é compacto demais para rótulos longos). Mantêm `white-space: nowrap`, `min-width: 0`, `overflow: hidden` e `text-overflow: ellipsis`. Não voltar a pôr os botões lado a lado sem testar em larguras estreitas. As linhas Servidor, Rede local e Porta têm rótulo à esquerda e valor à direita, sem overflow. `Desligar VARISPEED` fica isolado por `.cfg__system-danger`. Impacto: `buildSystemGroup()` em `settings.js` e `.cfg__system-*` em `styles.css`.
 
 ### 8.4 Comportamento das chaves
 

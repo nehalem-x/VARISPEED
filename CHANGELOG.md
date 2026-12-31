@@ -1,5 +1,10 @@
 # Registro de mudanças
 
+## Dezembro de 2026: atalho sem script
+
+- O atalho da Área de Trabalho agora é criado em Configurações → Sistema.
+- O arquivo `Create VARISPEED shortcut.vbs` saiu. O antivírus do Windows o marcava por engano como trojan e bloqueava o download do ZIP.
+
 ## Dezembro de 2026: menu de Configurações
 
 - Uma busca no alto do painel acha qualquer ajuste, atalho ou seção, e o ajuste pode ser mudado no próprio resultado.

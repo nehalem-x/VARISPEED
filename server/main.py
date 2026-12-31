@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse, Response
 
-from server import app_version, cover, lyrics, network_prefs, ytdlp_update
+from server import app_version, cover, desktop_shortcut, lyrics, network_prefs, ytdlp_update
 from server.browser_auth import BrowserAuthError, BrowserSessionResolver
 from server.dedicated_auth import DedicatedAuthError, DedicatedYouTubeSession, is_plain_directory
 from server.relaunch import detached_flags
@@ -1036,6 +1036,7 @@ async def system_info(request: Request) -> dict[str, Any]:
         "lan_urls": lan_urls,
         "can_shutdown": _is_loopback_client(request),
         "can_configure_auth": _is_loopback_client(request),
+        "can_create_shortcut": desktop_shortcut.available() and _is_loopback_client(request),
     }
 
 
@@ -1299,6 +1300,25 @@ async def system_network(payload: NetworkRequest, request: Request) -> dict[str,
         "restarting": restarting,
         "restart_required": changed and not MANAGED,
     }
+
+
+@app.post("/api/system/shortcut")
+async def system_shortcut(request: Request) -> dict[str, Any]:
+    """Cria o atalho na Área de Trabalho deste computador."""
+    _require_local_system_control(request)
+    if not desktop_shortcut.available():
+        raise HTTPException(status_code=404, detail="O atalho pelo app só existe no Windows.")
+    try:
+        await asyncio.to_thread(desktop_shortcut.create, ROOT)
+    except desktop_shortcut.LauncherMissing as exc:
+        raise HTTPException(
+            status_code=500, detail="O arquivo VARISPEED.vbs não está na pasta do app. Baixe o VARISPEED de novo."
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500, detail="O Windows não deixou criar o atalho na Área de Trabalho."
+        ) from exc
+    return {"ok": True}
 
 
 @app.post("/api/system/shutdown")

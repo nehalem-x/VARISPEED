@@ -351,7 +351,7 @@ window.Settings = (() => {
   };
   const SECTION_WORDS = {
     remote: 'conta do youtube login entrar cookies navegador',
-    system: 'servidor rede local wi-fi wifi celular porta endereço desligar atualizar yt-dlp atualização',
+    system: 'servidor atalho área de trabalho ícone abrir rede local wi-fi wifi celular porta endereço desligar atualizar yt-dlp atualização',
     diag: 'fps desempenho lento latência medir grafo',
     about: 'créditos versão autor github',
     keys: 'teclado teclas',
@@ -509,7 +509,7 @@ window.Settings = (() => {
   const diagCells = new Map();
   const systemCells = new Map();
   const testButtons = new Map();
-  let systemShutdownBtn = null, systemCopyBtn = null;
+  let systemShutdownBtn = null, systemCopyBtn = null, systemLinkBtn = null;
   const ytdlp = { cells: new Map(), hint: null, action: null, auto: null, channel: null, state: null, busy: false };
   let graphCaptureProvider = null, graphCaptureButton = null, graphCaptureCopyButton = null;
   let graphCaptureOutput = null, graphCaptureReport = null;
@@ -948,6 +948,7 @@ window.Settings = (() => {
       if (port) port.textContent = String(info.port || '8765');
       if (stateCell) stateCell.textContent = 'Ativo';
       if (systemCopyBtn) systemCopyBtn.disabled = !urls.length;
+      if (systemLinkBtn) systemLinkBtn.hidden = !info.can_create_shortcut;
       if (systemShutdownBtn) {
         systemShutdownBtn.disabled = !info.can_shutdown;
         systemShutdownBtn.title = info.can_shutdown
@@ -1034,6 +1035,27 @@ window.Settings = (() => {
       systemLanBusy = false;
       systemLanSwitch.removeAttribute('aria-busy');
       refreshSystemInfo();
+    }
+  }
+
+  /* O próprio servidor grava o atalho. Só no Windows e no computador em que o app roda. */
+  async function createShortcut() {
+    if (systemLinkBtn.disabled) return;
+    systemLinkBtn.disabled = true;
+    systemLinkBtn.setAttribute('aria-busy', 'true');
+    try {
+      const response = await fetch('/api/system/shortcut', { method: 'POST', cache: 'no-store' });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail || 'Não foi possível criar o atalho.');
+      }
+      panelFeedback('Atalho criado');
+    } catch (err) {
+      const offline = err instanceof TypeError;
+      panelFeedback(offline ? 'O servidor não respondeu. O atalho não foi criado.' : err.message, { kind: 'err', hold: 4200 });
+    } finally {
+      systemLinkBtn.disabled = false;
+      systemLinkBtn.removeAttribute('aria-busy');
     }
   }
 
@@ -1148,13 +1170,17 @@ window.Settings = (() => {
     systemCopyBtn.type = 'button';
     systemCopyBtn.disabled = true;
     systemCopyBtn.addEventListener('click', copySystemUrl);
+    systemLinkBtn = h('button', 'btn btn--outline cfg__system-action', 'Criar atalho na Área de Trabalho');
+    systemLinkBtn.type = 'button';
+    systemLinkBtn.hidden = true;
+    systemLinkBtn.addEventListener('click', createShortcut);
     systemShutdownBtn = h('button', 'btn btn--outline cfg__system-action cfg__shutdown', 'Desligar VARISPEED');
     systemShutdownBtn.type = 'button';
     systemShutdownBtn.disabled = true;
     systemShutdownBtn.addEventListener('click', shutdownVarispeed);
     const danger = h('div', 'cfg__system-danger');
     danger.appendChild(systemShutdownBtn);
-    actions.append(systemCopyBtn, buildYtDlpBlock(), danger);
+    actions.append(systemCopyBtn, systemLinkBtn, buildYtDlpBlock(), danger);
     sec.appendChild(actions);
     refreshSystemInfo();
     refreshYtDlp();
