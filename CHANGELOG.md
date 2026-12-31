@@ -5,6 +5,8 @@
 - Quando a letra escolhida na busca não tem o tempo das palavras, o app usa o de outra cópia da mesma letra, se os versos e os tempos baterem. Mais músicas passam a acompanhar palavra por palavra. Nas letras já guardadas, é preciso buscar e escolher de novo.
 - Em "Palavras em movimento", a letra linha por linha segue o ritmo de canto de cada parte da música. Antes, a palavra ficava para trás quando a voz acabava cedo, e a animação corria no verso seguinte.
 - Um verso que passa do começo do próximo não atrasa mais o próximo, e marcas de palavra todas no mesmo instante são ignoradas nessa forma de ver.
+- As palavras em movimento têm agora dezesseis movimentos de câmera e dezoito entradas, em ordem sorteada pela letra. Um movimento só volta depois de outros dez, e uma entrada, depois de outras seis.
+- O vídeo não termina mais num quadro vazio quando o corte cai no meio de um trecho, e o bloco de linhas leva em conta a altura da tela.
 
 ## Dezembro de 2026: palavras em movimento
 

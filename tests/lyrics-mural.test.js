@@ -74,51 +74,76 @@ test('sem marcas, a palavra comprida dura mais também em russo e em árabe', ()
   }
 });
 
+test('no fim do trecho do vídeo, a última palavra continua no quadro', () => {
+  const list = song([...COMMON, ...COMMON]), rows = list.filter((row) => !row.gap), [width, height] = [1080, 1180];
+  for (const path of [...Mural.OTHERS, Mural.BLOCK]) for (const n of [4, 9, 13]) {
+    const made = film(list, { width, height, only: [path] });
+    made.limit(rows[n - 3].t, rows[n + 1].t - 0.001);
+    const seen = made.quads(rows[n + 1].t + 0.5).filter((l) => l.alpha > 0.5 && l.x > 0 && l.x < width && l.y > 0 && l.y < height);
+    assert.ok(seen.length > 1, `${path} no verso ${n}`);
+  }
+});
+
 test('marcas todas no mesmo instante valem como letra sem marcas', () => {
   const said = heard('[00:01.00]<00:01.00>quatro <00:01.00>palavras <00:01.01>de <00:01.01>teste\n[00:06.00]fim');
   assert.ok(said[3].s - said[0].s > 0.6, said.map((word) => word.s).join());
 });
 
-test('as cenas vizinhas têm movimentos diferentes, e os nove aparecem antes de repetir o ciclo', () => {
-  const scenes = Mural.cast(song([...COMMON, ...COMMON, ...COMMON]));
-  scenes.reduce((before, { path }) => { assert.notEqual(path, before); return path; }, '');
-  const others = scenes.map(({ path }) => path).filter((path) => path !== Mural.BLOCK);
-  assert.ok(others.length >= 8);
-  assert.equal(new Set(others.slice(0, 8)).size, 8);
-  assert.ok(scenes.some(({ path }) => path === Mural.BLOCK));
+test('os movimentos não se repetem perto um do outro, e todos aparecem', () => {
+  const all = new Set(), first = new Set();
+  for (let n = 0; n < 24; n++) {
+    const paths = Mural.cast(song([[`verso número ${'abcdefghijklmnopqrstuvwx'[n]}`, 0.5, 1], ...COMMON, ...COMMON, ...COMMON, ...COMMON])).map(({ path }) => path);
+    first.add(paths[0]);
+    paths.forEach((path, i) => {
+      all.add(path);
+      const last = paths.lastIndexOf(path, i - 1);
+      if (i && last >= 0) assert.ok(i - last > (path === Mural.BLOCK ? 2 : 10), `${path} em ${last} e ${i}`);
+    });
+  }
+  assert.equal(all.size, 16);
   // Músicas diferentes não abrem todas do mesmo jeito.
-  const first = new Set(Array.from({ length: 12 }, (_, i) => Mural.cast(song([[`verso número ${'abcdefghijkl'[i]}`, 0.5, 1]]))[0].path));
-  assert.ok(first.size > 3, [...first].join());
+  assert.ok(first.size > 6, [...first].join());
 });
 
-test('nenhuma entrada se repete em seguida, e as dez existem', () => {
-  assert.equal(Mural.NAMES.length, 10);
+test('a mesma música sai sempre igual', () => {
+  const [a, b] = [0, 1].map(() => film(song(COMMON)).film.map((scene) => [scene.path, scene.names.join()].join()));
+  assert.deepEqual(a, b);
+});
+
+test('uma entrada só volta depois de outras seis, e as dezoito existem', () => {
+  assert.equal(Mural.NAMES.length, 18);
   const made = film(song([['vem', 0.6, 2.5], ['vem', 0.6, 2.5], ['agora', 0.6, 2.5], ...COMMON, ...COMMON]));
   const names = made.film.flatMap((scene) => made.lay(scene).words.map((word) => word.name));
-  names.reduce((before, name, i) => { assert.notEqual(name, before, `palavra ${i}`); return name; }, '');
-  assert.equal(new Set(names).size, 10);
+  names.forEach((name, i) => assert.ok(!names.slice(Math.max(0, i - 6), i).includes(name), `${name} na palavra ${i}`));
+  assert.equal(new Set(names).size, 18);
 });
 
 const FRAMES = { deitado: [1920, 1080], 'em pé': [1080, 1180], celular: [375, 812], baixo: [844, 390] };
-for (const [frame, [width, height]] of Object.entries(FRAMES)) test(`quadro ${frame}: cada palavra está inteira e legível quando é cantada`, () => {
-  for (const [name, list, rate] of [['comum', song(COMMON), 1], ['sem marcas', song(COMMON, { words: false }), 1], ['rápida', song(FAST), 1], ['lenta', song(SLOW), 1], ['acelerada', song(COMMON), 1.35], ['desacelerada', song(COMMON), 0.7]]) {
-    const made = film(list, { width, height, rate });
-    const all = made.film.flatMap((scene, id) => made.lay(scene).words.map((word, i) => ({ id, i, word, next: scene.words[i + 1]?.t ?? word.end + 0.3 })));
-    const bad = all.filter(({ id, i, word, next }) => {
-      const t = word.t + Math.min(0.25, (next - word.t) * 0.8);
-      const own = made.quads(t * rate).filter((l) => l.id === id && l.w === i);
-      const out = Math.max(...own.flatMap((l) => l.q.map(([x, y]) => Math.max(-x, x - width, -y, y - height))));
-      return own.length !== word.form.letters.length || out > 0.02 * width || Math.min(...own.map((l) => l.alpha)) < 0.35;
-    });
-    assert.ok(bad.length <= all.length * 0.03, `${name}: ${bad.map(({ word, id }) => `${word.text} (${made.film[id].path})`).join(', ')}`);
+// As palavras que não estão inteiras e claras enquanto são cantadas.
+function hidden(made, rate, [width, height]) {
+  const all = made.film.flatMap((scene, id) => made.lay(scene).words.map((word, i) => ({ id, i, word, next: scene.words[i + 1]?.t ?? word.end + 0.3 })));
+  const bad = all.filter(({ id, i, word, next }) => {
+    const t = word.t + Math.min(0.25, (next - word.t) * 0.8);
+    const own = made.quads(t * rate).filter((l) => l.id === id && l.w === i);
+    const out = Math.max(...own.flatMap((l) => l.q.map(([x, y]) => Math.max(-x, x - width, -y, y - height))));
+    return own.length !== word.form.letters.length || out > 0.02 * width || Math.min(...own.map((l) => l.alpha)) < 0.35;
+  });
+  return { all, bad };
+}
+for (const [frame, size] of Object.entries(FRAMES)) test(`quadro ${frame}: cada palavra está inteira e legível quando é cantada`, () => {
+  const [width, height] = size, songs = [['comum', song(COMMON), 1], ['sem marcas', song(COMMON, { words: false }), 1], ['rápida', song(FAST), 1], ['lenta', song(SLOW), 1], ['acelerada', song(COMMON), 1.35], ['desacelerada', song(COMMON), 0.7]];
+  // Cada movimento passa sozinho pelas mesmas músicas.
+  for (const path of [null, ...Mural.OTHERS]) for (const [name, list, rate] of songs) {
+    const { all, bad } = hidden(film(list, { width, height, rate, only: path && [path] }), rate, size);
+    assert.ok(bad.length <= all.length * (path ? 0.08 : 0.03), `${path} ${name}: ${bad.map(({ word }) => word.text).join(', ')}`);
   }
 });
 
 test('nenhuma letra salta de um quadro para o outro', () => {
-  for (const [rate, list] of [[1, song(COMMON)], [1, song(FAST)], [0.8, song(SLOW)]]) {
-    const made = film(list, { rate });
+  for (const [rate, list, path] of [[1, song(COMMON)], [1, song(FAST)], [0.8, song(SLOW)], ...Mural.OTHERS.flatMap((one) => [[1, song(LINES), one], [1, song(FAST), one]])]) {
+    const made = film(list, { rate, only: path && [path] });
     let before = new Map();
-    for (let t = 0; t < 45; t += 1 / 60) {
+    for (let t = 0; t < (path ? 20 : 45); t += 1 / 60) {
       const now = new Map();
       for (const l of made.quads(t * rate, t)) {
         const key = `${l.id} ${l.w} ${l.i}`, was = before.get(key);
