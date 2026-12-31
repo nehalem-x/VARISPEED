@@ -122,6 +122,7 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 ├── library-model.js        # projeções puras da Biblioteca
 ├── lyrics.js               # tela da letra: busca, animação e ajuste do tempo
 ├── lyrics-model.js         # leitura de LRC e contas da letra, sem DOM
+├── lyrics-mural.js         # cenas e desenho das palavras em movimento
 ├── lyrics-orbit.js         # linhas em volta dos três pontos: ritmo e desenho, sem DOM
 ├── lyrics-video.js         # vídeo da letra: corte, cena e codificação
 ├── video-model.js          # contas do corte, das letras e montagem do MP4, sem DOM
@@ -410,9 +411,13 @@ Nessas letras, quando a voz segura uma palavra, cada letra dela sobe, cresce um 
 
 A busca só acontece quando você clica em "Buscar letra". O backend envia o título e o artista ao [LRCLIB](https://lrclib.net), um banco de letras aberto, e nada mais. A lista mostra primeiro as letras com a duração da sua música e diz se cada uma acompanha palavra por palavra, linha por linha ou se é só o texto. Também dá para abrir ou arrastar um arquivo `.lrc` ou `.txt`; marcas de palavra no formato `<00:10.50>` funcionam. A letra e o ajuste de tempo ficam guardados neste navegador. Letras sem marcação de tempo aparecem como texto comum.
 
-Há três formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. "Uma linha com profundidade" também mostra só a linha atual, mas ela chega de longe, cada palavra vem para a frente quando é cantada, com uma sombra atrás, e a câmera balança devagar. Cada linha da frase se mexe do seu jeito e, quando há mais de uma, vira para o lado oposto ao da vizinha; em Configurações → Visual → Letra da música dá para mudar a força, fazer cada palavra também balançar no tempo dela, deixar só a virada ou manter a frase inteira junta. Com "reduzir movimento", a letra fica parada. `V` ou o botão ao lado de "Criar vídeo" passa de uma para a outra nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Letra da música.
+Há quatro formas de ver a letra. A coluna mostra o texto todo e acompanha a linha cantada. "Uma linha por vez" mostra só a linha atual, no centro da tela, com a mesma animação de texto do resto do app. "Uma linha com profundidade" também mostra só a linha atual, mas ela chega de longe, cada palavra vem para a frente quando é cantada, com uma sombra atrás, e a câmera balança devagar. Cada linha da frase se mexe do seu jeito e, quando há mais de uma, vira para o lado oposto ao da vizinha; em Configurações → Visual → Letra da música dá para mudar a força, fazer cada palavra também balançar no tempo dela, deixar só a virada ou manter a frase inteira junta. Com "reduzir movimento", a letra fica parada.
 
-O tamanho da letra vai de 70% a 150% em Configurações → Visual → Letra da música, ou com `+` e `-` na tela da letra. Vale para todas as formas de ver e para o vídeo. Uma frase que não cabe fica no maior tamanho que couber.
+Em "Palavras em movimento", a letra ocupa a tela inteira e cada palavra entra do seu jeito quando é cantada. São dez entradas, e nenhuma se repete em seguida. A cada trecho a câmera muda de movimento: voa de uma palavra a outra, corre por uma fita ou por uma onda, desce uma torre, mergulha, se afasta, gira com uma roda ou um carrossel, ou para diante de um bloco de linhas. O texto da letra decide a ordem, então a mesma música sai sempre igual. O vídeo em pé comporta menos palavras por linha e divide os trechos de outro jeito. Sem o tempo de cada palavra, o app o estima pelo tamanho delas. A tradução não aparece nessa forma, e com "reduzir movimento" a letra passa a uma linha por vez.
+
+`V` ou o botão ao lado de "Criar vídeo" passa de uma para a outra nas letras com marcação de tempo, e a escolha fica guardada em Configurações → Visual → Letra da música.
+
+O tamanho da letra vai de 70% a 150% em Configurações → Visual → Letra da música, ou com `+` e `-` na tela da letra. Vale para todas as formas de ver e para o vídeo. Uma frase que não cabe fica no maior tamanho que couber. Em "Palavras em movimento" a letra já ocupa a tela, e acima de 100% nada muda.
 
 Nos trechos sem voz, três pontos se enchem até a próxima linha, e uma fita de fios finos gira em volta deles. Ela acelera nas batidas e se abre com o som.
 
@@ -420,7 +425,7 @@ Depois da última palavra, a linha final fica acesa na tela até a música acaba
 
 ### Vídeo da letra
 
-Numa letra com marcação de tempo, "Criar vídeo" abre o corte. A barra fina mostra a música inteira: arraste nela para escolher o lugar do trecho. A barra de baixo mostra o trecho ampliado, com a letra escrita sob a onda: arraste as pontas para acertar o corte. As pontas grudam no começo das linhas; segure `Alt` para soltá-las. Também dá para escolher 15, 30, 60 ou 90 segundos. A letra pode sair plana ou com profundidade. A prévia ao lado mostra o vídeo como ele vai sair, e o trecho toca em repetição. Se já houver um trecho A-B no editor, com até 90 segundos, o corte começa por ele.
+Numa letra com marcação de tempo, "Criar vídeo" abre o corte. A barra fina mostra a música inteira: arraste nela para escolher o lugar do trecho. A barra de baixo mostra o trecho ampliado, com a letra escrita sob a onda: arraste as pontas para acertar o corte. As pontas grudam no começo das linhas; segure `Alt` para soltá-las. Também dá para escolher 15, 30, 60 ou 90 segundos. A letra pode sair plana, com profundidade ou em movimento. A prévia ao lado mostra o vídeo como ele vai sair, e o trecho toca em repetição. Se já houver um trecho A-B no editor, com até 90 segundos, o corte começa por ele.
 
 Outros jeitos de acertar o corte:
 
@@ -650,7 +655,7 @@ O produto se chama VARISPEED 1.0. Os scripts continuam `start-tempo.bat` e `star
 JavaScript:
 
 ```bash
-for f in app.js core.js graph-engine.js library.js lyrics-model.js lyrics.js motion.js remote-import.js scope-view.js scope-win.js settings.js startup.js theme-boot.js visualizers.js; do node --check "$f"; done
+for f in app.js core.js graph-engine.js library.js lyrics-model.js lyrics-mural.js lyrics.js motion.js remote-import.js scope-view.js scope-win.js settings.js startup.js theme-boot.js visualizers.js; do node --check "$f"; done
 node --test tests/*.test.js
 npx --yes html-validate@10.4.0 index.html startup.html scope.html
 ```

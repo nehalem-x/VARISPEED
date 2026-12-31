@@ -339,6 +339,7 @@ PUBLIC_FILES = {
     "library.js",
     "library-model.js",
     "lyrics-model.js",
+    "lyrics-mural.js",
     "lyrics.js",
     "video-model.js",
     "lyrics-orbit.js",

@@ -733,6 +733,7 @@ SOFTWARE.
   <!-- ─── LETRA ──────────────────────────────────────────── -->
   <div class="lyrics" id="lyrics" data-theme="dark" data-mode="form" role="dialog" aria-modal="true" aria-label="Letra da música" hidden>
     <canvas class="lyrics__art" id="lyricsArt" width="192" height="120" aria-hidden="true"></canvas>
+    <canvas class="lyrics__mural" id="lyricsMural" width="1" height="1" aria-hidden="true"></canvas>
     <section class="lyrics__side" aria-label="Música em reprodução">
       <figure class="lyrics__cover" id="lyricsCover" hidden><img id="lyricsCoverImage" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="" draggable="false" referrerpolicy="no-referrer" /></figure>
       <div class="lyrics__heading">
@@ -824,8 +825,9 @@ SOFTWARE.
         </div>
         <div class="clip__lengths" id="clipLengths" role="group" aria-label="Duração do vídeo"></div>
         <div class="clip__lengths clip__looks" id="clipLooks" role="group" aria-label="Animação da letra">
-          <button class="btn btn--preset" type="button" data-deep="no" aria-pressed="true">Letra plana</button>
-          <button class="btn btn--preset" type="button" data-deep="yes" aria-pressed="false">Com profundidade</button>
+          <button class="btn btn--preset" type="button" data-look="line" aria-pressed="true">Letra plana</button>
+          <button class="btn btn--preset" type="button" data-look="depth" aria-pressed="false">Com profundidade</button>
+          <button class="btn btn--preset" type="button" data-look="moving" aria-pressed="false">Em movimento</button>
         </div>
         <p class="lyrics__hint"><span class="mono clip__clock" id="clipClock"></span><span id="clipInfo"></span></p>
         <div class="lyrics__actions">
@@ -932,6 +934,7 @@ SOFTWARE.
 <script src="library-model.js"></script>
 <script src="library.js"></script>
 <script src="lyrics-model.js"></script>
+<script src="lyrics-mural.js"></script>
 <script src="lyrics-orbit.js"></script>
 <script src="video-model.js"></script>
 <script src="lyrics-video.js"></script>

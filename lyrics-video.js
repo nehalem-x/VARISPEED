@@ -34,7 +34,7 @@ window.LyricsVideo = (() => {
 
   /* ── cena ──
      Desenha num quadro de 1080 × 1920; o tamanho do canvas só muda a escala. */
-  function createScene({ canvas, art, cover, waiting, title, artist, list, track }) {
+  function createScene({ canvas, art, mural, cover, waiting, title, artist, list, track }) {
     let offset = 0;             // tempo da letra: muda sem refazer a cena
     const c = canvas.getContext('2d', { alpha: false });
     const back = document.createElement('canvas');
@@ -307,9 +307,26 @@ window.LyricsVideo = (() => {
       c.globalAlpha = 1;
     }
 
+    /* ── palavras em movimento ──
+       As cenas são as da letra inteira; limit() mostra só as do trecho. A frase de antes do
+       corte só aparece quando divide a cena com a primeira. */
+    const FILM = { width: WIDTH, height: 1180 };
+    let film = null, filmKey = '';
+    function drawMoving(seconds, time, from, until, first, { rate, zoom }) {
+      const key = `${rate} ${zoom}`;
+      if (key !== filmKey) {
+        filmKey = key;
+        film = mural({ ...FILM, rate, size: zoom, list });
+      }
+      // Pelos começos das linhas: arrastar a ponta do corte só refaz as contas quando uma linha entra ou sai.
+      const last = list.findLast((row) => row.t <= until);
+      film.limit(list[from].t, (list[list.indexOf(last) + 1]?.t ?? Infinity) - 0.001);
+      film.draw(c, { time, sway: seconds, k, y: MIDDLE - FILM.height / 2 + 30, ready: first, roof: true });
+    }
+
     // seconds conta do começo do vídeo; clip, em segundos da música.
     function draw(seconds, look) {
-      const { clip, rate, duration, deep, turn } = look;
+      const { clip, rate, duration, deep, turn, kind } = look;
       offset = look.offset;
       k = canvas.width / WIDTH;
       c.setTransform(k, 0, 0, k, 0, 0);
@@ -326,6 +343,13 @@ window.LyricsVideo = (() => {
       const start = (n) => Model.startOf(list, n, rate);
       let i = Model.cueRow(list, now, rate);
       while (i > 0 && list[i].t > until && start(i) > first) i--;
+      if (kind === 'moving') {
+        const from = Math.max(0, Model.cueRow(list, first, rate)), row = list[i];
+        const next = list[i + 1] && list[i + 1].t <= until ? (list[i + 1].t - time) / rate - 0.3 : Infinity;
+        if (row?.gap && next > 0) drawGap(row, time, start(i) <= first ? 9 : (now - start(i)) / rate, next, seconds, lean);
+        drawMoving(seconds, time, from, until, first, look);
+        return;
+      }
       const item = list[i];
       if (!item) return;
       const next = list[i + 1] && list[i + 1].t <= until ? (start(i + 1) - now) / rate : Infinity;
@@ -524,7 +548,7 @@ window.LyricsVideo = (() => {
     c.restore();
   }
 
-  /* host: o da tela da letra, mais list(), offset(), heading(), track(), createArt, region(), regionStart(), setRegion(r, a),
+  /* host: o da tela da letra, mais list(), offset(), heading(), track(), createArt, createMural(opções), region(), regionStart(), setRegion(r, a),
            holdable(botão, ação), play(), pause(), peaks(), buffer(), timeText(t), readTime(texto), fileName(título), sound(trecho, taxa), onBack() */
   function create(host) {
     const el = {
@@ -546,7 +570,7 @@ window.LyricsVideo = (() => {
     let working = null;       // AbortController da geração
     let drag = null;
     let able = true;
-    let deep = false;         // letra com profundidade, como na tela de onde a pessoa veio
+    let kind = 'line';        // a animação: 'line', 'depth' ou 'moving', como na tela de onde a pessoa veio
     let playing = null;
 
     const say = (text = '') => { el.message.textContent = text; el.message.hidden = !text; };
@@ -558,8 +582,8 @@ window.LyricsVideo = (() => {
       at: Math.max(0, row.t - host.offset() - EARLY * rate), gap: row.gap, text: row.gap ? '' : row.text.split('\n')[0],
       end: Math.min(duration(), (list[i + 1] ? list[i + 1].t - EARLY * rate : row.voiced ?? Infinity) - host.offset()),
     }));
-    const timing = () => ({ zoom: host.size(), clip, rate, duration: duration(), offset: host.offset(), deep, turn: deep ? host.turn() : null });
-    const makeScene = (canvas) => createScene({ canvas, art: host.createArt, cover, waiting: loading, ...host.heading(), list: host.list(), track: host.track() });
+    const timing = () => ({ zoom: host.size(), clip, rate, duration: duration(), offset: host.offset(), kind, deep: kind === 'depth', turn: kind === 'depth' ? host.turn() : null });
+    const makeScene = (canvas) => createScene({ canvas, art: host.createArt, mural: host.createMural, cover, waiting: loading, ...host.heading(), list: host.list(), track: host.track() });
 
     /* ── a janela da barra ampliada ──
        view é o que aparece agora e goal, para onde ela vai. byHand fica ligado quando a
@@ -893,15 +917,15 @@ window.LyricsVideo = (() => {
     }
 
     function look(value) {
-      deep = value;
-      for (const button of el.looks.children) button.setAttribute('aria-pressed', String((button.dataset.deep === 'yes') === deep));
+      kind = value;
+      for (const button of el.looks.children) button.setAttribute('aria-pressed', String(button.dataset.look === kind));
     }
     // A prévia passa de uma animação para a outra: o último quadro some por cima da nova.
     const VEIL_MS = 300;
     let veil = null;
     for (const button of el.looks.children) button.addEventListener('click', () => {
-      const value = button.dataset.deep === 'yes';
-      if (value !== deep) keepLast();
+      const value = button.dataset.look;
+      if (value !== kind) keepLast();
       look(value);
     });
     function keepLast() {
@@ -1042,7 +1066,7 @@ window.LyricsVideo = (() => {
       before = host.region();
       mark = host.regionStart();
       song = host.song();
-      look(host.view() === 'depth');
+      look(host.view() === 'column' ? 'line' : host.view());
       el.root.hidden = false;
       say();
       const length = before ? V.span(before, rate) : 0;

@@ -3551,6 +3551,9 @@ html:has(.lyrics.is-on) { overflow: hidden; }
 
 /* fundo: tela pequena desenhada por lyrics.js e ampliada aqui */
 .lyrics__art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* palavras em movimento: ocupam a tela toda, atrás dos controles */
+.lyrics__mural { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; transition: opacity 260ms var(--ease-sway); }
+.lyrics[data-moving] .lyrics__mural { opacity: 1; }
 
 /* música */
 .lyrics__side {
@@ -3886,7 +3889,7 @@ button.lyrics__row:focus-visible > span { opacity: 1; filter: blur(0); box-shado
 @media (hover: hover) { .clip__touch { display: none; } }
 @media (hover: none) { .clip__mouse { display: none; } }
 .clip__lengths { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
-.clip__looks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.clip__looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .clip__lengths [aria-pressed='true'] { --btn-bg: #fff; --btn-text: #000; --btn-hover-bg: #fff; --btn-hover-text: #000; }
 .clip__progress { display: block; height: 2px; overflow: hidden; background: rgb(255 255 255 / 0.2); }
 .clip__progress i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; scale: 0 1; }

@@ -15,6 +15,7 @@ window.LyricsView = (() => {
   const Model = window.LyricsModel;
   const Motion = window.Motion;
   const Orbit = window.LyricsOrbit;
+  const Mural = window.LyricsMural;
   const $ = (id) => document.getElementById(id);
   const { LEAD } = Model;       // a cor começa a mudar um pouco antes da voz
   const FREE_MS = 4000;         // quem rolou a letra tem este tempo para ler
@@ -197,7 +198,7 @@ window.LyricsView = (() => {
            time(), duration(), rate(), playing(), seek(t), view(), setView(v), views [[id, nome]], onOpen(), onClose() */
   function create(host) {
     const el = {
-      root: $('lyrics'), art: $('lyricsArt'), cover: $('lyricsCover'), coverImage: $('lyricsCoverImage'),
+      root: $('lyrics'), art: $('lyricsArt'), mural: $('lyricsMural'), cover: $('lyricsCover'), coverImage: $('lyricsCoverImage'),
       title: $('lyricsTitle'), artist: $('lyricsArtist'), text: $('lyricsText'),
       line: $('lyricsLine'), lineText: $('lyricsLineText'), stage: $('lyricsStage'), view: $('lyricsView'), said: $('lyricsSaid'), saidText: $('lyricsSaidText'), tools: $('lyricsTools'), controls: $('lyrics').querySelector('.lyrics__controls'),
       earlier: $('lyricsEarlier'), later: $('lyricsLater'), offset: $('lyricsOffset'), change: $('lyricsChange'),
@@ -548,7 +549,13 @@ window.LyricsView = (() => {
       listen(waiting || el.root.dataset.mode === 'clip' ? 6 : 1.5);
       if (el.root.dataset.mode === 'clip') { video.frame(); return; }
       if (!synced || !nodes.length || el.root.dataset.mode !== 'text') return;
-      if (lineView()) { paintLine(now); paintDepth(now, dt); paintFinale(now); return; }
+      if (moving !== wantsMoving()) layout(); // a preferência de movimento pode mudar com a letra aberta
+      if (lineView()) {
+        if (moving) paintMoving(now); else paintLine(now);
+        paintDepth(now, dt);
+        paintFinale(now);
+        return;
+      }
       const next = Model.cueRow(list, clock() + LEAD * host.rate(), host.rate());
       if (next !== active) {
         const left = nodes[active];
@@ -628,7 +635,7 @@ window.LyricsView = (() => {
     function paintFinale(now) {
       const last = list.length - 1;
       const { layer } = shown;
-      const node = lineView() ? (shown.row === last && !shown.out && now >= layer.ready ? layer.el : null)
+      const node = moving ? null : lineView() ? (shown.row === last && !shown.out && now >= layer.ready ? layer.el : null)
         : active === last ? nodes[last].el : null;
       const on = node && clock() >= Model.finaleAt(list, host.duration() + (record?.offset || 0), host.rate());
       if (lit && lit.el !== (on ? node : null)) unlight(true);
@@ -736,7 +743,7 @@ window.LyricsView = (() => {
       shown = { row, out: false, layer: null };
       straighten();
       el.lineText.textContent = item && !item.gap ? item.text : '';
-      if (!item) return;
+      if (!item || (moving && !item.gap)) return; // quem desenha a frase é paintMoving()
       const node = document.createElement('div');
       node.className = item.gap ? 'lyrics__shown lyrics__row--gap' : 'lyrics__shown';
       el.stage.append(node);
@@ -800,6 +807,113 @@ window.LyricsView = (() => {
       else if (stale() && !shown.out && !leavingSoon(cue.row, time)) { leaveLine(SWAP_MS, true); showLine(cue.row, true); }
       if (shown.layer?.dots && !shown.out) paintGap(shown.layer, list[shown.row], now);
       for (const layer of layers) if (layer.pieces && !layer.jumped) tell(layer, layer.pieces, now);
+    }
+
+    /* ── palavras em movimento ──
+       As cenas e o desenho ficam em lyrics-mural.js. Aqui ficam o tempo, o tamanho da tela e
+       a passagem suave quando a música salta. Os três pontos são os mesmos da linha única. */
+    let moving = false;
+    let mural = null;         // o filme desta letra, neste tamanho de tela
+    let ink = false;          // a fonte já carregou
+    let at = null;            // o último quadro: { time, now }
+    let veil = null;          // o quadro de antes de um salto, que some por cima do novo
+    const VEIL = 0.24;
+    let fine = 1;             // nitidez: baixa se o computador não acompanha
+    let dropTimer = 0;
+    let sized = { width: 0, height: 0, since: 0 };
+    const rested = () => ({ quick: 1 / 60, slow: 1 / 60, best: 1, count: 0, late: 0, done: false });
+    let pulse = rested();     // o ritmo dos quadros, em segundos
+    const FONT = `700 100px ${getComputedStyle(document.documentElement).getPropertyValue('--font-display')}`;
+    const ruler = document.createElement('canvas').getContext('2d');
+    document.fonts.load(FONT).catch(() => {}).then(() => { ink = true; });
+    const wantsMoving = () => el.root.dataset.mode === 'text' && synced && host.view() === 'moving' && !reduced();
+    const sheet = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+    function makeMural(options) {
+      ruler.font = FONT;
+      return Mural.create({ measure: (text) => ruler.measureText(text), font: FONT, canvas: sheet, list, ...options });
+    }
+    function setMoving(value) {
+      moving = value;
+      el.root.toggleAttribute('data-moving', moving);
+      at = veil = null;
+      // A imagem some por CSS; depois disso, a memória dela é devolvida.
+      clearTimeout(dropTimer);
+      if (!moving) dropTimer = setTimeout(dropMural, 320);
+      // Os três pontos continuam na tela; uma frase dá lugar à outra forma de ver.
+      if (shown.layer?.dots && !shown.out) return;
+      if (shown.layer && !shown.out) leaveLine(SWAP_MS, true);
+      shown = { row: -1, out: false, layer: null };
+    }
+    function dropMural() {
+      mural = at = veil = null;
+      fine = 1;
+      pulse = rested();
+      el.mural.width = el.mural.height = 1;
+    }
+    function keepFrame(now) {
+      const last = sheet(el.mural.width, el.mural.height);
+      if (at) last.getContext('2d').drawImage(el.mural, 0, 0);
+      veil = { last, from: now };
+    }
+    /* Sem placa de vídeo, a tela cheia pesa. Se os quadros demoram bem mais que os melhores
+       desta tela, a imagem fica um pouco menor. Se nem na metade adianta, a causa é outra,
+       como um monitor mais lento, e a nitidez volta. */
+    function watch(dt) {
+      if (pulse.done || !(dt > 0.003) || dt > 0.25) return;
+      pulse.quick += (dt - pulse.quick) * 0.15;
+      pulse.slow += (dt - pulse.slow) * 0.04;
+      if (++pulse.count < 40) return;
+      pulse.best = Math.min(pulse.best, pulse.quick);
+      if (pulse.slow <= pulse.best * 1.3) return;
+      if (!pulse.late) pulse.late = pulse.slow;
+      if (fine > 0.5) fine = Math.max(0.5, fine * 0.8);
+      else { pulse.done = true; if (pulse.slow > pulse.late * 0.85) fine = 1; }
+      pulse.count = 0;
+    }
+    function paintMoving(now) {
+      const rate = host.rate();
+      let row = Model.cueRow(list, clock() + LEAD * rate, rate);
+      // A primeira palavra começa a vir antes da voz: os pontos saem mais cedo.
+      if (list[row]?.gap && list[row + 1] && list[row + 1].t - clock() < 0.42 * rate) row++;
+      if (row !== shown.row) showLine(row);
+      if (shown.layer?.dots) paintGap(shown.layer, list[shown.row], now);
+      const { clientWidth: width, clientHeight: height } = el.mural;
+      if (!ink || !width || !height) return;
+      // Numa tela muito grande, menos pixels: as letras são grandes e a diferença não aparece.
+      const k = Math.min(2, devicePixelRatio || 1, Math.sqrt(3.7e6 / (width * height))) * fine;
+      const time = voiceAt(now);
+      if (at) watch(now - at.now);
+      if (sized.width !== width || sized.height !== height) sized = { width, height, since: now };
+      const size = Math.min(1, host.size());
+      const fresh = !mural || mural.list !== list;
+      // Enquanto a janela muda de tamanho, o desenho só encolhe ou cresce junto.
+      const changed = !fresh && (mural.size !== size || !mural.fits(rate)
+        || ((mural.width !== width || mural.height !== height) && now - sized.since > 0.15));
+      const jumped = !at || Math.abs(time - at.time) > 0.1 + 3 * rate * Math.min(0.1, now - at.now);
+      // Arrastando a barra, os saltos vêm um atrás do outro: a passagem que já começou vai até o fim.
+      if ((changed || jumped) && !veil) keepFrame(now);
+      if (fresh || changed) mural = makeMural({ width, height, rate, size });
+      mural.tune(rate);
+      const [w, h] = [Math.round(width * k), Math.round(height * k)];
+      if (el.mural.width !== w || el.mural.height !== h) { el.mural.width = w; el.mural.height = h; }
+      const c = el.mural.getContext('2d');
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, w, h);
+      const fit = Math.min(width / mural.width, height / mural.height);
+      mural.draw(c, { time, sway: now, k: k * fit, x: (width / fit - mural.width) / 2, y: (height / fit - mural.height) / 2 });
+      at = { time, now };
+      const p = veil ? (now - veil.from) / VEIL : 1;
+      if (p >= 1) { veil = null; mural.warm(time, k, 3, () => performance.now()); return; }
+      const shift = p * p * (3 - 2 * p);
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalCompositeOperation = 'destination-in';
+      c.fillStyle = `rgb(0 0 0 / ${shift})`;
+      c.fillRect(0, 0, w, h);
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = 1 - shift;
+      c.drawImage(veil.last, 0, 0, w, h);
+      c.restore();
     }
 
     /* ── profundidade ──
@@ -898,6 +1012,7 @@ window.LyricsView = (() => {
       const clip = el.root.dataset.mode === 'clip';
       const line = !form && !clip && synced && host.view() !== 'column';
       deep = line && host.view() === 'depth';
+      if (moving !== wantsMoving()) setMoving(!moving);
       const lost = line && el.text.contains(document.activeElement);
       el.root.dataset.view = line ? 'line' : 'column';
       el.text.hidden = form || clip || line;
@@ -938,7 +1053,7 @@ window.LyricsView = (() => {
       if (el.root.dataset.mode !== 'text') return;
       const size = Math.max(0.7, Math.min(1.5, host.size() + step * 0.05));
       host.setSize(size);
-      notice(`Tamanho ${Math.round(size * 100)}%`);
+      notice(`Tamanho ${Math.round(size * 100)}%${moving && size > 1 ? '. Nesta forma, a letra já ocupa a tela' : ''}`);
     }
     /* Entre a coluna e a linha única, o que está na tela some antes, e a coluna volta
        aos poucos. Trocando de novo no meio, vale a última escolha. */
@@ -1117,6 +1232,7 @@ window.LyricsView = (() => {
     const video = window.LyricsVideo.create({
       ...host,
       createArt,
+      createMural: makeMural,
       holdable,
       list: () => list,
       offset: () => record?.offset || 0,
@@ -1416,6 +1532,7 @@ window.LyricsView = (() => {
       settleClosed = () => {
         cancelAnimationFrame(raf);
         nodes.forEach(settle);
+        dropMural();
         hideVideo?.();
       };
       delete el.root.dataset.idle;

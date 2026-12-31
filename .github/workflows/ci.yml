@@ -82,7 +82,7 @@ jobs:
       - name: Check JavaScript syntax
         shell: bash
         run: |
-          for file in app.js core.js dots.js graph-engine.js library.js lyrics-model.js lyrics-orbit.js lyrics-video.js lyrics.js modal.js motion.js remote-import.js scope-view.js scope-win.js settings.js startup.js theme-boot.js video-model.js visualizers.js; do
+          for file in app.js core.js dots.js graph-engine.js library.js lyrics-model.js lyrics-mural.js lyrics-orbit.js lyrics-video.js lyrics.js modal.js motion.js remote-import.js scope-view.js scope-win.js settings.js startup.js theme-boot.js video-model.js visualizers.js; do
             node --check "$file"
           done
 

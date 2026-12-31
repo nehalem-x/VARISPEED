@@ -1,0 +1,157 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Model = require('../lyrics-model.js');
+const Mural = require('../lyrics-mural.js');
+
+/* Medidas parecidas com as da fonte do app, em 100 px. */
+const WIDE = { i: 26, l: 26, j: 28, t: 38, f: 36, r: 40, m: 90, w: 84, ' ': 28 };
+const measure = (text) => ({ width: [...text].reduce((sum, char) => sum + (WIDE[char] ?? (/[\u3000-\u9fff]/.test(char) ? 100 : 60)), 0), actualBoundingBoxAscent: 72, actualBoundingBoxDescent: 18 });
+const stamp = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+/* Versos inventados: [texto, segundos por palavra, silêncio depois]. */
+function song(verses, { words = true } = {}) {
+  let t = 1;
+  const text = verses.map(([line, step, rest]) => {
+    const all = line.split(' '), from = t;
+    const marked = all.map((word) => { const at = t; t += step * (0.6 + word.length / 12); return `<${stamp(at)}>${word}`; });
+    const out = `[${stamp(from)}]${words ? `${marked.join(' ')}<${stamp(t)}>` : line}`;
+    t += rest;
+    return out;
+  });
+  return Model.rows(Model.parse(text.join('\n')).lines);
+}
+const LINES = [
+  ['hoje a rua é nossa', 0.36, 0.5], ['pode chamar todo mundo', 0.4, 0.6], ['que a noite começou agora', 0.33, 0.5], ['ninguém vai dormir cedo', 0.38, 0.7],
+  ['acende a luz do quintal e aumenta esse som', 0.3, 0.7], ['vem', 0.6, 0.4], ['vem comigo', 0.5, 1], ['o vento bate na janela', 0.5, 0.6], ['e a cidade inteira escuta', 0.45, 0.6],
+];
+const COMMON = [...LINES, ...LINES.map(([line, step, rest]) => [line.split(' ').reverse().join(' '), step, rest])];
+const FAST = [['acorda cedo corre pega o trem das seis e meia', 0.2, 0.2], ['troca o passo troca a rua troca tudo que incomoda', 0.2, 0.2], ['fala baixo pensa alto junta a turma e vem pra roda', 0.19, 0.2], ['ninguém para', 0.25, 0.3], ['bate palma bate o pé que o chão balança', 0.22, 0.3]];
+const SLOW = [['quando a chuva parar', 1, 1.2], ['eu volto', 1.4, 1.2], ['extraordinariamente devagar', 1.2, 1.2], ['a janela ainda guarda o cheiro do café', 0.8, 1]];
+const film = (list, options = {}) => Mural.create({ list, width: 1920, height: 1080, measure, ...options });
+
+test('toda palavra da letra vira uma palavra da animação, na ordem', () => {
+  for (const words of [true, false]) {
+    const scenes = Mural.cast(song(COMMON, { words }));
+    const said = scenes.flatMap((scene) => (scene.path === Mural.BLOCK ? scene.lines.flat() : scene.lines[0].flatMap((unit) => unit.words)));
+    assert.equal(said.map((word) => word.text).join(' '), COMMON.map(([line]) => line).join(' '));
+    said.reduce((before, word) => { assert.ok(word.s > before, `${word.text} em ${word.s}`); return word.s; }, 0);
+  }
+});
+
+test('as cenas vizinhas têm movimentos diferentes, e os nove aparecem antes de repetir o ciclo', () => {
+  const scenes = Mural.cast(song([...COMMON, ...COMMON, ...COMMON]));
+  scenes.reduce((before, { path }) => { assert.notEqual(path, before); return path; }, '');
+  const others = scenes.map(({ path }) => path).filter((path) => path !== Mural.BLOCK);
+  assert.ok(others.length >= 8);
+  assert.equal(new Set(others.slice(0, 8)).size, 8);
+  assert.ok(scenes.some(({ path }) => path === Mural.BLOCK));
+  // Músicas diferentes não abrem todas do mesmo jeito.
+  const first = new Set(Array.from({ length: 12 }, (_, i) => Mural.cast(song([[`verso número ${'abcdefghijkl'[i]}`, 0.5, 1]]))[0].path));
+  assert.ok(first.size > 3, [...first].join());
+});
+
+test('nenhuma entrada se repete em seguida, e as dez existem', () => {
+  assert.equal(Mural.NAMES.length, 10);
+  const made = film(song([['vem', 0.6, 2.5], ['vem', 0.6, 2.5], ['agora', 0.6, 2.5], ...COMMON, ...COMMON]));
+  const names = made.film.flatMap((scene) => made.lay(scene).words.map((word) => word.name));
+  names.reduce((before, name, i) => { assert.notEqual(name, before, `palavra ${i}`); return name; }, '');
+  assert.equal(new Set(names).size, 10);
+});
+
+const FRAMES = { deitado: [1920, 1080], 'em pé': [1080, 1180], celular: [375, 812], baixo: [844, 390] };
+for (const [frame, [width, height]] of Object.entries(FRAMES)) test(`quadro ${frame}: cada palavra está inteira e legível quando é cantada`, () => {
+  for (const [name, list, rate] of [['comum', song(COMMON), 1], ['sem marcas', song(COMMON, { words: false }), 1], ['rápida', song(FAST), 1], ['lenta', song(SLOW), 1], ['acelerada', song(COMMON), 1.35], ['desacelerada', song(COMMON), 0.7]]) {
+    const made = film(list, { width, height, rate });
+    const all = made.film.flatMap((scene, id) => made.lay(scene).words.map((word, i) => ({ id, i, word, next: scene.words[i + 1]?.t ?? word.end + 0.3 })));
+    const bad = all.filter(({ id, i, word, next }) => {
+      const t = word.t + Math.min(0.25, (next - word.t) * 0.8);
+      const own = made.quads(t * rate).filter((l) => l.id === id && l.w === i);
+      const out = Math.max(...own.flatMap((l) => l.q.map(([x, y]) => Math.max(-x, x - width, -y, y - height))));
+      return own.length !== word.form.letters.length || out > 0.02 * width || Math.min(...own.map((l) => l.alpha)) < 0.35;
+    });
+    assert.ok(bad.length <= all.length * 0.03, `${name}: ${bad.map(({ word, id }) => `${word.text} (${made.film[id].path})`).join(', ')}`);
+  }
+});
+
+test('nenhuma letra salta de um quadro para o outro', () => {
+  for (const [rate, list] of [[1, song(COMMON)], [1, song(FAST)], [0.8, song(SLOW)]]) {
+    const made = film(list, { rate });
+    let before = new Map();
+    for (let t = 0; t < 45; t += 1 / 60) {
+      const now = new Map();
+      for (const l of made.quads(t * rate, t)) {
+        const key = `${l.id} ${l.w} ${l.i}`, was = before.get(key);
+        if (was) {
+          l.v = [l.x - was.x, l.y - was.y];
+          assert.ok(Math.abs(l.alpha - was.alpha) < 0.16, `luz em ${t}`);
+          if (was.v && l.alpha > 0.15) assert.ok(Math.hypot(l.v[0] - was.v[0], l.v[1] - was.v[1]) < 10, `${made.film[l.id].path} em ${t}`);
+        } else assert.ok(l.alpha < 0.12, `nasceu de uma vez em ${t}`);
+        now.set(key, l);
+      }
+      before = now;
+    }
+  }
+});
+
+test('mudar a velocidade aos poucos não move as letras de lugar', () => {
+  const made = film(song(COMMON));
+  let before = null;
+  for (let i = 0; i <= 60; i++) {
+    const rate = 1 - i * 0.002, time = 9 + i / 60 * rate;
+    made.tune(rate);
+    const now = new Map(made.quads(time, i / 60).map((l) => [`${l.id} ${l.w} ${l.i}`, l]));
+    if (before) for (const [key, l] of now) if (before.has(key) && l.alpha > 0.2) assert.ok(Math.hypot(l.x - before.get(key).x, l.y - before.get(key).y) < 45, key);
+    before = now;
+  }
+  assert.ok(made.fits(1.1) && !made.fits(1.6));
+});
+
+test('o trecho do vídeo mostra as mesmas cenas da letra inteira', () => {
+  const list = song(COMMON), whole = film(list), cut = film(list), rows = list.filter((row) => !row.gap);
+  const [from, until] = [rows[4].t, rows[8].t - 0.001];
+  cut.limit(from, until);
+  const said = (made, t) => made.quads(t).filter((l) => l.alpha > 0.3).map((l) => made.film[l.id].words[l.w]);
+  let seen = 0;
+  for (let t = from + 0.6; t < rows[7].t; t += 0.1) {
+    const [a, b] = [said(whole, t), said(cut, t)].map((words) => words.filter((word) => word.s >= from && word.s <= until).map((word) => word.text).join());
+    assert.equal(b, a, `em ${t}`);
+    seen += b.length;
+  }
+  assert.ok(seen > 0);
+  for (let t = from; t < until + 6; t += 0.1) for (const word of said(cut, t)) assert.ok(word.s <= until, word.text);
+  assert.ok(said(cut, until + 5).length > 0, 'a última cena do trecho fica até o fim');
+});
+
+test('antes de um trecho sem voz a cena sai; no fim da música, a última fica', () => {
+  const list = song([['a casa dorme', 0.5, 9], ['e o dia chega', 0.5, 1]]);
+  const gap = list.find((row) => row.gap), made = film(list);
+  assert.ok(gap);
+  assert.equal(made.film.length, 2);
+  assert.equal(made.quads(gap.t + 0.6).length, 0);
+  assert.ok(made.quads(list.at(-1).t + 60).length > 0);
+});
+
+test('japonês se divide em palavras, árabe corre da direita para a esquerda', () => {
+  const [scene] = Mural.cast(Model.rows(Model.parse('[00:01.00]夜の街を歩いて行く。\n[00:06.00]夢').lines));
+  const text = (scene.path === Mural.BLOCK ? scene.lines.flat() : scene.lines[0].flatMap((unit) => unit.words)).map((word) => word.text);
+  assert.ok(text.length > 3, text.join('|'));
+  assert.ok(text.join('').startsWith('夜の街を歩いて行く。'));
+  for (let i = 0; i < 9; i++) {
+    const made = film(Model.rows(Model.parse(`[00:01.00]البيت ${'ا'.repeat(i + 1)} الكبير`).lines)), { path } = made.film[0];
+    if (!['fita', 'onda', 'roda', Mural.BLOCK].includes(path)) continue;
+    const { words } = made.lay(made.film[0]);
+    assert.ok(words[0].x + (words[0].ox || 0) > words.at(-1).x + (words.at(-1).ox || 0), path);
+  }
+});
+
+test('sílabas marcadas formam uma palavra só, e a tradução fica de fora', () => {
+  const list = Model.rows(Model.parse('[00:01.00]<00:01.00>can<00:01.40>ta <00:02.00>mais<00:02.50>\n[00:01.00]sing more\n[00:05.00]fim').lines);
+  const [scene] = Mural.cast(list), words = scene.path === Mural.BLOCK ? scene.lines.flat() : scene.lines[0].flatMap((unit) => unit.words);
+  assert.deepEqual(words.slice(0, 2).map((word) => [word.text, word.s]), [['canta', 1], ['mais', 2]]);
+  assert.ok(!words.some((word) => word.text === 'sing'));
+});
+
+test('letra vazia, símbolos soltos e marcas no mesmo instante não quebram a conta', () => {
+  assert.equal(film([]).quads(3).length, 0);
+  const made = film(Model.rows(Model.parse('[00:01.00]♪\n[00:01.10]<00:01.10>um <00:01.10>dois <00:01.10>três\n[00:02.00]...').lines));
+  for (let t = 0; t < 6; t += 0.05) for (const l of made.quads(t)) assert.ok(Number.isFinite(l.x + l.y + l.tall + l.alpha));
+});

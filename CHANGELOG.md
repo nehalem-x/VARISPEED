@@ -1,5 +1,11 @@
 # Registro de mudanças
 
+## Dezembro de 2026: palavras em movimento
+
+- Uma quarta forma de ver a letra: cada palavra entra do seu jeito quando é cantada, e a câmera muda de movimento a cada trecho. `V` ou Configurações → Visual → Letra da música.
+- São nove movimentos de câmera e dez entradas de palavra. A mesma música sai sempre igual, e outra letra começa por outro movimento.
+- "Criar vídeo" tem a mesma animação no botão "Em movimento".
+
 ## Dezembro de 2026: navegador que abria sozinho
 
 - Com a conta do YouTube conectada, colar um link não abre mais um navegador a cada vez. Ele só abre se o YouTube reconhecer a conta e recusar o áudio, e, se for fechado ou falhar, não volta até o app reiniciar.

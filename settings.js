@@ -127,7 +127,7 @@ window.Settings = (() => {
       id: 'lyrics', title: 'Letra da música',
       fields: [
         { k: 'lyrics.view', t: 'select', label: 'Exibição', d: 'column',
-          opts: [['column', 'Coluna'], ['line', 'Uma linha por vez'], ['depth', 'Uma linha com profundidade']] },
+          opts: [['column', 'Coluna'], ['line', 'Uma linha por vez'], ['depth', 'Uma linha com profundidade'], ['moving', 'Palavras em movimento']] },
         { k: 'lyrics.size', t: 'range', label: 'Tamanho', d: 100, min: 70, max: 150, step: 5,
           fmt: (v) => `${v}%`, bounds: true },
         { k: 'lyrics.motion', t: 'select', label: 'Movimento com profundidade', d: 'own',
@@ -317,6 +317,7 @@ window.Settings = (() => {
       column: 'A coluna mostra a letra toda e acompanha a linha cantada.',
       line: '“Uma linha por vez” mostra só a linha atual, no centro da tela. Precisa de uma letra com marcação de tempo.',
       depth: 'Na linha com profundidade, as palavras vêm para a frente e a câmera balança. Precisa de uma letra com marcação de tempo.',
+      moving: 'Em “Palavras em movimento”, cada palavra entra de um jeito quando é cantada, e a câmera muda de movimento a cada trecho. Precisa de uma letra com marcação de tempo. Acima de 100%, o tamanho não muda: a letra já ocupa a tela.',
     },
     'lyrics.motion': {
       own: 'As linhas vizinhas viram para lados opostos, e cada uma tem um movimento próprio.',
