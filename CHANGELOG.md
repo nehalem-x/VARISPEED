@@ -1,5 +1,9 @@
 # Registro de mudanças
 
+## Dezembro de 2026: letra mais junto da voz
+
+- Quando a letra escolhida na busca não tem o tempo das palavras, o app usa o de outra cópia da mesma letra, se os versos e os tempos baterem. Mais músicas passam a acompanhar palavra por palavra. Nas letras já guardadas, é preciso buscar e escolher de novo.
+
 ## Dezembro de 2026: palavras em movimento
 
 - Uma quarta forma de ver a letra: cada palavra entra do seu jeito quando é cantada, e a câmera muda de movimento a cada trecho. `V` ou Configurações → Visual → Letra da música.

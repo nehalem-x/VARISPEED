@@ -296,6 +296,46 @@ test('resultados: tempos diferentes no meio não são cópia, e fica a que combi
   const near = L.arrange([found({ id: 1, synced: timed, duration: 204 }), found({ id: 2, title: 'Noite Clara (Ao Vivo)', synced: timed, duration: 202.9 })], song);
   assert.deepEqual([ids(near.best), ids(near.others)], [[2], []]);
 });
+test('resultados: a letra sem tempo por palavra usa os tempos de outra cópia', () => {
+  const song = { title: 'Noite Clara', artist: 'Banda X', duration: 200 };
+  const lent = '[00:03.00]<00:03.00>Voce <00:03.40>vai <00:03.90>cantar<00:04.60>\n[00:07.00]<00:07.00>até <00:07.50>amanhã<00:08.30>\n[00:11.00]<00:11.00>Voce <00:11.30>vai <00:11.60>cantar<00:12.20>\n[00:15.00]<00:15.00>fim <00:15.00>de <00:15.00>tarde';
+  const plain = '[00:01.10]Você vai cantar,\n[00:01.10]you will sing\n[00:04.90]Até amanhã\n[00:09.00]Você vai cantar!\n[00:13.00]Fim de tarde';
+  const [done] = L.complete([found({ id: 1, synced: plain }), found({ id: 2, synced: lent, words: true, duration: 208 })]);
+  assert.equal(done.words, true);
+  const { lines } = L.parse(done.synced);
+  // Fica a escrita da letra escolhida, e a tradução continua sem marca.
+  assert.deepEqual(lines.map((line) => line.text), ['Você vai cantar,\nyou will sing', 'Até amanhã', 'Você vai cantar!', 'Fim de tarde']);
+  assert.deepEqual(lines[0].words.map((word) => [word.t, lines[0].text.slice(word.from, word.to)]), [[1, 'Você'], [1.4, 'vai'], [1.9, 'cantar,']]);
+  assert.equal(lines[0].words[2].end, 2.6);
+  // O refrão pega os tempos da vez certa, e marcas no mesmo instante não servem.
+  assert.deepEqual(lines[2].words.map((word) => word.t), [9, 9.3, 9.6]);
+  assert.equal(lines[3].words, undefined);
+  assert.equal(lines[3].t, 13);
+  const { best } = L.arrange([found({ id: 1, synced: plain }), found({ id: 2, synced: lent, words: true, duration: 208 })], song);
+  assert.deepEqual(best.map((item) => [item.result.id, item.kind]), [[1, 'words']]);
+});
+test('resultados: pontuação, fim do verso e tradução sobrevivem ao empréstimo', () => {
+  const lent = '[00:10.00]<00:10.00>love <00:14.00>yeah <00:15.00>cause <00:18.00>you<00:19.00>\n[00:10.00]amor\n[00:20.00]<00:20.00>hello <00:21.00>there\n[00:20.00]olá\n[00:25.00]<00:25.00>good <00:26.00>night';
+  const plain = "[00:10.00]love (yeah) 'cause you\n[00:20.00]hello there\n[00:25.00]good night\n[00:30.00]na na<00:36.00>";
+  const { lines } = L.parse(L.complete([found({ synced: plain }), found({ id: 2, synced: lent, words: true })])[0].synced);
+  assert.deepEqual(lines[0].words.map((word) => [word.t, lines[0].text.slice(word.from, word.to)]), [[10, 'love'], [14, '(yeah)'], [15, "'cause"], [18, 'you']]);
+  assert.deepEqual(lines[1].words.map((word) => word.t), [20, 21]);
+  // Um sinal com tempo próprio não toma o tempo da palavra, e o fim que só a letra escolhida tem continua.
+  const other = L.parse(L.complete([found({ synced: '[00:01.00]Rock & roll\n[00:04.00]um dois\n[00:07.00]três quatro<00:12.00>' }), found({ id: 2, words: true, synced: '[00:01.00]<00:01.00>rock <00:01.50>& <00:01.90>roll\n[00:04.00]<00:04.00>um <00:04.50>dois\n[00:07.00]<00:07.00>três <00:07.50>quatro' })])[0].synced).lines;
+  assert.deepEqual(other[0].words.map((word) => [word.t, other[0].text.slice(word.from, word.to)]), [[1, 'Rock &'], [1.9, 'roll']]);
+  assert.equal(other[2].end, 12);
+  assert.equal(lines[3].end, 36);
+  assert.equal(lines[3].words, undefined);
+});
+test('resultados: letra diferente ou com tempos que não batem fica como veio', () => {
+  const lent = '[00:03.00]<00:03.00>um <00:03.40>verso\n[00:07.00]<00:07.00>outro <00:07.50>verso\n[00:20.00]<00:20.00>mais <00:20.50>um';
+  for (const synced of ['[00:01.00]nada\n[00:05.00]igual\n[00:09.00]aqui', '[00:01.00]um verso\n[00:09.00]outro verso\n[00:16.00]mais um', '']) {
+    const list = [found({ id: 1, synced }), found({ id: 2, synced: lent, words: true })];
+    assert.equal(L.complete(list)[0], list[0]);
+  }
+  const alone = [found({ id: 1 })];
+  assert.equal(L.complete(alone), alone);
+});
 test('nomes trocados no título do vídeo voltam para o lugar', () => {
   const song = { title: 'Banda X', artist: 'Noite Clara', duration: 200 };
   assert.deepEqual(L.orient([found({}), found({ title: 'Outra' })], song), { title: 'Noite Clara', artist: 'Banda X', duration: 200 });

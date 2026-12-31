@@ -299,13 +299,97 @@
     return song.artist && !fits(song) && fits(turned) ? turned : song;
   }
 
+  /* ── o tempo das palavras vem de outra cópia ──
+     O banco guarda a mesma letra várias vezes, e às vezes só uma das cópias tem o tempo de
+     cada palavra. Quando os versos das duas batem, os tempos passam para a letra que não
+     tem. shift é quanto uma cópia está adiantada em relação à outra. */
+  const SAME = 0.4;             // segundos que o começo do mesmo verso pode variar entre as cópias
+  const COVER = 0.6;            // parte dos versos que precisa bater
+  const sign = (text) => /[\p{L}\p{N}]/u.test(text);
+  // Todas as marcas quase no mesmo instante não dizem o tempo de cada palavra.
+  const paced = (words) => words.length === 1 || words.at(-1).t - words[0].t > 0.05 * words.length;
+  function lender(lines) {
+    const verses = new Map();
+    let found = 0;
+    for (const line of lines) {
+      // A tradução que divide o tempo com o verso fica de fora.
+      const text = line.text.split('\n')[0], words = (line.words || []).filter((word) => word.from < text.length);
+      const key = words.length && paced(words) && fold(text);
+      if (!key) continue;
+      const same = verses.get(key) || [];
+      if (same.length < 20) same.push({ t: line.t, end: line.end, text, words });
+      verses.set(key, same);
+      found++;
+    }
+    return found && verses;
+  }
+  function lend(lines, verses) {
+    const pairs = lines.flatMap((line) => (line.text ? (verses.get(fold(line.text.split('\n')[0])) || []).map((from) => from.t - line.t) : [])).sort((a, b) => a - b);
+    let most = 0, shift = 0;
+    for (let i = 0, j = 0; i < pairs.length; i++) {
+      while (pairs[i] - pairs[j] > SAME) j++;
+      if (i - j + 1 > most) { most = i - j + 1; shift = pairs[(i + j) >> 1]; }
+    }
+    const sung = lines.filter((line) => line.text).length;
+    const from = lines.map((line) => (line.text && !line.words && (verses.get(fold(line.text.split('\n')[0])) || []).find((other) => Math.abs(other.t - line.t - shift) <= SAME)) || null);
+    const count = from.filter(Boolean).length;
+    return count >= 3 && count >= COVER * sung ? { from, shift, count } : null;
+  }
+  const mark = (t) => { const all = Math.max(0, Math.round(t * 1000)); return `${String(Math.floor(all / 60000)).padStart(2, '0')}:${String(Math.floor(all / 1000) % 60).padStart(2, '0')}.${String(all % 1000).padStart(3, '0')}`; };
+  // Um verso de volta para LRC, com as marcas e o fim que ele já tinha.
+  function written({ t, end, text, words = [] }) {
+    const [first] = text.split('\n');
+    return text.split('\n').map((part, n) => {
+      const mine = n ? [] : words.filter((word) => word.from < first.length);
+      const sung = mine.length ? mine.map((word, i) => `<${mark(word.t)}>${first.slice(i ? word.from : 0, mine[i + 1]?.from)}${word.end > word.t && !(word.end >= mine[i + 1]?.t) ? `<${mark(word.end)}>` : ''}`).join('') : part;
+      return `[${mark(t)}]${sung}${!n && end > t && part && !(mine.at(-1)?.end > mine.at(-1)?.t) ? `<${mark(end)}>` : ''}`;
+    }).join('\n');
+  }
+  function withTimes(lines, { from, shift }) {
+    return lines.map((line, i) => {
+      const [first, ...rest] = line.text.split('\n'), other = from[i];
+      if (!other) return written(line);
+      const { text, words } = other;
+      // A escrita que fica é a da letra escolhida: cada marca vai para a mesma letra, contando só letras e números.
+      const spots = [...first.matchAll(/./gu)].filter(([char]) => sign(char)).map(({ index }) => index);
+      const fits = spots.length === [...text].filter(sign).length;
+      const base = fits ? first : text;
+      // O parêntese ou apóstrofo colado antes da palavra vai junto com ela.
+      const open = (spot) => { const start = first.slice(0, spot).search(/\S+$/); return start >= 0 && !sign(first.slice(start, spot)) ? start : spot; };
+      const at = (word) => (fits && first !== text ? open(spots[[...text.slice(0, word.from)].filter(sign).length] ?? first.length) : word.from);
+      const cuts = words.map((word, n) => ({ ...word, at: n ? at(word) : 0 }))
+        // Um sinal solto, como "&", cai no mesmo lugar da palavra seguinte: vale a marca da palavra.
+        .filter((word, n, all) => !n || (word.at > 0 && word.at !== all[n + 1]?.at));
+      // O verso começa com a primeira palavra, sem passar na frente dos vizinhos.
+      const moved = Math.max(0, cuts[0].t - shift);
+      const t = moved > (lines[i - 1]?.t ?? -1) + SAME && moved < (lines[i + 1]?.t ?? Infinity) - SAME ? moved : line.t;
+      const sung = cuts.map((word, n) => {
+        const piece = base.slice(word.at, cuts[n + 1]?.at), next = cuts[n + 1]?.t ?? Infinity;
+        const end = word.end ?? (n === cuts.length - 1 ? other.end ?? line.end + shift : undefined);
+        return `<${mark(word.t - shift)}>${piece}${end > word.t && end < next ? `<${mark(end - shift)}>` : ''}`;
+      }).join('');
+      return [sung, ...rest].map((part) => `[${mark(t)}]${part}`).join('\n');
+    }).join('\n');
+  }
+  // Devolve a lista com as letras que deu para completar já com o tempo das palavras.
+  function complete(results) {
+    const read = results.map((result) => (result.synced ? parse(result.synced) : null));
+    const lenders = results.map((result, i) => (result.words && read[i]?.synced ? lender(read[i].lines) : null)).filter(Boolean);
+    if (!lenders.length) return results;
+    return results.map((result, i) => {
+      if (result.words || !read[i]?.synced) return result;
+      const best = lenders.map((verses) => lend(read[i].lines, verses)).reduce((a, b) => (b && (!a || b.count > a.count) ? b : a), null);
+      return best ? { ...result, synced: withTimes(read[i].lines, best), words: true } : result;
+    });
+  }
+
   /* O banco guarda a mesma letra várias vezes. Cópias com o mesmo texto, os mesmos
      tempos e quase a mesma duração viram uma; as que combinam com a duração da música
      vêm separadas das outras versões. */
   const FIT = 3;
   function arrange(results, song) {
     const seen = [];
-    for (const result of rank(results, song)) {
+    for (const result of rank(complete(results), song)) {
       const { synced, lines } = parse(result.synced || result.plain);
       const verses = lines.filter((line) => line.text);
       if (!verses.length) continue;
@@ -610,5 +694,5 @@
   }
   const offsetText = (s) => `${s > 0 ? '+' : s < 0 ? '−' : ''}${Math.abs(s).toFixed(2).replace('.', ',')} s`;
 
-  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, voicing, wordTurn, splitRows, place, project, orient, arrange, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, lengthText, offsetText };
+  return { MAX_LINES, MAX_CHARS, FIT, LEAD, cueRow, startOf, parse, rows, sung, swell, SETTLE, wordGlyphs, groupTimes, DEPTH, camera, lift, arrival, passing, entering, leaving, reach, rotate, rowTurn, voicing, wordTurn, splitRows, place, project, orient, arrange, complete, paced, fold, offText, activeRow, gapFill, guessSong, rank, sureMatch, songKey, springStep, rowDelay, lineCue, lineTiming, linePieces, joined, lineFit, finaleAt, lengthText, offsetText };
 });
