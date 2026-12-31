@@ -387,11 +387,13 @@
     let seed = 0x9E3779B9 ^ ((channel + 1) * 0x85EBCA6B);
     let low = 0;
     const attack = sampleRate * 0.012;
+    // O filtro anda por amostra: sem acertar pela taxa, a 96 kHz o eco soaria mais agudo.
+    const pace = 48000 / sampleRate;
     for (let i = 0; i < n; i++) {
       seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
       const noise = seed / 0x80000000;
       const t = i / n;
-      low += (noise - low) * (0.55 * (1 - t) ** 2 + 0.04);
+      low += (noise - low) * (1 - (0.96 - 0.55 * (1 - t) ** 2) ** pace);
       out[i] = low * Math.min(1, i / attack) * 10 ** (-3 * t);
     }
     return out;
@@ -646,10 +648,26 @@
     return 0;
   }
 
+  /* A janela da onda persegue a música como uma mola sem rebote. A conta é a
+     exata para o intervalo, então 60 e 144 quadros por segundo dão no mesmo. */
+  const FOLLOW_PULL = 7;
+  const FOLLOW_LAG = 2 / FOLLOW_PULL; // atraso, em segundos, atrás de um alvo que anda
+  function followView({ view, speed }, target, dt) {
+    const gap = view - target;
+    const push = (speed + FOLLOW_PULL * gap) * dt;
+    const fade = Math.exp(-FOLLOW_PULL * dt);
+    return { view: target + (gap + push) * fade, speed: (speed - FOLLOW_PULL * push) * fade };
+  }
+
+  /* Roda do mouse e touchpad: o gesto em pixels, e quanto ele muda o zoom. Um
+     clique da roda dá cerca de 1,2x; a pinça manda muitos passos pequenos. */
+  const wheelPixels = ({ deltaY = 0, deltaMode = 0 }) => deltaY * (deltaMode === 1 ? 100 / 3 : deltaMode === 2 ? 100 : 1);
+  const wheelZoom = (e) => Math.exp(-clamp(wheelPixels(e), -100, 100) * 0.0018);
+
   /* ── exportação ────────────────────────────────────────
      O que será renderizado, em amostras. step é quanto se anda na fonte a cada
      amostra de saída: junta velocidade e troca de taxa. */
-  function exportPlan({ duration, sourceRate, channels, rate, sampleRate, reverb = 0, spin = 0, region: part = null }) {
+  function exportPlan({ duration, sourceRate, channels, rate, sampleRate, reverb = 0, bass = 0, spin = 0, region: part = null }) {
     const from = part ? part.start : 0;
     const length = part ? part.end - part.start : duration;
     const out = rate / 100;
@@ -660,7 +678,8 @@
       step: (out * sourceRate) / sampleRate,
       body,                 // amostras da música
       frames: body + tail,  // com o eco que continua depois do fim
-      channels: reverb > 0 || spin > 0 ? Math.max(2, channels) : channels,
+      // Os efeitos trabalham em estéreo: num arquivo 5.1 os outros canais sairiam mudos.
+      channels: reverb > 0 || spin > 0 ? 2 : bass > 0 ? Math.min(2, channels) : channels,
     };
   }
 
@@ -730,7 +749,7 @@
     DPR_MIN, DPR_MAX, CSS_TOLERANCE, DPR_TOLERANCE,
     dprClamp, sizeChanged, dprChanged, backingSize, canvasScale, snapToDevice,
     pointerToLogical,
-    viewDuration, srcToX, xToSrc, clampView,
+    viewDuration, srcToX, xToSrc, clampView, FOLLOW_LAG, followView, wheelPixels, wheelZoom,
     stereoVectorPoint, stereoVectorStride,
     REGION_MIN, region,
     REVERB_SECONDS, reverbMix, reverbImpulse,

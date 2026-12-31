@@ -402,29 +402,6 @@ SOFTWARE.
           <button class="btn btn--ghost library__remove" id="libraryRemove" type="button" title="Remover da Biblioteca" aria-label="Remover da Biblioteca"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-trash"/></svg><span>Remover</span></button>
         </footer>
       </aside>
-      <div class="library__category-dialog-layer" id="libraryCategoryDialogLayer" hidden>
-        <form class="library__category-dialog" id="libraryCategoryDialog" role="dialog" aria-modal="true" aria-labelledby="libraryCategoryDialogTitle" aria-describedby="libraryCategoryDialogHint" novalidate>
-          <header>
-            <div>
-              <span class="mono">Organização</span>
-              <strong id="libraryCategoryDialogTitle">Nova categoria</strong>
-            </div>
-            <button class="btn btn--ghost btn--icon" id="libraryCategoryDialogClose" type="button" title="Fechar" aria-label="Fechar">
-              <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg>
-            </button>
-          </header>
-          <div class="library__category-dialog-body">
-            <label for="libraryCategoryName">Nome da categoria</label>
-            <input class="txt" id="libraryCategoryName" type="text" maxlength="40" autocomplete="off" aria-describedby="libraryCategoryDialogHint libraryCategoryError" />
-            <p id="libraryCategoryDialogHint">Use um nome curto que represente este grupo de músicas.</p>
-            <p class="field-error library__category-error" id="libraryCategoryError" role="alert" hidden></p>
-          </div>
-          <footer>
-            <button class="btn btn--ghost library__category-cancel" id="libraryCategoryCancel" type="button">Cancelar</button>
-            <button class="btn btn--primary library__category-save" type="submit">Salvar</button>
-          </footer>
-        </form>
-      </div>
     </div>
     <!-- Mesma barra de reprodução do editor, no mesmo lugar: embaixo. -->
     <div class="library__transport" id="libraryTransport" role="group" aria-label="Transporte da música carregada" hidden>
@@ -539,7 +516,7 @@ SOFTWARE.
           <div class="playhead" id="playhead" hidden><span class="playhead__cap"></span></div>
           <div class="empty" id="empty">
             <div class="empty__ghost" id="emptyGhost" aria-hidden="true"></div>
-            <p class="empty__title">Dê outro tempo<br>à sua música.</p>
+            <p class="empty__title">Dê outro tempo <br>à sua música.</p>
             <p class="empty__description">Arraste um áudio ou importe um arquivo ou link.</p>
             <button class="btn btn--primary empty__import" id="btnEmptyImport" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="importMenu">Importar áudio</button>
             <p class="empty__hint mono">WAV, MP3, FLAC, OGG e M4A</p>
@@ -573,7 +550,7 @@ SOFTWARE.
 
         <div class="transport__scrub">
           <span class="mono t-cur" id="tCur">0:00.00</span>
-          <input class="scrub" id="scrub" type="range" min="0" max="1000" value="0" step="1" aria-label="Posição" disabled />
+          <input class="scrub" id="scrub" type="range" min="0" max="1000" value="0" step="any" aria-label="Posição" disabled />
           <span class="mono t-tot" id="tTot">0:00.00</span>
         </div>
 
@@ -727,7 +704,7 @@ SOFTWARE.
     <div class="focus__bar">
       <span class="ui-slot" id="fPlaySlot"></span>
       <span class="mono focus__t" id="fCur">0:00.00</span>
-      <input class="scrub scrub--focus" id="fScrub" disabled type="range" min="0" max="1000" value="0" step="1" aria-label="Posição" />
+      <input class="scrub scrub--focus" id="fScrub" disabled type="range" min="0" max="1000" value="0" step="any" aria-label="Posição" />
       <span class="mono focus__t" id="fTot">0:00.00</span>
       <span class="focus__sep" aria-hidden="true"></span>
       <span class="ui-slot" id="fRateDownSlot"></span>
@@ -753,7 +730,7 @@ SOFTWARE.
         <p class="lyrics__artist" id="lyricsArtist"></p>
       </div>
       <div class="lyrics__controls">
-        <input class="scrub scrub--focus" id="lScrub" disabled type="range" min="0" max="1000" value="0" step="1" aria-label="Posição" />
+        <input class="scrub scrub--focus" id="lScrub" disabled type="range" min="0" max="1000" value="0" step="any" aria-label="Posição" />
         <div class="lyrics__times mono"><span id="lCur">0:00.00</span><span id="lTot">0:00.00</span></div>
         <div class="lyrics__buttons">
           <span class="ui-slot" id="lPlaySlot"></span>
@@ -869,6 +846,31 @@ SOFTWARE.
   </div>
 
   <div class="drop" id="drop" hidden><strong class="drop__label" id="dropLabel">Solte para carregar</strong></div>
+</div>
+
+<!-- ─── CATEGORIA DA BIBLIOTECA ──────────────────────────── -->
+<div class="library__category-dialog-layer" id="libraryCategoryDialogLayer" hidden>
+  <form class="library__category-dialog" id="libraryCategoryDialog" role="dialog" aria-modal="true" aria-labelledby="libraryCategoryDialogTitle" aria-describedby="libraryCategoryDialogHint" novalidate>
+    <header>
+      <div>
+        <span class="mono">Organização</span>
+        <strong id="libraryCategoryDialogTitle">Nova categoria</strong>
+      </div>
+      <button class="btn btn--ghost btn--icon" id="libraryCategoryDialogClose" type="button" title="Fechar" aria-label="Fechar">
+        <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg>
+      </button>
+    </header>
+    <div class="library__category-dialog-body">
+      <label for="libraryCategoryName">Nome da categoria</label>
+      <input class="txt" id="libraryCategoryName" type="text" maxlength="40" autocomplete="off" aria-describedby="libraryCategoryDialogHint libraryCategoryError" />
+      <p id="libraryCategoryDialogHint">Use um nome curto que represente este grupo de músicas.</p>
+      <p class="field-error library__category-error" id="libraryCategoryError" role="alert" hidden></p>
+    </div>
+    <footer>
+      <button class="btn btn--ghost library__category-cancel" id="libraryCategoryCancel" type="button">Cancelar</button>
+      <button class="btn btn--primary library__category-save" type="submit">Salvar</button>
+    </footer>
+  </form>
 </div>
 
 <!-- ─── IMPORTAR ─────────────────────────────────────────── -->

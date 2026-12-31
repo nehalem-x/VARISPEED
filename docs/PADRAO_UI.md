@@ -178,7 +178,7 @@ Uma ação que leva mais que um instante (atualizar o yt-dlp, exportar) mostra n
 - Nunca usar as janelas do navegador (`confirm`, `alert`, `prompt`). Toda confirmação usa `Modal.confirm()` (`modal.js`), com o mesmo desenho do modal de categoria: rótulo pequeno da área, título, uma frase que diz o que acontece, Cancelar (discreto) e a ação (principal) com o verbo da ação ("Remover", "Excluir", "Desligar").
 - Escolhas entre poucas opções (como Importar: Arquivo local ou Link) também usam modal, não lista suspensa: cada opção é um bloco grande com ícone, nome e uma frase dizendo o que aceita.
 - O foco começa em Cancelar, para que Enter nunca confirme uma ação destrutiva sem querer. Escape, o X e clicar fora cancelam.
-- Ao abrir, o fundo escurece e desfoca de leve, o quadro sobe 14 px e sai de um desfoque até o foco, e o conteúdo entra em onda (veja "Movimento cinematográfico"). Ao fechar, uma saída curta de 260 ms, sem onda. Reabrir no meio da saída volta de onde está. Com "reduzir movimento" o modal aparece e some sem animação. Todo modal novo abre e fecha por `Modal.show()` e `Modal.hide()`.
+- Ao abrir, o fundo escurece (sem desfoque, que travava a tela com música tocando), o quadro sobe 14 px e sai de um desfoque até o foco, e o conteúdo entra em onda (veja "Movimento cinematográfico"). Ao fechar, uma saída curta de 260 ms, sem onda. Reabrir no meio da saída volta de onde está. Com "reduzir movimento" o modal aparece e some sem animação. Todo modal novo abre e fecha por `Modal.show()` e `Modal.hide()`.
 
 ## Movimento cinematográfico
 

@@ -96,7 +96,7 @@ window.Settings = (() => {
         { k: 'rate.tapeStop', t: 'bool', label: 'Parada de fita', d: true },
         { k: 'rate.tapeStopMs', t: 'range', label: 'Duração da parada', d: 1200, min: 400, max: 3000, step: 100,
           fmt: (v) => `${(v / 1000).toFixed(1)} s`, bounds: true, off: (g) => !g('rate.tapeStop') },
-        { k: 'rate.min', t: 'range', label: 'Mínimo', d: 25, min: 5, max: 100, step: 5, fmt: (v) => `${v}%` },
+        { k: 'rate.min', t: 'range', label: 'Mínimo', d: 25, min: 10, max: 100, step: 5, fmt: (v) => `${v}%` },
         { k: 'rate.max', t: 'range', label: 'Máximo', d: 400, min: 150, max: 800, step: 25, fmt: (v) => `${v}%` },
         { k: 'rate.presets', t: 'text', label: 'Presets', d: '75, 80, 85, 90, 100, 115, 125, 150', maxLength: 120, hint: 'valores em % separados por vírgula' },
         { k: 'load.rememberRate', t: 'bool', label: 'Lembrar última velocidade', d: true },
@@ -869,15 +869,16 @@ window.Settings = (() => {
     }
   }
 
-  async function waitServerBack(timeoutMs = 30000) {
+  /* Só o servidor novo responde com o endereço pedido. Esperar uma falha não
+     serve: o Windows segura a conexão uns 2 s, e a troca pode caber nesse tempo. */
+  async function waitServerBack(lan, timeoutMs = 30000) {
     const deadline = Date.now() + timeoutMs;
-    let wentDown = false;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 600));
       try {
-        const response = await fetch('/api/health', { cache: 'no-store' });
-        if (response.ok && wentDown) return true;
-      } catch (_) { wentDown = true; }
+        const response = await fetch('/api/system/info', { cache: 'no-store' });
+        if (response.ok && (await response.json()).lan === lan) return true;
+      } catch (_) { /* ainda reiniciando */ }
     }
     return false;
   }
@@ -903,7 +904,7 @@ window.Settings = (() => {
       }
       const result = await response.json();
       if (result.restarting) {
-        const back = await waitServerBack();
+        const back = await waitServerBack(next);
         if (back) document.dispatchEvent(new CustomEvent('varispeed:server-back'));
         panelFeedback(back
           ? (next ? 'Acesso pela rede ligado' : 'Acesso pela rede desligado')
@@ -1397,12 +1398,12 @@ window.Settings = (() => {
         signal: ctrl.signal,
         onUpdate: (next) => renderDedicatedAuth(next),
       });
-      if (state.connected) {
+      if (state.connected && !state.expired) {
         // Entrar vale mais que um navegador escolhido nas opções avançadas.
         if (get('remote.authBrowser') !== 'off') set('remote.authBrowser', 'off');
         panelFeedback('Conta do YouTube conectada', { hold: 3200 });
-      } else if (state.error) {
-        panelFeedback(state.error, { kind: 'err', hold: 5200 });
+      } else if (state.error || state.expired) {
+        panelFeedback(state.error || 'O login foi fechado antes de terminar.', { kind: 'err', hold: 5200 });
       }
     } catch (error) {
       if (error?.name !== 'AbortError') {

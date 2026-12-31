@@ -245,7 +245,7 @@
   function syncScrubPosition(input, current, duration, locked = false) {
     if (locked) return;
     const progress = duration > 0 ? clamp(current / duration, 0, 1) : 0;
-    input.value = String(Math.round(progress * 1000));
+    input.value = String(progress * 1000);
     const speed = state.rate / 100;
     const spoken = `${Core.fmtClock(current / speed)} de ${Core.fmtClock(duration / speed)}`;
     if (input.getAttribute('aria-valuetext') !== spoken) input.setAttribute('aria-valuetext', spoken);
@@ -258,14 +258,16 @@
   }
 
   function updateLibraryTransportPosition(current = state.audio.currentTime || 0) {
-    if (!el.libraryScrub || libraryTransportScrubbing) return;
+    if (!el.libraryScrub) return;
     const duration = state.meta.duration || 0;
-    const progress = duration > 0 ? clamp(current / duration, 0, 1) : 0;
-    syncScrubPosition(el.libraryScrub, current, duration);
-    el.libraryScrub.style.setProperty('--seek-progress', `${(progress * 100).toFixed(3)}%`);
     const rate = state.rate / 100;
     el.libraryCurrent.textContent = fmtTime(current / rate);
     el.libraryTotal.textContent = fmtTime(duration / rate);
+    // Durante o arrasto só o marcador é da pessoa; o tempo acompanha.
+    if (libraryTransportScrubbing) return;
+    const progress = duration > 0 ? clamp(current / duration, 0, 1) : 0;
+    syncScrubPosition(el.libraryScrub, current, duration);
+    el.libraryScrub.style.setProperty('--seek-progress', `${(progress * 100).toFixed(3)}%`);
   }
 
   function syncLibraryTransport() {
@@ -357,6 +359,7 @@
       libraryDraft.entry = reAddable;
     }
     syncLibraryAdd();
+    syncLibraryTransport();
   }
 
   async function addCurrentToLibrary({ automatic = false } = {}) {
@@ -379,7 +382,8 @@
         draft.entry = { ...item };
         if (libraryDraft === draft) window.MediaLibrary?.setActive(item.id);
         else window.MediaLibrary?.setActive(libraryMatch()?.id || '');
-        if (!automatic) flash(`Adicionada à Biblioteca: ${item.title}`);
+        // Sem o áudio guardado, o aviso do record() é o que precisa ficar na tela.
+        if (!automatic && window.MediaLibrary.isStored(item.id)) flash(`Adicionada à Biblioteca: ${item.title}`);
       }
       return item || null;
     } finally {
@@ -814,9 +818,23 @@
 
   /* O sulco do disco sai da forma de onda, então existe também na pausa. */
   const GROOVE = { turns: 24, steps: 144 };
+  /* O instante que a tela mostra. O tempo do áudio chega em passos desiguais: com
+     zoom o marcador tremia vários pixels, e o disco também. O relógio da letra alisa;
+     quem corta, busca ou exporta continua lendo o áudio direto. */
+  let screenClock = window.LyricsOrbit.createClock();
+  let screenAt = { at: -1, time: 0 };
+  state.audio.addEventListener('seeking', () => { screenClock = window.LyricsOrbit.createClock(); screenAt.at = -1; });
+  function shownTime() {
+    const heard = state.audio.currentTime || 0;
+    if (!state.playing) return heard;
+    // A hora do quadro, igual para tudo que se desenha nele.
+    const at = (document.timeline?.currentTime ?? performance.now()) / 1000;
+    if (at !== screenAt.at) screenAt = { at, time: Math.min(screenClock(heard, at, state.audio.playbackRate, true), state.meta.duration || Infinity) };
+    return screenAt.time;
+  }
   function grooveNow() {
     if (cfg('scope.visualizer') !== 'disc' || !state.peaks) return null;
-    const time = state.audio.currentTime || 0;
+    const time = shownTime();
     return {
       ...GROOVE,
       levels: Core.grooveLevels(state.peaks, time, state.meta.duration, GROOVE.turns, GROOVE.steps),
@@ -854,7 +872,11 @@
      cima, o navegador pausa a animação da janela principal (coberta), mas
      continua entregando mensagens e o áudio continua sendo analisado. */
   function sendPopFrame(ts) {
-    if (!pop.win || pop.win.closed || !cfg('scope.on')) return;
+    if (!pop.win || pop.win.closed) return;
+    if (!cfg('scope.on')) {
+      try { pop.win.postMessage({ type: 'tempo:off' }, POP_ORIGIN); } catch (e) { /* janela fechando */ }
+      return;
+    }
     if (cfg('scope.fps') === '30' && ts - pop.last < 32) return;
     pop.last = ts;
     const st = drawState();
@@ -892,8 +914,16 @@
     views.focus.invalidateColors();
   };
 
-  /* ── peaks ──────────────────────────────────────────── */
-  function computePeaks(buf) {
+  /* ── peaks ────────────────────────────────────────────
+     Uma hora de música leva mais de um segundo aqui. A conta cede a vez a cada
+     poucos milésimos, e a tela continua se mexendo. */
+  const breathe = () => new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { port1.close(); resolve(); };
+    port2.postMessage(0);
+  });
+  async function computePeaks(buf, wanted = () => true) {
+    let since = performance.now();
     const n = Math.min(BUCKETS, Math.max(512, buf.length));
     const step = buf.length / n;
     const chans = [];
@@ -901,6 +931,11 @@
     const min = new Float32Array(n), max = new Float32Array(n);
     let top = 0;
     for (let i = 0; i < n; i++) {
+      if ((i & 15) === 0 && performance.now() - since > 8) {
+        await breathe();
+        if (!wanted()) return null;
+        since = performance.now();
+      }
       const s0 = Math.floor(i * step), s1 = Math.min(buf.length, Math.floor((i + 1) * step));
       let lo = 1, hi = -1;
       for (let s = s0; s < s1; s++) {
@@ -921,32 +956,30 @@
   }
 
   /* Com muito zoom, os picos calculados para a música inteira são mais largos
-     que as barras. Aí cada barra lê o áudio direto, e o resultado fica guardado
-     até a janela visível mudar. */
-  const zoomPeaks = { key: '', bars: null };
-  function visiblePeaks(pitch) {
+     que as barras. Aí cada barra lê o áudio direto. A barra é sempre a mesma
+     fatia da música, então andar com a janela só calcula as que entram. */
+  const zoomPeaks = { key: '', bars: new Map() };
+  function finePeak(bar, barDur) {
     const buf = state.buffer;
-    const perBar = (viewDur() / W) * pitch * buf.sampleRate;
-    const key = [state.url, state.view, state.zoom, W].join('|');
-    if (zoomPeaks.key === key) return zoomPeaks.bars;
-    const count = Math.ceil(W / pitch);
-    const bars = new Float32Array(count);
-    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
-    const first = state.view * buf.sampleRate;
-    for (let i = 0; i < count; i++) {
-      const s0 = Math.floor(first + i * perBar);
-      const s1 = Math.min(buf.length, Math.max(s0 + 1, Math.floor(first + (i + 1) * perBar)));
-      let peak = 0;
-      for (let s = s0; s < s1; s++) {
-        let v = 0;
-        for (let c = 0; c < chans.length; c++) v += chans[c][s];
-        v = Math.abs(v / chans.length);
-        if (v > peak) peak = v;
-      }
-      bars[i] = peak;
+    const key = [state.url, state.zoom, W].join('|');
+    if (zoomPeaks.key !== key || zoomPeaks.bars.size > 20000) {
+      zoomPeaks.key = key;
+      zoomPeaks.bars.clear();
     }
-    zoomPeaks.key = key; zoomPeaks.bars = bars;
-    return bars;
+    const known = zoomPeaks.bars.get(bar);
+    if (known !== undefined) return known;
+    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+    const s0 = Math.floor(bar * barDur * buf.sampleRate);
+    const s1 = Math.min(buf.length, Math.max(s0 + 1, Math.floor((bar + 1) * barDur * buf.sampleRate)));
+    let peak = 0;
+    for (let s = s0; s < s1; s++) {
+      let v = 0;
+      for (let c = 0; c < chans.length; c++) v += chans[c][s];
+      v = Math.abs(v / chans.length);
+      if (v > peak) peak = v;
+    }
+    zoomPeaks.bars.set(bar, peak);
+    return peak;
   }
 
   /* ── view helpers ───────────────────────────────────── */
@@ -1040,7 +1073,7 @@
 
     const { min, max, n, gain } = state.peaks;
     const d = state.meta.duration;
-    const playedX = srcToX(state.audio.currentTime || 0);
+    const playedX = srcToX(shownTime());
     const cWave = css('--wave'), cPlayed = css('--wave-played');
 
     /* Barras de 2 px com 1 px de respiro, simétricas ao eixo: a parte tocada
@@ -1051,12 +1084,15 @@
     const revealing = waveReveal < 1;
     const front = waveReveal * (W + WAVE_FEATHER);
     const limit = revealing ? Math.min(W, front) : W;
-    const fine = n / state.zoom < W / PITCH && state.peaks.step > 1 ? visiblePeaks(PITCH) : null;
-    for (let x = 0; x < limit; x += PITCH) {
-      const t0 = xToSrc(x), t1 = xToSrc(x + PITCH);
+    const fine = n / state.zoom < W / PITCH && state.peaks.step > 1;
+    const barDur = (viewDur() / W) * PITCH;
+    for (let bar = Math.floor(state.view / barDur + 1e-6); ; bar++) {
+      const t0 = bar * barDur, t1 = t0 + barDur;
+      const x = snapDeviceX(srcToX(t0));
+      if (x >= limit) break;
       let i0 = Math.floor((t0 / d) * n), i1 = Math.ceil((t1 / d) * n);
       i0 = clamp(i0, 0, n - 1); i1 = clamp(i1, i0 + 1, n);
-      let peak = fine ? fine[x / PITCH] : 0;
+      let peak = fine ? finePeak(bar, barDur) : 0;
       if (!fine) for (let i = i0; i < i1; i++) peak = Math.max(peak, -min[i], max[i]);
       let half = Math.max(0.5, Math.min(1, peak * gain) * amp);
       if (revealing) {
@@ -1118,7 +1154,7 @@
   /* ── playhead ───────────────────────────────────────── */
   function movePlayhead() {
     if (!state.loaded) return;
-    const x = srcToX(state.audio.currentTime || 0);
+    const x = srcToX(shownTime());
     const visible = x >= -1 && x <= W + 1;
     el.playhead.hidden = !visible;
     if (visible) el.playhead.style.transform = `translateX(${snapDeviceX(x)}px)`;
@@ -1168,7 +1204,7 @@
      a seguir a música alguns segundos depois, ou ao buscar uma posição. */
   const FREE_VIEW_MS = 4000;
   let freeViewUntil = 0;
-  let restKey = '', paintedBar = -1;
+  let restKey = '', paintedBar = -1, followAt = 0, followSpeed = 0, covered = false;
 
   function tick(ts) {
     ts = ts || performance.now();
@@ -1185,7 +1221,7 @@
       scope.last = ts;
       pumpScope(ts);
     }
-    const cur = state.audio.currentTime || 0;
+    const cur = shownTime();
     /* Parado e sem nada novo na tela, não há o que escrever a cada quadro. */
     const key = [cur, state.rate, state.view, state.zoom, W, state.url, state.focus, lyrics?.isOpen, libraryViewOpen,
       state.scrubbing, state.fScrubbing, libraryTransportScrubbing].join('|');
@@ -1198,11 +1234,10 @@
       el.tCur.textContent = fmtTime(cur / r);
       syncScrubPosition(el.scrub, cur, state.meta.duration, state.scrubbing);
       if (libraryViewOpen) updateLibraryTransportPosition(cur);
-      if (state.playing && state.zoom > 1 && waveGesture.id == null && ts > freeViewUntil) {
-        const x = srcToX(cur);
-        const before = state.view;
-        if (x > W * 0.82 || x < W * 0.12) { centerOn(cur); if (state.view !== before) draw(); }
-      }
+      // Coberta pela letra ou pela Biblioteca, a onda não desliza; na volta, já aparece no lugar.
+      if (lyrics?.isOpen || libraryViewOpen) covered = true;
+      if (state.playing && !(lyrics?.isOpen || libraryViewOpen) && state.zoom > 1 && waveGesture.id == null && ts > freeViewUntil) followMusic(ts, cur);
+      else followAt = 0;
       movePlayhead();
       spinTape(ts, cur);
       // As barras têm 3 px: só redesenha quando a parte tocada chega na próxima.
@@ -1218,6 +1253,30 @@
   }
   requestAnimationFrame(tick);
 
+  /* Com zoom, a onda desliza junto com a música e o marcador fica perto do meio.
+     Com movimento reduzido, a janela só muda quando o marcador chega na borda. */
+  function followMusic(ts, cur) {
+    const before = state.view;
+    if (window.Motion.reduced()) {
+      const x = srcToX(cur);
+      if (x > W * 0.82 || x < W * 0.12) centerOn(cur);
+    } else {
+      if (!followAt) followSpeed = 0;
+      const dt = followAt ? Math.min(0.1, (ts - followAt) / 1000) : 1 / 60;
+      // A mola anda sempre um pouco atrás do alvo; mirar esse tanto à frente deixa
+      // o marcador no meio.
+      const ahead = (state.rate / 100) * Core.FOLLOW_LAG;
+      const target = Core.clampView(cur - viewDur() / 2 + ahead, state.meta.duration, viewDur());
+      const next = covered ? { view: target - ahead, speed: state.rate / 100 } : Core.followView({ view: state.view, speed: followSpeed }, target, dt);
+      covered = false;
+      state.view = next.view;
+      followSpeed = next.speed;
+      clampView();
+    }
+    followAt = ts;
+    if (state.view !== before) draw();
+  }
+
   /* ── fita ────────────────────────────────────────────
      Dois carretéis na barra de transporte. A fita passa do da esquerda para o
      da direita conforme a música avança, e cada um gira na velocidade real:
@@ -1232,7 +1291,9 @@
     const rR = Math.sqrt(TAPE.hub ** 2 + area * progress);
     el.tapePackL.setAttribute('r', rL.toFixed(2));
     el.tapePackR.setAttribute('r', rR.toFixed(2));
-    const dt = TAPE.last ? Math.min(0.1, (ts - TAPE.last) / 1000) : 0;
+    // Um intervalo longo é uma pausa que acabou: o carretel parte de onde está.
+    const gap = (ts - TAPE.last) / 1000;
+    const dt = TAPE.last && gap < 0.1 ? gap : 0;
     TAPE.last = ts;
     if ((!state.playing && !brake.on) || window.Motion.reduced()) return;
     // 0,6 volta por segundo num carretel de raio 6 a 100%.
@@ -1278,7 +1339,9 @@
     const elapsed = Math.max(0, ts - rateSmoothTargetAt);
     const delta = rateSmoothTarget - current;
     const duration = rateSmoothMs;
-    if (Math.abs(delta) <= RATE_SMOOTH_EPSILON || elapsed >= duration) {
+    // A curva vai até a diferença sumir ao ouvido; o tempo é só um limite. Cortar
+    // antes fazia o tom dar um pequeno salto no fim.
+    if (Math.abs(delta) <= RATE_SMOOTH_EPSILON || elapsed >= duration * 1.7) {
       writePlaybackRate(rateSmoothTarget);
       return;
     }
@@ -1426,6 +1489,8 @@
     el.rateError.textContent = '';
   }
   function commitRateInput() {
+    // Só passar pelo campo não muda nada: o texto é arredondado, a velocidade não.
+    if (el.rateInput.value === rateText(state.rate)) { clearRateError(); return true; }
     const num = parseRate(el.rateInput.value);
     if (!Number.isFinite(num) || num < rateMin() || num > rateMax()) {
       const unit = rateSuffix();
@@ -1540,13 +1605,23 @@
     syncVolume();
     flash(state.muted ? 'Som desligado' : 'Som ligado');
   };
+  let volumeWheel = 0, volumeWheelAt = 0, volumeWheelWay = 0;
   for (const { group, range, mute } of volumes) {
     range.addEventListener('input', () => setVolume(+range.value));
     mute.addEventListener('click', toggleMute);
     group.addEventListener('wheel', (e) => {
       if (e.ctrlKey || !e.deltaY) return;
       e.preventDefault();
-      setVolume(+el.vol.value + (e.deltaY < 0 ? 5 : -5));
+      /* 5 pontos por clique da roda; no touchpad os passos pequenos se somam. O
+         primeiro passo vale inteiro: há mouses que mandam só 4 pixels por clique. */
+      const moved = Core.wheelPixels(e), way = Math.sign(moved);
+      const fresh = e.timeStamp - volumeWheelAt > 150 || way !== volumeWheelWay;
+      volumeWheelWay = way;
+      volumeWheelAt = e.timeStamp;
+      volumeWheel = fresh ? way * Math.max(100, Math.abs(moved)) : volumeWheel + moved;
+      const steps = Math.trunc(volumeWheel / 100);
+      volumeWheel -= steps * 100;
+      if (steps) setVolume(+el.vol.value - clamp(steps, -4, 4) * 5);
     }, { passive: false });
   }
   try {
@@ -1664,7 +1739,7 @@
 
   /* hard: para na hora (fim da música, troca de arquivo). quick: sem parada de
      fita. then: o que fazer quando o som acabar. */
-  function pause({ hard = false, quick = false, then = null } = {}) {
+  function pause({ hard = false, quick = false, silent = false, then = null } = {}) {
     const wasPlaying = state.playing;
     if (!wasPlaying && brake.on && !hard && !quick) return;
     compareStarted = false;
@@ -1681,7 +1756,7 @@
       dot('ready');
     }
     syncPlayback();
-    flash('Pausado');
+    if (!silent) flash('Pausado');
     drawWave();
     repaintScope();
   }
@@ -1762,8 +1837,9 @@
     }
     const finished = state.playing;
     pause({ hard: true });
-    // Ouvindo pela Biblioteca, a próxima da lista começa sozinha.
-    if (finished && libraryViewOpen && cfg('library.autoNext')) window.MediaLibrary?.playNext({ auto: true });
+    // Ouvindo pela Biblioteca, a próxima da lista começa sozinha. Com um link
+    // sendo importado ela espera: trocar de música cancelaria a importação.
+    if (finished && libraryViewOpen && cfg('library.autoNext') && !linkUI.busy) window.MediaLibrary?.playNext({ auto: true });
   }
   state.audio.addEventListener('ended', songEnded);
 
@@ -2036,7 +2112,8 @@
     if (e.ctrlKey || e.metaKey || cfg('tl.wheelZoom')) {
       e.preventDefault();
       const rect = el.wave.getBoundingClientRect();
-      setZoom(state.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2), Core.pointerToLogical(e.clientX, rect.left, rect.width, W));
+      if (!e.deltaY) return;
+      setZoom(state.zoom * Core.wheelZoom(e), Core.pointerToLogical(e.clientX, rect.left, rect.width, W));
     } else if (state.zoom > 1) {
       e.preventDefault();
       freeViewUntil = performance.now() + FREE_VIEW_MS;
@@ -2069,10 +2146,13 @@
     return true;
   }
   document.addEventListener('paste', (e) => {
+    if (dialogOpen()) return;
     if (e.target instanceof Element && e.target.closest(`${TEXT_FIELD}, #cfg, .modal, .library-tutorial`)) return;
     if (openLink(e.clipboardData?.getData('text/plain'))) e.preventDefault();
   });
 
+  // Uma capa do próprio app arrastada não é um link nem um arquivo para importar.
+  document.addEventListener('dragstart', (e) => { if (e.target instanceof HTMLImageElement) e.preventDefault(); });
   let dragDepth = 0;
   const dragHasFiles = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes('Files');
   // Um link arrastado do navegador também vale; nos campos de texto o navegador cuida.
@@ -2093,9 +2173,13 @@
     if (!dragWelcome(e)) return;
     e.preventDefault(); dragDepth = 0; el.drop.hidden = true;
     if (!dragHasFiles(e)) { openLink(e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')); return; }
-    const f = e.dataTransfer.files[0];
+    const { files } = e.dataTransfer;
+    const f = files[0];
     if (f && /\.lrc$/i.test(f.name)) { dropLyrics(f); return; }
-    if (f) load(f).then((done) => { if (done && libraryViewOpen) addCurrentToLibrary(); });
+    if (f) load(f).then(async (done) => {
+      if (done && libraryViewOpen) await addCurrentToLibrary();
+      if (done && files.length > 1) status(`Um arquivo por vez. Só ${f.name} foi aberto`);
+    });
   });
 
   /* um arquivo local e um link resolvido chegam aqui do mesmo jeito:
@@ -2206,6 +2290,13 @@
     /* Drag/drop também pode acontecer enquanto yt-dlp está trabalhando. A nova
        escolha local é explícita, então cancela a aquisição remota anterior. */
     if (linkUI.busy) linkAbort();
+    /* Já está na Biblioteca: abre com a velocidade, os efeitos e a posição de lá.
+       Sem isso, os ajustes de agora seriam gravados por cima dos salvos. */
+    if (!libraryEntry) saveActiveState(); // pode ser a mesma que está tocando
+    const saved = libraryEntry ? null : window.MediaLibrary?.find({
+      sourceType: 'local', fileName: file.name, size: file.size, lastModified: file.lastModified,
+    });
+    if (saved) return openLibraryMedia({ item: saved, blob: file });
     const done = await ingest(file, file.name, file.size, nextMediaIntent());
     if (done === true) {
       /* O estado “Importado” pertence à mídia remota atualmente carregada, não
@@ -2259,8 +2350,18 @@
          resultado silenciosamente em vez de substituir a escolha mais recente. */
       if (intent !== mediaIntent) return null;
 
+      const nextPeaks = await computePeaks(buf, () => intent === mediaIntent);
+      if (intent !== mediaIntent) return null;
+      /* A música que toca some em poucos milésimos em vez de ser cortada. O
+         relógio garante a troca se a queda for interrompida por um novo Tocar. */
+      if (state.playing && !document.hidden) {
+        await Promise.race([
+          new Promise((done) => pause({ quick: true, silent: true, then: done })),
+          new Promise((done) => setTimeout(done, 160)),
+        ]);
+        if (intent !== mediaIntent) return null;
+      }
       const nextUrl = URL.createObjectURL(blob);
-      const nextPeaks = computePeaks(buf);
 
       /* Trocar src interrompe a mídia anterior. Sincronizar o estado manual
          antes da troca evita botão Play/estado live presos na faixa antiga. */
@@ -2552,7 +2653,7 @@
   const exportText = () => (state.region ? 'Exportar trecho' : 'Exportar WAV');
   const exportPlan = (sr) => Core.exportPlan({
     duration: state.meta.duration, sourceRate: state.meta.sampleRate, channels: state.meta.channels,
-    rate: state.rate, sampleRate: sr, reverb: state.reverb, spin: state.spin, region: state.region,
+    rate: state.rate, sampleRate: sr, reverb: state.reverb, bass: state.bass, spin: state.spin, region: state.region,
   });
   function renderExportSummary() {
     // A operação mantém o resumo que foi confirmado, mesmo com ajustes posteriores.
@@ -2608,8 +2709,8 @@
       const depth = cfg('export.bits');
       const values = effectValues();
       const plan = exportPlan(sr);
-      // Reverb e graves podem passar do máximo; protect só abaixa, se precisar.
-      const opts = { normalize: cfg('export.normalize'), ceiling: cfg('export.ceiling'), protect: hasEffects() };
+      // Efeitos e a troca de velocidade podem passar do máximo; protect só abaixa, se precisar.
+      const opts = { normalize: cfg('export.normalize'), ceiling: cfg('export.ceiling'), protect: hasEffects() || plan.step !== 1 };
       /* O WAV inteiro é montado num ArrayBuffer só, e o cabeçalho RIFF guarda o
          tamanho em 32 bits. Acima do limite, avisar antes de renderizar em vez
          de travar a aba e falhar com uma mensagem genérica. */
@@ -2925,7 +3026,7 @@
   function clipSound(region, sampleRate) {
     const plan = Core.exportPlan({
       duration: state.buffer.duration, sourceRate: state.buffer.sampleRate, channels: state.buffer.numberOfChannels,
-      rate: state.rate, sampleRate, reverb: state.reverb, spin: state.spin, region,
+      rate: state.rate, sampleRate, reverb: state.reverb, bass: state.bass, spin: state.spin, region,
     });
     return renderOutput(state.buffer, plan, sampleRate, effectValues())
       .then((chans) => chans.map((data) => data.subarray(0, plan.body)));
@@ -3360,7 +3461,7 @@
     const m = String((err && err.message) || err);
     if (err && err.name === 'AbortError') return 'Importação cancelada.';
     if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(m)) {
-      return 'Não foi possível acessar o servidor local do VARISPEED. Abra o app pelo atalho ou por start-tempo.bat / start-tempo.sh e tente de novo.';
+      return 'O servidor do VARISPEED não respondeu. Abra o VARISPEED pelo atalho e tente de novo.';
     }
     return m;
   };
@@ -3432,7 +3533,8 @@
         },
       });
       if (!linkIsCurrent(op)) return;
-      if (!result.connected) {
+      // Com a sessão vencida o arquivo antigo continua lá, então connected não basta.
+      if (!result.connected || result.expired) {
         linkFail(result.error || 'O login foi fechado antes de terminar.', false, op);
         linkAuthAction({ code: 'authentication_required' });
         return;
@@ -3471,10 +3573,15 @@
     const { op, ctrl } = linkBegin('import');
     scope.t0 = performance.now();
     if (!state.loaded) dot('busy');
+    // Um link que já está na Biblioteca volta com os ajustes de lá e, com o áudio guardado, sem baixar.
+    saveActiveState();
+    const saved = window.MediaLibrary?.find({ sourceType: 'remote', sourceUrl: requestUrl }) || null;
     linkStage('Baixando áudio', 'indet');
 
     try {
-      const result = await window.RemoteImport.audio(requestUrl, {
+      const kept = saved && await window.MediaLibrary.media(saved.id);
+      if (!linkIsCurrent(op)) return;
+      const result = kept ? { blob: kept, filename: kept.name || saved.fileName, size: kept.size } : await window.RemoteImport.audio(requestUrl, {
         signal: ctrl.signal,
         authenticated: Boolean(linkUI.meta?.auth_required),
         onStart: ({ total }) => { if (linkIsCurrent(op)) linkStage('Baixando áudio', total > 0 ? 'det' : 'indet'); },
@@ -3492,8 +3599,10 @@
       const fallback = `${meta.title || 'audio'}.${(result.filename.split('.').pop() || 'audio')}`;
       const name = result.filename || fallback;
       let outOfMemory = false;
+      let position = 0;
       const done = await ingest(result.blob, name, result.size, mediaToken, {
         silentBusy: true,
+        prepare: saved ? () => { position = applySaved(saved); } : undefined,
         thumbnail: meta.thumbnail || '',
         byline: meta.artist || meta.uploader || meta.channel || '',
         onOutOfMemory: () => { outOfMemory = true; },
@@ -3522,7 +3631,8 @@
         sampleRate: state.meta.sampleRate,
         channels: state.meta.channels,
         rate: state.rate,
-        position: 0,
+        ...effectValues(),
+        position,
       };
       setLibraryDraft(entry, result.blob);
       if (cfg('library.autoAdd')) await addCurrentToLibrary({ automatic: true });
@@ -3548,6 +3658,16 @@
     nextMediaIntent();
     libraryDownload.abort();
     return true;
+  }
+
+  /* Põe na música aberta a velocidade, os efeitos e a posição salvos. */
+  function applySaved(item, { fromStart = false } = {}) {
+    setRate(Number.isFinite(item.rate) ? item.rate : state.rate);
+    setEffects({ reverb: item.reverb, bass: item.bass, spin: item.spin });
+    const saved = Number(item.position) || 0;
+    const position = fromStart || saved > state.meta.duration - 1 ? 0 : saved;
+    if (position > 0) seek(position);
+    return position;
   }
 
   async function openLibraryMedia({ item, blob, relinked = false, fromStart = false }) {
@@ -3584,13 +3704,7 @@
         thumbnail: item.thumbnail || '',
         title: item.title,
         byline: item.byline || '',
-        prepare: () => {
-          setRate(Number.isFinite(item.rate) ? item.rate : state.rate);
-          setEffects({ reverb: item.reverb, bass: item.bass, spin: item.spin });
-          const saved = Number(item.position) || 0;
-          restorePosition = fromStart || saved > state.meta.duration - 1 ? 0 : saved;
-          if (restorePosition > 0) seek(restorePosition);
-        },
+        prepare: () => { restorePosition = applySaved(item, { fromStart }); },
       });
       if (done !== true) return false;
 
@@ -3663,6 +3777,8 @@
     isOpen: (layer) => !layer.hidden,
   };
   const importIsOpen = () => modalApi().isOpen(el.importMenu);
+  // Com um diálogo aberto, atalhos e colar não mexem no que está atrás dele.
+  const dialogOpen = () => importIsOpen() || modalApi().isOpen(document.getElementById('libraryCategoryDialogLayer'));
   let importTrigger = el.btnImport;
   function importMenuOpen(on, { restoreFocus = false } = {}) {
     if (on === importIsOpen()) return;
@@ -3814,7 +3930,7 @@
       if (state.focus) { e.preventDefault(); focusOff(); return; }
       if (!el.linkbar.hidden) { e.preventDefault(); linkOpen(false); return; }
     }
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || dialogOpen()) return;
     const field = target?.closest?.('input, textarea, select, [contenteditable="true"], [role="slider"]');
     // Um botão em foco só usa Espaço e Enter; em janelas e menus, todas as teclas são deles.
     const button = target?.closest?.('button, a[href], [role="button"]');
@@ -3824,7 +3940,9 @@
     const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState('AltGraph');
     // No slider do editor só as teclas que o movem são dele; O e Espaço seguem valendo.
     const slider = target?.matches?.('input[type="range"]') && !target.closest('#cfg');
-    if (shortcut || (slider ? /^(Arrow|Page|Home|End)/.test(e.key) : interactive)) return;
+    // Nas barras de tempo, ← e → andam o mesmo passo do resto do app.
+    const owned = target?.matches?.('.scrub') ? /^(ArrowUp|ArrowDown|Page|Home|End)/ : /^(Arrow|Page|Home|End)/;
+    if (shortcut || (slider ? owned.test(e.key) : interactive)) return;
     // Exportar, trecho e presets mexem em algo que a Biblioteca e a letra não mostram.
     if ((libraryViewOpen || lyrics.isOpen) && /^[eabx1-8]$/i.test(e.key)) return;
     // Gerando um vídeo, só o Esc vale: fechar a letra sem querer jogaria tudo fora.
@@ -3872,7 +3990,7 @@
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: state.meta.title,
-        artist: 'VARISPEED',
+        artist: state.meta.byline || 'VARISPEED',
         artwork: cover ? [{ src: cover }] : [],
       });
     } catch (_) { /* capa com endereço que o navegador não aceita */ }

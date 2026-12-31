@@ -33,7 +33,7 @@ test('confirmações usam o modal do app, nunca as janelas do navegador', () => 
   }
   const css = read('styles.css');
   assert.match(css, /\.modal-layer\[data-state='enter'\]/);
-  assert.match(css, /prefers-reduced-motion: reduce\)\s*\{\s*\.modal-layer/);
+  assert.match(css, /prefers-reduced-motion: reduce\)\s*\{[^}]*\.modal-layer/);
 });
 
 test('transições cinematográficas usam os mesmos tokens e respeitam reduzir movimento', () => {
