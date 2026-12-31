@@ -22,6 +22,20 @@ test('Space on a library option is contained and never opens the track', () => {
   assert.match(library, /event\.key === ' '\) \{\s*event\.preventDefault\(\);\s*event\.stopPropagation\(\);/);
 });
 
+test('só o cabeçalho e a barra de status do app são header e footer soltos na página', () => {
+  // Fora de section, aside e main, essas tags viram regiões da página para o leitor de tela.
+  const html = read('index.html');
+  const open = [], loose = [];
+  for (const [, slash, tag] of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?)(section|aside|main|nav|article|header|footer)\b/g)) {
+    if (slash) open.pop();
+    else {
+      if (/header|footer/.test(tag) && !open.length) loose.push(tag);
+      open.push(tag);
+    }
+  }
+  assert.deepEqual(loose, ['header', 'footer']);
+});
+
 test('confirmações usam o modal do app, nunca as janelas do navegador', () => {
   // A janela do navegador só aparece no bloco de reserva, para quando modal.js não carrega.
   const outsideFallback = (src) => src.replace(/\/\* fallback-start \*\/[\s\S]*?\/\* fallback-end \*\//g, '');

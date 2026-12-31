@@ -861,7 +861,7 @@ SOFTWARE.
 <!-- ─── CATEGORIA DA BIBLIOTECA ──────────────────────────── -->
 <div class="library__category-dialog-layer" id="libraryCategoryDialogLayer" hidden>
   <form class="library__category-dialog" id="libraryCategoryDialog" role="dialog" aria-modal="true" aria-labelledby="libraryCategoryDialogTitle" aria-describedby="libraryCategoryDialogHint" novalidate>
-    <header>
+    <div class="library__category-dialog-head">
       <div>
         <span class="mono">Organização</span>
         <strong id="libraryCategoryDialogTitle">Nova categoria</strong>
@@ -869,17 +869,17 @@ SOFTWARE.
       <button class="btn btn--ghost btn--icon" id="libraryCategoryDialogClose" type="button" title="Fechar" aria-label="Fechar">
         <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-close"/></svg>
       </button>
-    </header>
+    </div>
     <div class="library__category-dialog-body">
       <label for="libraryCategoryName">Nome da categoria</label>
       <input class="txt" id="libraryCategoryName" type="text" maxlength="40" autocomplete="off" aria-describedby="libraryCategoryDialogHint libraryCategoryError" />
       <p id="libraryCategoryDialogHint">Use um nome curto que represente este grupo de músicas.</p>
       <p class="field-error library__category-error" id="libraryCategoryError" role="alert" hidden></p>
     </div>
-    <footer>
+    <div class="library__category-dialog-foot">
       <button class="btn btn--ghost library__category-cancel" id="libraryCategoryCancel" type="button">Cancelar</button>
       <button class="btn btn--primary library__category-save" type="submit">Salvar</button>
-    </footer>
+    </div>
   </form>
 </div>
 

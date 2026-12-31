@@ -996,7 +996,7 @@ button, input { font: inherit; color: inherit; }
   background: var(--bg);
   box-shadow: 0 24px 70px rgb(0 0 0 / 32%);
 }
-.library__category-dialog > header {
+.library__category-dialog-head {
   min-height: 62px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1004,12 +1004,12 @@ button, input { font: inherit; color: inherit; }
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
 }
-.library__category-dialog > header > div { min-width: 0; display: grid; gap: 4px; }
-.library__category-dialog > header span {
+.library__category-dialog-head > div { min-width: 0; display: grid; gap: 4px; }
+.library__category-dialog-head span {
   color: var(--text-3);
   font-size: var(--text-xs);
 }
-.library__category-dialog > header strong { font-size: var(--text-md); }
+.library__category-dialog-head strong { font-size: var(--text-md); }
 .library__category-dialog-body {
   display: grid;
   gap: var(--space-2);
@@ -1020,7 +1020,7 @@ button, input { font: inherit; color: inherit; }
   font-size: var(--text-xs);
 }
 .library__category-dialog-body .txt { height: var(--ctl-h); }
-.library__category-dialog > footer {
+.library__category-dialog-foot {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-2);
