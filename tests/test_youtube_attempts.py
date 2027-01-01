@@ -29,8 +29,10 @@ class FakeYoutubeDL:
     results: list = []
     attempts: list = []
 
+    urlopen = dl = None
+
     def __init__(self, opts):
-        self.opts = opts
+        self.opts = self.params = opts
         self.cookiejar: list = []
 
     def __enter__(self):

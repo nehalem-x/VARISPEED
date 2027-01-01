@@ -60,9 +60,13 @@ class YtDlpAuthTests(unittest.TestCase):
         self.assertEqual(_auth_mode_for_url("https://example.com/audio", "auto"), "")
 
     def test_arquivo_explicito_tem_precedencia_sobre_browser(self) -> None:
-        with patch.dict(os.environ, {"VARISPEED_COOKIES_FILE": r"C:\segredo\youtube.txt"}, clear=False):
-            opts = _common_opts("edge")
-        self.assertEqual(opts["cookiefile"], r"C:\segredo\youtube.txt")
+        with tempfile.TemporaryDirectory() as tmp:
+            cookie_file = Path(tmp) / "youtube.txt"
+            cookie_file.write_text("# arquivo do dono\n", encoding="utf-8")
+            with patch.dict(os.environ, {"VARISPEED_COOKIES_FILE": str(cookie_file)}, clear=False):
+                opts = _common_opts("edge")
+        # Uma cópia em memória: o yt-dlp não regrava o arquivo do dono.
+        self.assertEqual(opts["cookiefile"].getvalue(), "# arquivo do dono\n")
         self.assertNotIn("cookiesfrombrowser", opts)
 
     def test_sessao_dedicada_usa_apenas_o_arquivo_filtrado_do_varispeed(self) -> None:

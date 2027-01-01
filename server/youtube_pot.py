@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from contextlib import suppress
 from functools import lru_cache
 from importlib import metadata
@@ -47,7 +48,23 @@ def _first_executable(candidates: list[str | None]) -> Path | None:
     return None
 
 
-@lru_cache(maxsize=1)
+def _remember_found(lookup: Callable[[], Any]) -> Any:
+    """Guarda só o que foi achado: o que falta pode ser instalado com o app aberto."""
+    found: list[Any] = []
+
+    def remembered() -> Any:
+        if found:
+            return found[0]
+        result = lookup()
+        if result[0] if isinstance(result, tuple) else result:
+            found[:] = [result]
+        return result
+
+    remembered.cache_clear = found.clear  # type: ignore[attr-defined]
+    return remembered
+
+
+@_remember_found
 def find_chromium_executable() -> tuple[Path | None, str]:
     override = os.getenv("VARISPEED_CHROMIUM_PATH", "").strip()
     local = Path(os.getenv("LOCALAPPDATA", ""))
@@ -89,7 +106,25 @@ def find_chromium_executable() -> tuple[Path | None, str]:
     return None, ""
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=4)
+def _node_version(path: Path, _changed: float) -> int:
+    """Versão do executável. Um Node antigo só roda de novo quando o arquivo muda."""
+    flags: dict[str, Any] = {}
+    if os.name == "nt":
+        flags["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    result = subprocess.run(
+        [str(path), "--version"],
+        capture_output=True,
+        text=True,
+        timeout=3,
+        check=False,
+        **flags,
+    )
+    match = re.search(r"v?(\d+)", result.stdout or "")
+    return int(match.group(1)) if match else 0
+
+
+@_remember_found
 def find_node_runtime() -> tuple[Path | None, str]:
     override = os.getenv("VARISPEED_NODE_PATH", "").strip()
     program_files = Path(os.getenv("PROGRAMFILES", ""))
@@ -101,19 +136,8 @@ def find_node_runtime() -> tuple[Path | None, str]:
     if not path:
         return None, ""
     try:
-        flags: dict[str, Any] = {}
-        if os.name == "nt":
-            flags["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        result = subprocess.run(
-            [str(path), "--version"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-            check=False,
-            **flags,
-        )
-        match = re.search(r"v?(\d+)", result.stdout or "")
-        major = int(match.group(1)) if match else 0
+        changed = path.stat().st_mtime if path.exists() else 0.0
+        major = _node_version(path, changed)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None, ""
     if major < MIN_NODE_MAJOR:
@@ -121,7 +145,7 @@ def find_node_runtime() -> tuple[Path | None, str]:
     return path, f"Node {major}"
 
 
-@lru_cache(maxsize=1)
+@_remember_found
 def provider_version() -> str:
     try:
         return metadata.version(PROVIDER_DISTRIBUTION)

@@ -25,7 +25,11 @@ def call(path: str, host: str, *, method: str = "GET", origin: str = "", body: b
     received = iter([{"type": "http.request", "body": body, "more_body": False}])
 
     async def receive() -> dict:
-        return next(received, {"type": "http.disconnect"})
+        message = next(received, None)
+        if message is None:
+            # O navegador continua na linha até a resposta chegar.
+            await asyncio.Event().wait()
+        return message
 
     async def send(message: dict) -> None:
         sent.append(message)

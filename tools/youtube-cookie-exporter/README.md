@@ -35,6 +35,8 @@ superfície de acesso, mas não elimina o risco associado ao uso de uma conta co
 
 ## Configuração do VARISPEED
 
+O caminho mais simples é escolher o arquivo em Configurações → Biblioteca → Opções avançadas → Arquivo de cookies. A variável abaixo serve para deixar o arquivo fora do app. A conta conectada em Configurações vale mais que os dois.
+
 No PowerShell, substitua o caminho abaixo pelo local real do arquivo:
 
 ```powershell

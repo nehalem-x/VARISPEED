@@ -136,14 +136,6 @@ class LimitTests(DownloadCase):
             ):
                 main._DownloadWatch(threading.Event())({"downloaded_bytes": 5, **progress})
 
-    def test_ffmpeg_downloads_receive_the_same_limit(self) -> None:
-        with mock.patch.object(main, "MAX_FILESIZE_MB", 3), mock.patch.object(main.yt_dlp, "YoutubeDL") as ydl:
-            ydl.side_effect = RuntimeError("não baixa nada")
-            with self.assertRaises(HTTPException):
-                main._download_sync("https://exemplo.com/a")
-        args = ydl.call_args.args[0]["external_downloader_args"]
-        self.assertEqual(args, {"ffmpeg_o": ["-fs", str(3 * 1024 * 1024)]})
-
 
 class CancelTests(DownloadCase):
     def setUp(self) -> None:

@@ -35,14 +35,16 @@ from urllib.parse import urlparse
 
 import yt_dlp
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse, Response
+from yt_dlp.downloader.external import ExternalFD
 
 from server import app_version, cover, desktop_shortcut, lyrics, network_prefs, ytdlp_update
 from server.browser_auth import BrowserAuthError, BrowserSessionResolver
-from server.dedicated_auth import DedicatedAuthError, DedicatedYouTubeSession, is_plain_directory
+from server.dedicated_auth import DedicatedAuthError, DedicatedYouTubeSession, is_plain_directory, read_cookie_buffer
 from server.relaunch import detached_flags
 from server.youtube_pot import authenticated_youtube_options, helper_browser_allowed, prepare_helper_browser
 from server.youtube_pot import status as youtube_pot_status
@@ -51,6 +53,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Versão em disco quando o servidor subiu; o launcher compara para saber
 # se este processo ficou desatualizado (server/app_version.py).
 APP_BUILD = app_version.fingerprint(ROOT)
+APP_LABEL = app_version.label(ROOT)
 
 APP_PORT = int(os.getenv("VARISPEED_PORT", "8765") or 8765)
 APP_BIND_HOST = os.getenv("VARISPEED_BIND_HOST", network_prefs.LOCAL_HOST) or network_prefs.LOCAL_HOST
@@ -150,6 +153,10 @@ STALE_DOWNLOAD_SECONDS = 24 * 60 * 60
 UNKNOWN_LENGTH_SECONDS = 10 * 60
 _DOWNLOAD_POOL = ThreadPoolExecutor(max_workers=DOWNLOAD_SLOTS, thread_name_prefix="varispeed-download")
 _DOWNLOAD_VACANCIES = threading.BoundedSemaphore(DOWNLOAD_SLOTS)
+# A análise tem fila própria: links lentos não travam login e Configurações.
+ANALYSIS_SLOTS = 6
+_ANALYSIS_POOL = ThreadPoolExecutor(max_workers=ANALYSIS_SLOTS, thread_name_prefix="varispeed-analysis")
+_ANALYSIS_VACANCIES = threading.BoundedSemaphore(ANALYSIS_SLOTS)
 _ACTIVE_DOWNLOADS: dict[Path, threading.Event] = {}
 _ACTIVE_DOWNLOADS_LOCK = threading.Lock()
 
@@ -244,7 +251,13 @@ def _local_ipv4s() -> list[str]:
     return ordered
 
 
+_FORWARDED_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")
+
+
 def _is_loopback_client(request: Request) -> bool:
+    # Atrás de um proxy ou túnel, todo visitante chega por 127.0.0.1.
+    if any(name in request.headers for name in _FORWARDED_HEADERS):
+        return False
     host = request.client.host if request.client else ""
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -392,6 +405,7 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     threading.Thread(target=_remove_leftovers, name="varispeed-cleanup", daemon=True).start()
     yield
     _abandon_downloads()
+    await asyncio.to_thread(DEDICATED_AUTH.shutdown)
 
 
 app = FastAPI(
@@ -401,6 +415,14 @@ app = FastAPI(
     redoc_url=None,
     lifespan=_lifespan,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """A lista em inglês do FastAPI não serve para a interface."""
+    fields = {str(error["loc"][-1]) for error in exc.errors() if error.get("loc")}
+    message = "O endereço é longo demais ou inválido." if "url" in fields else "O pedido tem dados inválidos."
+    return JSONResponse({"detail": message}, status_code=422)
 
 
 @app.middleware("http")
@@ -483,17 +505,26 @@ FRIENDLY_ERRORS = (
      "O site não ofereceu um áudio que dê para baixar. Atualize o yt-dlp em Configurações e tente de novo."),
     (r"certificate_verify_failed",
      "Não foi possível confirmar a identidade do site. Confira a data e a hora do computador."),
+    (r"rate-limited by youtube|this content isn.t available, try again later",
+     "O YouTube pediu uma pausa por excesso de acessos. Tente de novo em até uma hora."),
+    (r"live stream recording is not available", "A gravação desta transmissão não está disponível."),
     (r"unsupported url", "Este site não é compatível com a importação por link."),
     (r"video unavailable|has been removed|no longer available|account .*terminated|http error 404",
      "Esta mídia não existe mais ou foi removida."),
     (r"http error 403", "O site recusou o download. Atualize o yt-dlp em Configurações, Sistema, e tente de novo."),
     (r"http error 429|too many requests", "O site pediu uma pausa por excesso de acessos. Tente de novo em alguns minutos."),
     (r"http error 5\d\d", "O site está com problemas. Tente de novo em alguns minutos."),
+    (r"rate-limited|try again later", "O site pediu uma pausa por excesso de acessos. Tente de novo em alguns minutos."),
     (r"timed out|timeout", "O site demorou demais para responder. Tente de novo."),
     (r"fragment .*not found|unable to continue|giving up after",
      "O download falhou no meio. Confira a rede e tente de novo."),
     (r"winerror 1005[34]|connection reset", "A conexão caiu. Tente de novo."),
+    (r"winerror 10061|connection refused", "O site recusou a conexão. Tente de novo em alguns minutos."),
+    (r"http error 401", "O site pediu login para liberar esta mídia."),
     (r"drm protected|drm protection", "Esta mídia tem proteção contra cópia e não pode ser importada."),
+    # Por último: o yt-dlp acrescenta este pedido a quase toda falha inesperada.
+    (r"please report this issue|no video formats found|unable to extract",
+     "O site mudou e o yt-dlp instalado não conseguiu ler este link. Atualize o yt-dlp em Configurações, Sistema."),
 )
 
 
@@ -523,6 +554,8 @@ def _clean_error(exc: Exception) -> str:
             "inclusive em segundo plano, ou escolha outro navegador conectado que não esteja sendo usado "
             "para abrir o VARISPEED; depois clique em Analisar novamente."
         )
+    if _browser_cookies_sealed(text):
+        return "Este navegador não deixa outros programas lerem a sessão dele. Entre pelo botão Entrar no YouTube."
     if re.search(r"failed to load cookies|could not copy .*cookies|failed to decrypt|cookie.*database", text, re.I):
         return (
             "Não foi possível ler a sessão do navegador escolhido. Confirme que o YouTube está "
@@ -531,7 +564,14 @@ def _clean_error(exc: Exception) -> str:
     for pattern, message in FRIENDLY_ERRORS:
         if re.search(pattern, text, re.I):
             return message
-    return text[-1000:] or "O yt-dlp não conseguiu processar esse endereço."
+    if not text:
+        return "O yt-dlp não conseguiu processar esse endereço."
+    return f"Não foi possível importar este link. Detalhe técnico: {text[-600:]}"
+
+
+def _browser_cookies_sealed(message: object) -> bool:
+    """O Chromium cifra os cookies para si mesmo no Windows; fechar o navegador não resolve."""
+    return bool(re.search(r"failed to decrypt with dpapi", str(message or ""), re.I))
 
 
 def _requires_authentication(message: object) -> bool:
@@ -602,7 +642,16 @@ def _is_youtube(url: str) -> bool:
     return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
 
 
-def _authentication_error(exc: Exception, auth_browser: str = "", url: str = "") -> HTTPException:
+def _authentication_error(
+    exc: Exception, auth_browser: str = "", url: str = "", *, allow_account: bool = True,
+) -> HTTPException:
+    if not allow_account:
+        # Outro aparelho da rede: a janela de login só abre no computador do app.
+        return HTTPException(status_code=401, detail={
+            "code": "login_host_only",
+            "message": "Este link precisa de login, que só vale no computador em que o VARISPEED está aberto. "
+            "Importe por lá.",
+        })
     if url and not _is_youtube(url):
         # A janela de login é só do YouTube; nos outros sites ela nunca resolveria.
         return HTTPException(status_code=401, detail={
@@ -694,6 +743,8 @@ def _common_opts(
         # De uma playlist basta saber que é uma: ela é recusada em seguida.
         "extract_flat": "in_playlist",
         "playlist_items": "1",
+        # O leitor próprio respeita a trava de rede, o limite e o cancelamento.
+        "hls_prefer_native": True,
         "cachedir": False,
         # Sem isto, o componente de PO Token pode abrir um navegador em qualquer link.
         "extractor_args": {"youtube": {"fetch_pot": ["never"]}},
@@ -703,21 +754,20 @@ def _common_opts(
     cookie_file = os.getenv("VARISPEED_COOKIES_FILE", os.getenv("TEMPO_COOKIES_FILE", "")).strip()
     authenticated_source = False
     # Na tentativa com a conta conectada, o login novo vale mais que um arquivo antigo.
-    account_cookies = None
-    if not cookie_file and auth_browser == "dedicated":
-        account_cookies = DEDICATED_AUTH.cookie_buffer()
-    manual_cookies = None if cookie_file or account_cookies else DEDICATED_AUTH.manual_cookie_buffer()
-    if cookie_file:
-        opts["cookiefile"] = cookie_file
-        authenticated_source = True
-    elif account_cookies is not None:
+    account_cookies = DEDICATED_AUTH.cookie_buffer() if auth_browser == "dedicated" else None
+    manual_cookies = None
+    if account_cookies is None:
+        # Sem o arquivo indicado na variável, vale o escolhido nas Configurações.
+        manual_cookies = read_cookie_buffer(Path(cookie_file)) if cookie_file else None
+        manual_cookies = manual_cookies or DEDICATED_AUTH.manual_cookie_buffer()
+    if account_cookies is not None:
         # O yt-dlp pode atualizar seu cookiejar ao encerrar. O buffer mantém
         # essas mudanças somente em memória e preserva o arquivo filtrado.
         opts["cookiefile"] = account_cookies
         authenticated_source = True
     elif manual_cookies is not None:
-        # Arquivo escolhido em Opções avançadas: vale para todo site, como a
-        # variável de ambiente, e também fica protegido contra regravação.
+        # Arquivo da variável de ambiente ou de Opções avançadas: vale para todo
+        # site e também fica protegido contra regravação.
         opts["cookiefile"] = manual_cookies
         authenticated_source = True
     elif auth_browser in SUPPORTED_AUTH_BROWSERS:
@@ -781,12 +831,83 @@ def _auth_mode_for_url(url: str, auth_browser: str) -> str:
     return auth_browser if _is_youtube(url) else ""
 
 
+ANALYSIS_BYTES = 50 * 1024 * 1024
+ANALYSIS_SECONDS = 120
+EXTERNAL_DOWNLOAD_MESSAGE = "Este formato de transmissão não pode ser importado."
+
+
+def _watch_analysis(ydl: Any, cancel: threading.Event | None) -> None:
+    """Limita o que um site pode mandar antes do download e para quando o navegador desiste.
+
+    O download tem os próprios limites (_DownloadWatch). Aqui entram as páginas
+    e os manifestos que o yt-dlp lê inteiros na memória.
+    """
+    deadline = time.monotonic() + ANALYSIS_SECONDS
+    original_urlopen, original_dl = ydl.urlopen, ydl.dl
+    downloading = False
+
+    def check(received: int) -> None:
+        if cancel is not None and cancel.is_set():
+            raise yt_dlp.utils.DownloadCancelled("Importação cancelada.")
+        if received > ANALYSIS_BYTES or time.monotonic() > deadline:
+            raise AnalysisRefused("O site demorou demais ou mandou dados demais. Este link não pode ser importado.")
+
+    def urlopen(request: Any) -> Any:
+        if downloading:
+            return original_urlopen(request)
+        check(0)
+        response = original_urlopen(request)
+        read, received = response.read, 0
+
+        def limited(amount: int | None = None) -> bytes:
+            nonlocal received
+            if amount is not None and amount >= 0:
+                data = read(amount)
+                received += len(data)
+                check(received)
+                return data
+            chunks, size = [], 256
+            while chunk := read(size):
+                chunks.append(chunk)
+                received += len(chunk)
+                check(received)
+                size = min(size * 2, 1 << 16)
+            return b"".join(chunks)
+
+        response.read = limited
+        return response
+
+    def dl(name: str, info: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        nonlocal downloading
+        downloading = True
+        try:
+            return original_dl(name, info, *args, **kwargs)
+        finally:
+            downloading = False
+
+    ydl.urlopen, ydl.dl = urlopen, dl
+
+
+class AnalysisRefused(yt_dlp.utils.DownloadCancelled):
+    """O link foi recusado por segurança; a mensagem já é para a pessoa."""
+
+
+def _refuse_external_program(*_args: Any, **_kwargs: Any) -> bool:
+    raise AnalysisRefused(EXTERNAL_DOWNLOAD_MESSAGE)
+
+
+# FFmpeg e outros programas abririam endereços fora da trava de rede, do limite
+# e do cancelamento. O HlsFD chama este método direto, por isso a troca na classe.
+ExternalFD.real_download = _refuse_external_program
+
+
 def _run_ytdlp(url: str, opts: dict[str, Any], *, download: bool, playback_token: bool) -> dict[str, Any]:
     logger = ExtractionLogger()
     opts["logger"] = logger
     ydl = None
     try:
         with _network_guard(loopback=_uses_account(opts)), yt_dlp.YoutubeDL(opts) as ydl:
+            _watch_analysis(ydl, getattr(_NET_GUARD, "cancel", None))
             if playback_token:
                 prepare_helper_browser()
             info = ydl.extract_info(url, download=download)
@@ -875,14 +996,23 @@ def _extract_info_sync(
     except BrowserAuthError as exc:
         raise HTTPException(status_code=401, detail={"code": exc.code, "message": str(exc)}) from exc
     except yt_dlp.utils.DownloadError as exc:
-        _mark_dedicated_result(exc, auth_browser)
-        if _requires_authentication(exc):
-            raise _authentication_error(exc, auth_browser, url) from exc
-        raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
+        raise _download_error(exc, auth_browser, url, allow_account=allow_account) from exc
+    except AnalysisRefused as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
 
     return _media_payload(data, url, auth_required=used_browser_auth)
+
+
+def _download_error(exc: Exception, auth_browser: str, url: str, *, allow_account: bool) -> HTTPException:
+    _mark_dedicated_result(exc, auth_browser)
+    if _requires_authentication(exc):
+        return _authentication_error(exc, auth_browser, url, allow_account=allow_account)
+    if _browser_cookies_sealed(exc):
+        return HTTPException(
+            status_code=401, detail={"code": "youtube_session_not_found", "message": _clean_error(exc)})
+    return HTTPException(status_code=422, detail=_clean_error(exc))
 
 
 def _mark_dedicated_result(exc: Exception, auth_browser: str) -> None:
@@ -972,10 +1102,6 @@ def _download_sync(
             "match_filter": refuse_before_download,
             "progress_hooks": [watch],
         })
-        if MAX_FILESIZE_MB > 0:
-            limit = MAX_FILESIZE_MB * 1024 * 1024
-            # O FFmpeg baixa num processo à parte, que não passa por watch.
-            opts["external_downloader_args"] = {"ffmpeg_o": ["-fs", str(limit)]}
         return opts
 
     refused: dict[str, str] = {}
@@ -1054,16 +1180,14 @@ def _download_sync(
         raise
     except yt_dlp.utils.DownloadCancelled as exc:
         _discard_download_dir(temp_dir)
-        raise HTTPException(status_code=413 if watch.refusal else 499, detail=str(exc)) from exc
+        refused_link = watch.refusal or isinstance(exc, AnalysisRefused)
+        raise HTTPException(status_code=413 if refused_link else 499, detail=str(exc)) from exc
     except BrowserAuthError as exc:
         _discard_download_dir(temp_dir)
         raise HTTPException(status_code=401, detail={"code": exc.code, "message": str(exc)}) from exc
     except yt_dlp.utils.DownloadError as exc:
         _discard_download_dir(temp_dir)
-        _mark_dedicated_result(exc, auth_browser)
-        if _requires_authentication(exc):
-            raise _authentication_error(exc, auth_browser, url) from exc
-        raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
+        raise _download_error(exc, auth_browser, url, allow_account=allow_account) from exc
     except Exception as exc:
         _discard_download_dir(temp_dir)
         raise HTTPException(status_code=422, detail=_clean_error(exc)) from exc
@@ -1074,9 +1198,10 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "build": APP_BUILD,
+        "version": APP_LABEL,
         "yt_dlp": yt_dlp.version.__version__,
         "ffmpeg": shutil.which("ffmpeg") is not None,
-        "youtube_po": youtube_pot_status(),
+        "youtube_po": await asyncio.to_thread(youtube_pot_status),
     }
 
 
@@ -1086,6 +1211,7 @@ async def system_info(request: Request) -> dict[str, Any]:
     lan_urls = [f"http://{ip}:{APP_PORT}/" for ip in _local_ipv4s()] if listening else []
     return {
         "ok": True,
+        "version": APP_LABEL,
         "port": APP_PORT,
         "lan": listening,
         "lan_preference": network_prefs.lan_enabled(),
@@ -1112,7 +1238,7 @@ async def auth_status(request: Request) -> dict[str, Any]:
         "browser": browser or "off",
         "dedicated": dedicated,
         "auto": BROWSER_SESSIONS.status(),
-        "po_token": youtube_pot_status(),
+        "po_token": await asyncio.to_thread(youtube_pot_status),
     }
 
 
@@ -1130,7 +1256,7 @@ async def configure_browser_auth(payload: BrowserAuthRequest, request: Request) 
         "browser": browser or "off",
         "dedicated": DEDICATED_AUTH.status(),
         "auto": BROWSER_SESSIONS.status(),
-        "po_token": youtube_pot_status(),
+        "po_token": await asyncio.to_thread(youtube_pot_status),
     }
 
 
@@ -1169,7 +1295,8 @@ async def use_browser_auth_automatically(payload: BrowserAutoRequest, request: R
 
 
 class CookiesFileRequest(BaseModel):
-    content: str = Field(min_length=1, max_length=1_100_000)
+    # O tamanho e o arquivo vazio são conferidos em save_manual_cookies, com a mensagem certa.
+    content: str = Field(max_length=20_000_000)
 
 
 @app.post("/api/auth/cookies-file")
@@ -1191,6 +1318,7 @@ async def remove_cookies_file(request: Request) -> dict[str, Any]:
 @app.post("/api/auth/dedicated/start")
 async def start_dedicated_auth(request: Request) -> dict[str, Any]:
     _require_local_auth_control(request)
+    _refuse_import_during_update()
     try:
         state = await asyncio.to_thread(DEDICATED_AUTH.start)
     except DedicatedAuthError as exc:
@@ -1270,6 +1398,8 @@ class YtDlpPrefsRequest(BaseModel):
 
 @app.get("/api/system/ytdlp")
 async def ytdlp_status(request: Request, refresh: bool = False) -> dict[str, Any]:
+    if refresh:
+        _require_local_system_control(request)
     return await asyncio.to_thread(_ytdlp_state, request, refresh=refresh)
 
 
@@ -1327,6 +1457,15 @@ def _refuse_restart_during_import() -> None:
         busy = bool(_ACTIVE_DOWNLOADS)
     if busy:
         raise HTTPException(status_code=409, detail="Há uma importação em andamento. Espere terminar e tente de novo.")
+    if DEDICATED_AUTH.login_open():
+        raise HTTPException(
+            status_code=409, detail="A janela de login do YouTube está aberta. Termine o login e tente de novo.")
+
+
+def _refuse_import_during_update() -> None:
+    """O servidor reinicia quando o pip termina e levaria o download ou o login junto."""
+    if _UPDATE_LOCK.locked():
+        raise HTTPException(status_code=409, detail="O yt-dlp está sendo atualizado. Tente de novo em instantes.")
 
 
 def _require_local_system_control(request: Request) -> None:
@@ -1369,7 +1508,7 @@ async def system_shortcut(request: Request) -> dict[str, Any]:
         await asyncio.to_thread(desktop_shortcut.create, ROOT)
     except desktop_shortcut.LauncherMissing as exc:
         raise HTTPException(
-            status_code=500, detail="O arquivo VARISPEED.vbs não está na pasta do app. Baixe o VARISPEED de novo."
+            status_code=500, detail="O arquivo que abre o VARISPEED não está na pasta do app. Baixe o VARISPEED de novo."
         ) from exc
     except OSError as exc:
         raise HTTPException(
@@ -1412,19 +1551,39 @@ async def _client_left(request: Request) -> None:
 
 async def _run_download(request: Request, cancel: threading.Event, job: Callable[[], Any]) -> Any:
     """Roda job numa vaga de download e o interrompe se o navegador desistir."""
-    if not _DOWNLOAD_VACANCIES.acquire(blocking=False):
-        raise HTTPException(
-            status_code=429,
-            detail=f"Já há {DOWNLOAD_SLOTS} importações em andamento. Espere uma terminar e tente de novo.",
-        )
+    return await _run_in_slot(
+        request, cancel, job, _DOWNLOAD_POOL, _DOWNLOAD_VACANCIES,
+        f"Já há {DOWNLOAD_SLOTS} importações em andamento. Espere uma terminar e tente de novo.",
+        _discard_unclaimed,
+    )
+
+
+async def _run_in_slot(
+    request: Request,
+    cancel: threading.Event,
+    job: Callable[[], Any],
+    pool: ThreadPoolExecutor,
+    vacancies: threading.BoundedSemaphore,
+    full: str,
+    unclaimed: Callable[[Future[Any]], None] | None = None,
+) -> Any:
+    if not vacancies.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail=full)
+
+    def work() -> Any:
+        _NET_GUARD.cancel = cancel
+        try:
+            return job()
+        finally:
+            _NET_GUARD.cancel = None
 
     try:
-        future = _DOWNLOAD_POOL.submit(job)
+        future = pool.submit(work)
     except RuntimeError:
-        _DOWNLOAD_VACANCIES.release()
+        vacancies.release()
         raise
     # A vaga só abre quando a thread termina, mesmo que o navegador já tenha saído.
-    future.add_done_callback(lambda _: _DOWNLOAD_VACANCIES.release())
+    future.add_done_callback(lambda _: vacancies.release())
     waiting = asyncio.wrap_future(future)
     leaving = asyncio.create_task(_client_left(request))
     delivered = False
@@ -1439,7 +1598,8 @@ async def _run_download(request: Request, cancel: threading.Event, job: Callable
         if not delivered:
             cancel.set()
             waiting.cancel()
-            future.add_done_callback(_discard_unclaimed)
+            if unclaimed is not None:
+                future.add_done_callback(unclaimed)
 
 
 def _discard_unclaimed(done: Future[Any]) -> None:
@@ -1453,8 +1613,10 @@ async def media_info(payload: MediaRequest, request: Request) -> dict[str, Any]:
     _require_own_origin(request)
     url = await asyncio.to_thread(_validate_url, payload.url)
     browser, profile = _configured_auth_source(request)
-    return await asyncio.to_thread(
-        _guarded, _extract_info_sync, url, browser, profile, allow_account=_is_loopback_client(request),
+    return await _run_in_slot(
+        request, threading.Event(),
+        lambda: _guarded(_extract_info_sync, url, browser, profile, allow_account=_is_loopback_client(request)),
+        _ANALYSIS_POOL, _ANALYSIS_VACANCIES, "Há links demais sendo analisados. Espere um instante e tente de novo.",
     )
 
 
@@ -1462,6 +1624,7 @@ async def media_info(payload: MediaRequest, request: Request) -> dict[str, Any]:
 async def media_audio(payload: MediaRequest, request: Request) -> FileResponse:
     _require_own_origin(request)
     url = await asyncio.to_thread(_validate_url, payload.url)
+    _refuse_import_during_update()
     browser, profile = _configured_auth_source(request)
     cancel = threading.Event()
     temp_dir, media_path, display_name = await _run_download(request, cancel, lambda: _guarded(

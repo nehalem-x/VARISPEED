@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from urllib.request import ProxyHandler, build_opener
@@ -55,6 +56,14 @@ def is_plain_directory(path: Path) -> bool:
         return False
     reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
     return stat.S_ISDIR(info.st_mode) and not reparse
+
+
+def read_cookie_buffer(path: Path) -> EphemeralCookieBuffer | None:
+    """Cópia em memória de um cookies.txt; None se ele não puder ser lido."""
+    try:
+        return EphemeralCookieBuffer(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def _profile_in_use(profile: Path) -> bool:
@@ -99,6 +108,8 @@ LOGIN_SETTLE_SECONDS = 2.0
 MANUAL_COOKIES_MAX_BYTES = 1_000_000
 # Folga para um login que outro servidor acabou de abrir.
 STALE_PROFILE_SECONDS = 2 * 60
+PROFILE_REMOVAL_SECONDS = 15.0
+SHUTDOWN_CLEANUP_SECONDS = 5.0
 
 
 def find_login_browser() -> tuple[Path, str] | None:
@@ -207,6 +218,7 @@ class DedicatedYouTubeSession:
         self._port = 0
         self._browser_label = ""
         self._last_error = ""
+        self._cleanups: list[threading.Thread] = []
 
     def _ensure_root(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -225,6 +237,18 @@ class DedicatedYouTubeSession:
         if resolved.parent != self.root or not resolved.name.startswith("login-"):
             raise RuntimeError("Perfil temporário fora do diretório de autenticação.")
         shutil.rmtree(resolved, ignore_errors=True)
+        if resolved.exists():
+            # No Windows, um processo do navegador que ainda fecha segura os arquivos.
+            cleanup = threading.Thread(target=self._keep_removing, args=(resolved,), name="varispeed-login-cleanup")
+            self._cleanups.append(cleanup)
+            cleanup.start()
+
+    @staticmethod
+    def _keep_removing(profile: Path) -> None:
+        deadline = time.monotonic() + PROFILE_REMOVAL_SECONDS
+        while profile.exists() and time.monotonic() < deadline:
+            time.sleep(0.25)
+            shutil.rmtree(profile, ignore_errors=True)
 
     def remove_stale_profiles(self, now: float | None = None) -> None:
         """Apaga perfis de login deixados por uma queda. Eles têm cookies da conta Google."""
@@ -322,23 +346,25 @@ class DedicatedYouTubeSession:
                 "manual_cookies": self.manual_cookie_file.is_file(),
             }
 
+    def login_open(self) -> bool:
+        with self._lock:
+            return self._is_login_open_locked()
+
     def mark_validation(self, validation: str) -> None:
         if validation not in {"unverified", "verified", "playback_verification_required", "invalid"}:
             raise ValueError("Estado de validacao desconhecido.")
-        self._ensure_root()
         temporary = self.root / f"state-{secrets.token_hex(8)}.tmp"
-        try:
-            temporary.write_text(json.dumps({"validation": validation}), encoding="utf-8")
-            os.replace(temporary, self.validation_file)
-        finally:
-            temporary.unlink(missing_ok=True)
+        # O estado é só informativo: uma falha ao gravar não pode derrubar a importação.
+        with self._lock, suppress(OSError):
+            self._ensure_root()
+            try:
+                temporary.write_text(json.dumps({"validation": validation}), encoding="utf-8")
+                os.replace(temporary, self.validation_file)
+            finally:
+                temporary.unlink(missing_ok=True)
 
     def cookie_buffer(self) -> EphemeralCookieBuffer | None:
-        try:
-            content = self.cookie_file.read_text(encoding="utf-8")
-        except OSError:
-            return None
-        return EphemeralCookieBuffer(content)
+        return read_cookie_buffer(self.cookie_file)
 
     def start(self) -> dict[str, Any]:
         found = find_login_browser()
@@ -532,12 +558,16 @@ class DedicatedYouTubeSession:
         self.abort_login()
         self.cookie_file.unlink(missing_ok=True)
         self.validation_file.unlink(missing_ok=True)
+        # Sobras de outros logins também guardam a conta; a folga não vale aqui.
+        self.remove_stale_profiles(time.time() + STALE_PROFILE_SECONDS + 1)
         with self._lock:
             self._last_error = ""
         return self.status()
 
     def save_manual_cookies(self, content: str) -> dict[str, Any]:
         """Guarda um cookies.txt escolhido pelo usuário depois de conferir o formato."""
+        if not content.strip():
+            raise DedicatedAuthError("O arquivo de cookies está vazio.")
         if len(content.encode("utf-8")) > MANUAL_COOKIES_MAX_BYTES:
             raise DedicatedAuthError("O arquivo de cookies é grande demais.")
         self._ensure_root()
@@ -568,14 +598,14 @@ class DedicatedYouTubeSession:
         return self.status()
 
     def manual_cookie_buffer(self) -> EphemeralCookieBuffer | None:
-        try:
-            content = self.manual_cookie_file.read_text(encoding="utf-8")
-        except OSError:
-            return None
-        return EphemeralCookieBuffer(content)
+        return read_cookie_buffer(self.manual_cookie_file)
 
     def has_session(self) -> bool:
         return self.cookie_file.is_file()
 
     def shutdown(self) -> None:
         self.abort_login()
+        # O processo termina logo depois daqui e levaria a limpeza junto.
+        deadline = time.monotonic() + SHUTDOWN_CLEANUP_SECONDS
+        for cleanup in list(self._cleanups):
+            cleanup.join(max(0.0, deadline - time.monotonic()))
