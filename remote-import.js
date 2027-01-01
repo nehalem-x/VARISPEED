@@ -25,6 +25,16 @@
     return { ok: true, url: url.href };
   };
 
+  /* O navegador diz "Failed to fetch" quando o servidor está fora do ar. */
+  function explain(err) {
+    const text = String((err && err.message) || err || '');
+    if (err && err.name === 'AbortError') return 'Importação cancelada.';
+    if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(text)) {
+      return 'O servidor do VARISPEED não respondeu. Abra o VARISPEED pelo atalho e tente de novo.';
+    }
+    return text || 'Algo deu errado. Tente de novo.';
+  }
+
   async function apiError(res) {
     let msg = `O servidor local respondeu com erro ${res.status}.`;
     let errCode = '';
@@ -187,7 +197,7 @@
   }
 
   window.RemoteImport = {
-    find, parse, info, audio, configureAuth, authStatus, useBrowserCookies, youtubeLogin,
+    find, parse, explain, info, audio, configureAuth, authStatus, useBrowserCookies, youtubeLogin,
     saveCookiesFile, removeCookiesFile,
     startDedicatedAuth: () => dedicatedAuthAction('start'),
     finishDedicatedAuth: () => dedicatedAuthAction('finish'),

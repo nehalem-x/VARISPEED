@@ -3578,14 +3578,7 @@
     return true;
   }
 
-  const netFail = (err) => {
-    const m = String((err && err.message) || err);
-    if (err && err.name === 'AbortError') return 'Importação cancelada.';
-    if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(m)) {
-      return 'O servidor do VARISPEED não respondeu. Abra o VARISPEED pelo atalho e tente de novo.';
-    }
-    return m;
-  };
+  const netFail = window.RemoteImport.explain;
 
   async function analyzeUrl(raw, opts = {}) {
     if (linkUI.busy) return false;
@@ -3871,7 +3864,8 @@
       return true;
     } catch (err) {
       if (intent !== mediaIntent) return false; // já é outra música
-      status(err && err.message ? err.message : 'Não foi possível abrir esta música');
+      const signIn = err.code === 'authentication_required' || err.code === 'youtube_session_expired';
+      status(`${netFail(err)}${signIn ? ' Entre em Configurações, Biblioteca.' : ''}`);
       return false;
     }
   }

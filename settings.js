@@ -933,6 +933,8 @@ window.Settings = (() => {
     panelFeedback(`${f.label}: valor padrão`);
   }
 
+  const failText = (err) => window.RemoteImport?.explain(err) || 'Algo deu errado. Tente de novo.';
+
   async function refreshSystemInfo() {
     if (!systemCells.size) return;
     const lan = systemCells.get('lan');
@@ -1035,7 +1037,7 @@ window.Settings = (() => {
         panelFeedback('Preferência salva. Reinicie o VARISPEED para aplicar', { hold: 5200 });
       }
     } catch (err) {
-      panelFeedback(err && err.message ? err.message : 'Não foi possível mudar o acesso pela rede.', { kind: 'err', hold: 4200 });
+      panelFeedback(failText(err), { kind: 'err', hold: 4200 });
     } finally {
       systemLanBusy = false;
       systemLanSwitch.removeAttribute('aria-busy');
@@ -1130,7 +1132,7 @@ window.Settings = (() => {
       systemShutdownBtn.disabled = false;
       systemShutdownBtn.removeAttribute('aria-busy');
       systemShutdownBtn.textContent = 'Desligar VARISPEED';
-      panelFeedback(err && err.message ? err.message : 'Não foi possível desligar o VARISPEED.', {
+      panelFeedback(failText(err), {
         kind: 'err', hold: 3500,
       });
       refreshSystemInfo();
@@ -1379,7 +1381,7 @@ window.Settings = (() => {
         body: JSON.stringify(changes),
       }));
     } catch (err) {
-      panelFeedback(err.message || 'Não foi possível salvar a preferência.', { kind: 'err', hold: 4200 });
+      panelFeedback(failText(err), { kind: 'err', hold: 4200 });
       refreshYtDlp();
     }
   }
@@ -1434,7 +1436,7 @@ window.Settings = (() => {
         panelFeedback(`O yt-dlp ${versionText(result.version)} já era a versão mais recente`, { hold: 4200 });
       }
     } catch (err) {
-      panelFeedback(err.message || 'Não foi possível atualizar o yt-dlp.', { kind: 'err', hold: 6200 });
+      panelFeedback(failText(err), { kind: 'err', hold: 6200 });
     } finally {
       if (ytdlp.busy) endYtDlpWork(doneText);
       refreshYtDlp();
@@ -1450,6 +1452,9 @@ window.Settings = (() => {
   }
 
   function accountView(state, poToken) {
+    if (!state && account.elsewhere) {
+      return { st: 'off', label: 'Só no computador do VARISPEED', hint: 'A conta do YouTube fica no computador em que o app está aberto. Entre por lá para importar vídeos que pedem login.', buttons: [] };
+    }
     if (!state) {
       return { st: 'error', label: 'Sem conexão com o servidor local', hint: 'Abra o VARISPEED pelo atalho e tente de novo.', buttons: [] };
     }
@@ -1531,7 +1536,8 @@ window.Settings = (() => {
     try {
       const result = await window.RemoteImport.authStatus();
       renderDedicatedAuth(result.dedicated, result.po_token);
-    } catch (_) {
+    } catch (error) {
+      account.elsewhere = error?.status === 403;
       renderDedicatedAuth(null);
     }
   }
@@ -1554,7 +1560,7 @@ window.Settings = (() => {
       }
     } catch (error) {
       if (error?.name !== 'AbortError') {
-        panelFeedback(error?.message || 'Não foi possível abrir a janela de login.', { kind: 'err', hold: 5200 });
+        panelFeedback(failText(error), { kind: 'err', hold: 5200 });
       }
     } finally {
       account.login = null;
@@ -1578,7 +1584,7 @@ window.Settings = (() => {
       account.busy = false;
       renderDedicatedAuth(result.dedicated);
     } catch (error) {
-      panelFeedback(error?.message || 'Não foi possível sair da conta.', { kind: 'err', hold: 4200 });
+      panelFeedback(failText(error), { kind: 'err', hold: 4200 });
     } finally {
       account.busy = false;
       refreshDedicatedAuth();
@@ -1595,7 +1601,7 @@ window.Settings = (() => {
       account.busy = false;
       renderDedicatedAuth(result.dedicated);
     } catch (error) {
-      panelFeedback(error?.message || 'Não foi possível usar esse arquivo.', { kind: 'err', hold: 5200 });
+      panelFeedback(failText(error), { kind: 'err', hold: 5200 });
     } finally {
       account.busy = false;
       account.cookiesInput.value = '';
@@ -1611,7 +1617,7 @@ window.Settings = (() => {
         await window.RemoteImport.removeCookiesFile();
         panelFeedback('Arquivo de cookies removido');
       } catch (error) {
-        panelFeedback(error?.message || 'Não foi possível remover o arquivo.', { kind: 'err', hold: 4200 });
+        panelFeedback(failText(error), { kind: 'err', hold: 4200 });
       } finally {
         account.busy = false;
         refreshDedicatedAuth();
