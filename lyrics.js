@@ -1577,7 +1577,7 @@ window.LyricsView = (() => {
     function back() {
       if (isOpen && el.root.dataset.mode === 'clip') video.back(); else close();
     }
-    return { open, close, back, viewChanged, toggleView, resize, songChanged, openFile, playbackChanged: wake, get isOpen() { return isOpen; }, get busy() { return video.busy; }, get hasSong() { return Boolean(song); } };
+    return { open, close, back, viewChanged, toggleView, resize, songChanged, openFile, playbackChanged: wake, get isOpen() { return isOpen; }, refuse: video.refuse, get busy() { return video.busy; }, get hasSong() { return Boolean(song); } };
   }
 
   return { create };

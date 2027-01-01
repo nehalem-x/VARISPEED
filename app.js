@@ -309,6 +309,7 @@
     window.MediaLibrary?.setPlaybackState(state.playing);
     syncLibraryTransport();
     syncMediaPosition();
+    restAudio();
     if (state.focus) focusWake();
     lyrics?.playbackChanged();
   };
@@ -1673,6 +1674,50 @@
   state.audio.addEventListener('play', () => {
     if (!state.playing && !state.audio.paused && !brake.on) play();
   });
+  /* O arquivo original pode sair do lugar com a música tocando: pendrive
+     removido, arquivo apagado ou editado. O navegador dá erro ou fica esperando
+     para sempre. Guardada na Biblioteca, a música continua pela cópia, do mesmo
+     ponto; sem cópia, ela para e a pessoa fica sabendo. */
+  const STUCK_MS = 3000;
+  let rescuedUrl = '';
+  let stuckTimer = 0;
+  async function rescuePlayback() {
+    const { url, playing } = state;
+    const at = state.audio.currentTime || 0;
+    pause({ hard: true, silent: true });
+    const id = url !== rescuedUrl && libraryMatch()?.id;
+    const copy = id && window.MediaLibrary.isStored(id) ? await window.MediaLibrary.media(id) : null;
+    if (url !== state.url) return; // já é outra música
+    if (!copy) {
+      status('O arquivo desta música não responde. Ele pode ter sido movido ou apagado. Importe de novo');
+      return;
+    }
+    URL.revokeObjectURL(state.url);
+    state.url = rescuedUrl = URL.createObjectURL(copy);
+    state.audio.src = state.url;
+    state.audio.currentTime = at;
+    settlePlaybackRate();
+    if (playing) play({ spinUp: false });
+  }
+  state.audio.addEventListener('error', () => { if (state.loaded && state.audio.error) rescuePlayback(); });
+  state.audio.addEventListener('waiting', () => {
+    clearTimeout(stuckTimer);
+    const { url } = state;
+    stuckTimer = setTimeout(() => {
+      if (state.playing && url === state.url && state.audio.readyState < 3) rescuePlayback();
+    }, STUCK_MS);
+  });
+  /* Pausada por um tempo, a saída de som é liberada. Aberta, ela gasta bateria
+     e impede o computador de entrar em repouso. */
+  const REST_MS = 30_000;
+  let restTimer = 0;
+  function restAudio() {
+    clearTimeout(restTimer);
+    if (!scope.ac || state.playing) return;
+    restTimer = setTimeout(() => {
+      if (!state.playing && !brake.on && scope.ac.state === 'running') scope.ac.suspend();
+    }, REST_MS);
+  }
   /* ── parada de fita ───────────────────────────────────
      Ao pausar, a velocidade e o volume caem juntos até o silêncio, e só então o
      áudio para. A interface já mostra a pausa. Com a parada desligada, sobra um
@@ -2284,13 +2329,50 @@
     }
   }
 
+  /* Trocar de música fecha a tela da letra, e o vídeo em geração iria junto. */
+  const videoHolds = () => Boolean(lyrics?.refuse('a música'));
+  const videoDone = async () => { while (lyrics?.busy) await new Promise((ok) => setTimeout(ok, 400)); };
+
+  /* Horas de áudio viram gigabytes de memória, e o navegador fecha a aba sem
+     avisar. Quem decide é a pessoa, antes do download ou da decodificação. */
+  async function longAudioOk(seconds) {
+    const bytes = Core.pcmBytes(seconds);
+    return bytes <= Core.LONG_AUDIO_BYTES || modalApi().confirm({
+      eyebrow: 'Importar',
+      title: 'Áudio muito longo',
+      message: `São ${Core.fmtClock(seconds)} de áudio, que ocupam cerca de ${fmtBytes(bytes)} de memória depois de abertos. Se faltar memória, o navegador fecha a página.`,
+      confirmLabel: 'Abrir mesmo assim',
+    });
+  }
+  const PROBE_BYTES = 20 * 1024 * 1024; // abaixo disso nem voz a 24 kbps chega ao limite
+  function probeDuration(blob) {
+    if (blob.size < PROBE_BYTES) return Promise.resolve(0);
+    return new Promise((done) => {
+      const probe = new Audio();
+      const url = URL.createObjectURL(blob);
+      const end = () => {
+        clearTimeout(timer);
+        const seconds = Number.isFinite(probe.duration) ? probe.duration : 0;
+        probe.removeAttribute('src');
+        URL.revokeObjectURL(url);
+        done(seconds);
+      };
+      const timer = setTimeout(end, 4000);
+      probe.onloadedmetadata = probe.onerror = end;
+      probe.preload = 'metadata';
+      probe.src = url;
+    });
+  }
+
   async function load(file, libraryEntry = null) {
+    if (videoHolds()) return false;
     if (!/^audio\//.test(file.type) && !/\.(wav|mp3|flac|ogg|m4a|aac|opus|webm)$/i.test(file.name)) {
       status('Formato não suportado'); return false;
     }
     /* Drag/drop também pode acontecer enquanto yt-dlp está trabalhando. A nova
        escolha local é explícita, então cancela a aquisição remota anterior. */
     if (linkUI.busy) linkAbort();
+    cancelLibraryDownload();
     /* Já está na Biblioteca: abre com a velocidade, os efeitos e a posição de lá.
        Sem isso, os ajustes de agora seriam gravados por cima dos salvos. */
     if (!libraryEntry) saveActiveState(); // pode ser a mesma que está tocando
@@ -2298,7 +2380,10 @@
       sourceType: 'local', fileName: file.name, size: file.size, lastModified: file.lastModified,
     });
     if (saved) return openLibraryMedia({ item: saved, blob: file });
-    const done = await ingest(file, file.name, file.size, nextMediaIntent());
+    const intent = nextMediaIntent();
+    if (!await longAudioOk(await probeDuration(file))) return false;
+    if (intent !== mediaIntent) return null;
+    const done = await ingest(file, file.name, file.size, intent);
     if (done === true) {
       /* O estado “Importado” pertence à mídia remota atualmente carregada, não
          ao histórico da sessão. Ao trocar para arquivo local, a URL anterior
@@ -2353,6 +2438,12 @@
 
       const nextPeaks = await computePeaks(buf, () => intent === mediaIntent);
       if (intent !== mediaIntent) return null;
+      // O vídeo da letra pode ter começado durante o download ou a decodificação.
+      if (lyrics?.busy) {
+        status('Esperando o vídeo ficar pronto');
+        await videoDone();
+        if (intent !== mediaIntent) return null;
+      }
       /* A música que toca some em poucos milésimos em vez de ser cortada. O
          relógio garante a troca se a queda for interrompida por um novo Tocar. */
       if (state.playing && !document.hidden) {
@@ -2762,9 +2853,9 @@
     }
   });
 
-  /* aviso ao sair com exportação em curso */
+  /* aviso ao sair com exportação, vídeo ou gravação na Biblioteca em curso */
   window.addEventListener('beforeunload', (e) => {
-    if (state.exporting && cfg('load.confirmExit')) { e.preventDefault(); e.returnValue = ''; }
+    if ((state.exporting || lyrics.busy || libraryAddBusy) && cfg('load.confirmExit')) { e.preventDefault(); e.returnValue = ''; }
   });
 
   // Formato do arquivo, ao lado do título. Só aparece se o navegador sabe codificar M4A.
@@ -3170,8 +3261,10 @@
   setInterval(() => {
     if (pop.win && pop.win.closed) { pop.win = null; popState(false); }
   }, 1500);
+  // No celular, a página em segundo plano pode ser descartada sem beforeunload.
+  window.addEventListener('pagehide', saveActiveState);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveActiveState(); });
   window.addEventListener('beforeunload', () => {
-    saveActiveState();
     if (pop.win && !pop.win.closed) {
       try { pop.win.postMessage({ type: 'tempo:bye' }, POP_ORIGIN); } catch (e) { /* noop */ }
     }
@@ -3593,6 +3686,11 @@
       return;
     }
 
+    const known = window.MediaLibrary?.find({ sourceType: 'remote', sourceUrl: requestUrl });
+    if (!known && !await longAudioOk(linkUI.meta.duration)) return;
+    if (linkUI.busy || linkUI.meta?.requestUrl !== requestUrl) return; // o link mudou enquanto perguntava
+
+    cancelLibraryDownload();
     /* O token nasce no início da aquisição remota, não só na decodificação.
        Assim, um arquivo local escolhido enquanto o download está em curso tem
        prioridade e o resultado remoto antigo não pode sobrescrevê-lo. */
@@ -3619,6 +3717,9 @@
       });
       if (!linkIsCurrent(op)) return;
 
+      if (lyrics?.busy) linkStage('Esperando o vídeo ficar pronto', 'indet');
+      await videoDone();
+      if (!linkIsCurrent(op)) return;
       linkStage('Decodificando', 'indet');
       await new Promise((ok) => requestAnimationFrame(ok));
       if (!linkIsCurrent(op)) return;
@@ -3662,6 +3763,11 @@
         ...effectValues(),
         position,
       };
+      // Na lista, mas sem o áudio guardado: aproveita o download para guardar.
+      if (saved && !kept) {
+        await window.MediaLibrary.record({ id: saved.id, sourceType: 'remote', sourceUrl: requestUrl, fileName: name, size: state.meta.size }, result.blob);
+        if (!linkIsCurrent(op)) return;
+      }
       setLibraryDraft(entry, result.blob);
       if (cfg('library.autoAdd')) await addCurrentToLibrary({ automatic: true });
 
@@ -3699,7 +3805,7 @@
   }
 
   async function openLibraryMedia({ item, blob, relinked = false, fromStart = false }) {
-    if (!item) return false;
+    if (!item || videoHolds()) return false;
     if (linkUI.busy) linkAbort();
 
     const intent = nextMediaIntent();

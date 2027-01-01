@@ -302,6 +302,9 @@
       a.lastModified === modified;
   }
 
+  const sameBlob = (a, b) => a === b || Boolean(a && b && a.lastModified > 0
+    && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified);
+
   async function record(data = {}, blob = null) {
     await readyPromise;
     const found = items.findIndex((item) => sameMedia(item, data));
@@ -330,8 +333,8 @@
       browseCategoryId = item.categoryId || ROOT_ID;
     }
     // O mesmo áudio que já está guardado não precisa ser gravado de novo.
-    const stored = durable.has(item.id) && cache.get(item.id) === blob;
-    if (blob instanceof Blob) cache.set(item.id, blob);
+    const stored = durable.has(item.id) && sameBlob(cache.get(item.id), blob);
+    if (blob instanceof Blob && !stored) cache.set(item.id, blob);
     write();
     refresh();
     notifyChange();
@@ -340,6 +343,9 @@
       try {
         await storeMedia(item, blob);
         durable.add(item.id);
+        /* O arquivo escolhido só pode ser lido enquanto não sai do lugar nem
+           muda no disco. Daqui em diante vale a cópia guardada. */
+        await loadMedia(item.id);
         refreshDetails();
       } catch (_) {
         durable.delete(item.id);
@@ -375,7 +381,11 @@
 
     const categoryIds = new Set(categories.map((category) => category.id));
     const playable = (item) => cache.has(item.id) || (item.sourceType === 'remote' && item.sourceUrl);
-    savedItems.filter((item) => !playable(item)).forEach((item) => removedIds.add(item.id));
+    const lost = savedItems.filter((item) => !playable(item));
+    lost.forEach((item) => removedIds.add(item.id));
+    if (lost.length) warnStorage(lost.length === 1
+      ? `${lost[0].title} saiu da Biblioteca: o áudio não chegou a ser guardado. Importe de novo`
+      : `${lost.length} músicas saíram da Biblioteca: o áudio não chegou a ser guardado. Importe de novo`);
     const kept = savedItems.filter(playable);
     /* Áudio guardado sem música na lista: a lista do localStorage se perdeu
        (cota cheia, outra aba gravou por cima). Nunca apagar: a música volta

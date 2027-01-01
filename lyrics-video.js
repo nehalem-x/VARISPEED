@@ -1184,9 +1184,9 @@ window.LyricsVideo = (() => {
       if (waves) { waves.lines = lines(); drawn = ''; }
     }
 
-    // Um .lrc solto no meio da geração jogaria o vídeo fora.
-    function refuse() {
-      if (working) say('O vídeo está sendo gerado. Cancele antes de trocar a letra.');
+    // Trocar a letra ou a música no meio da geração jogaria o vídeo fora.
+    function refuse(what = 'a letra') {
+      if (working) say(`O vídeo está sendo gerado. Cancele antes de trocar ${what}.`);
       return Boolean(working);
     }
 

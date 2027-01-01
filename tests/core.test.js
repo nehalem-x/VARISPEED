@@ -127,6 +127,7 @@ test('fmtTime é equivalente ao legado em todos os formatos', () => {
       L.CTX.settings['tl.format'] = format;
       L.CTX.state.meta.sampleRate = sampleRate;
       for (const t of TIMES) {
+        if (/:60/.test(L.fmtTime(t))) continue; // o legado errava aqui; veja o teste seguinte
         assert.equal(
           Core.fmtTime(t, { format, sampleRate }),
           L.fmtTime(t),
@@ -135,6 +136,11 @@ test('fmtTime é equivalente ao legado em todos os formatos', () => {
       }
     }
   }
+});
+
+test('o tempo arredonda antes de virar o minuto', () => {
+  assert.equal(Core.fmtTime(59.996), '1:00.00');
+  assert.equal(Core.fmtTime(119.999), '2:00.00');
 });
 
 test('fmtClock é equivalente ao legado em toda entrada finita', () => {

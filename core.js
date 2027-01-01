@@ -43,10 +43,16 @@
       const sr = o.sampleRate || 48000;
       return String(Math.round(v * sr));
     }
+    v = Number(v.toFixed(2)); // antes de separar, para 59,996 virar 1:00 e não 0:60
     const m = Math.floor(v / 60);
     const sec = v - m * 60;
     return `${m}:${sec.toFixed(2).padStart(5, '0')}`;
   }
+
+  /* Memória de um áudio aberto: 4 bytes por amostra em cada canal. Passando de
+     3 GB (cerca de duas horas em estéreo), o app pergunta antes de abrir. */
+  const LONG_AUDIO_BYTES = 3 * 1024 ** 3;
+  const pcmBytes = (seconds, rate = 48000, channels = 2) => Math.max(0, Number(seconds) || 0) * rate * channels * 4;
 
   /* O contrário de fmtTime: lê o tempo digitado. Aceita 1:23.45, 83,45, 83.45 s e, no
      formato de amostras, o número da amostra. Devolve null quando não entende. */
@@ -761,7 +767,7 @@
     resampleGen,
     fileSampleRate, exportPlan,
     clamp,
-    fmtTime, parseTime, fmtClock, fmtBytes, niceStep,
+    pcmBytes, LONG_AUDIO_BYTES, fmtTime, parseTime, fmtClock, fmtBytes, niceStep,
     sourceTitle, sourceFormat, fmtSampleRate, channelLabel,
     rateText, rateSuffix, rateUnitLabel, parseRate, presetLabel,
     parsePresets, rateMarks, rateToTrack, trackToRate,
