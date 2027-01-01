@@ -1170,7 +1170,7 @@
     const out = src / r;
     const st = 12 * Math.log2(r);
     el.rateTag.textContent = `${rateText(state.rate)}${cfg('rate.unit') === 'pct' ? '%' : ` ${rateSuffix()}`}`;
-    el.rPitch.textContent = Math.abs(st) < 0.005 ? '0.00 st' : `${st > 0 ? '+' : '−'}${Math.abs(st).toFixed(2)} st`;
+    el.rPitch.textContent = Math.abs(st) < 0.005 ? '0.00' : `${st > 0 ? '+' : '−'}${Math.abs(st).toFixed(2)}`;
     el.rOriginal.textContent = fmtTime(src);
     el.rDur.textContent = fmtTime(out);
     const delta = out - src;

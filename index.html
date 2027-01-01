@@ -505,7 +505,7 @@ SOFTWARE.
           <span class="kv kv--rate"><span class="kv__k">Velocidade</span><span class="kv__v mono" id="rateTag">100.0%</span></span>
           <span class="sep sep--rate" aria-hidden="true"></span>
           <button class="btn btn--ghost btn--icon" id="btnZoomOut" type="button" title="Reduzir zoom" aria-label="Reduzir zoom" disabled><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-minus"/></svg></button>
-          <span class="kv__v mono zoomval" id="zoomTag">1.0×</span>
+          <span class="kv__k kv__k--zoom">Zoom</span><span class="kv__v mono zoomval" id="zoomTag">1.0×</span>
           <button class="btn btn--ghost btn--icon" id="btnZoomIn" type="button" title="Ampliar zoom" aria-label="Ampliar zoom" disabled><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"/></svg></button>
         </div>
       </div>
@@ -520,7 +520,7 @@ SOFTWARE.
           <div class="empty" id="empty">
             <div class="empty__ghost" id="emptyGhost" aria-hidden="true"></div>
             <p class="empty__title">Dê outro tempo <br>à sua música.</p>
-            <p class="empty__description">Arraste um áudio ou importe um arquivo ou link.</p>
+            <p class="empty__description"><span class="empty__mouse">Arraste um áudio ou importe um arquivo ou link.</span><span class="empty__touch">Importe um arquivo ou link.</span></p>
             <button class="btn btn--primary empty__import" id="btnEmptyImport" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="importMenu">Importar áudio</button>
             <p class="empty__hint mono">WAV, MP3, FLAC, OGG e M4A</p>
           </div>
@@ -601,7 +601,7 @@ SOFTWARE.
           <dl class="result" id="result">
             <div><dt>Original</dt><dd class="mono" id="rOriginal">0:00.00</dd></div>
             <div><dt>Na saída</dt><dd class="mono result__output" id="rDur">0:00.00</dd></div>
-            <div><dt>Tom</dt><dd class="mono" id="rPitch">0.00 st</dd></div>
+            <div><dt>Tom (semitons)</dt><dd class="mono" id="rPitch">0.00</dd></div>
           </dl>
           <div class="rate__compare">
             <span class="mono" id="rDelta">Mesma duração</span>
@@ -908,7 +908,7 @@ SOFTWARE.
         <svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-folder"/></svg>
         <span class="import-option__text">
           <strong>Arquivo local</strong>
-          <span id="importFileHint">WAV, MP3, FLAC, OGG e M4A do computador. Também dá para arrastar o arquivo para o editor.</span>
+          <span id="importFileHint">WAV, MP3, FLAC, OGG e M4A deste aparelho.<span class="empty__mouse"> Também dá para arrastar o arquivo para o editor.</span></span>
         </span>
       </button>
       <button class="import-option" id="importLink" type="button" aria-describedby="importLinkHint">

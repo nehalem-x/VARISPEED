@@ -675,7 +675,10 @@ class GraphEngine {
     if (!list.length) return null;
 
     const labelScale = this._labelScale(scale);
-    const labelHalf = (Number(this.options.nodeLabelMaxWidth) || 120) / 2 * labelScale;
+    const labelMax = Number(this.options.nodeLabelMaxWidth) || 120;
+    // Sete pixels por letra cobrem o nome sem reservar a largura máxima para nomes curtos.
+    const labelHalf = (node) => Math.min(labelMax,
+      7 * Math.max(String(this.options.getNodeLabel?.(node) || '').length, String(this.options.getNodeCountLabel?.(node) || '').length)) / 2 * labelScale;
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -684,7 +687,7 @@ class GraphEngine {
     list.forEach(node => {
       const r = this._radius(node);
       const labeled = !!(this.options.getNodeLabel?.(node) || this.options.getNodeCountLabel?.(node));
-      const half = labeled ? Math.max(r, labelHalf) : r;
+      const half = labeled ? Math.max(r, labelHalf(node)) : r;
       minX = Math.min(minX, node.x - half);
       maxX = Math.max(maxX, node.x + half);
       minY = Math.min(minY, node.y - r);

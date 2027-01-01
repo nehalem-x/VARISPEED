@@ -756,7 +756,7 @@ window.Settings = (() => {
       if (f.reverse) input.classList.add('slider--reverse');
       input.addEventListener('input', () => {
         values[f.k] = coerce(f.k, input.value);
-        out.textContent = f.fmt ? f.fmt(values[f.k]) : String(values[f.k]);
+        showRange(f, input, out, values[f.k]);
         emit([f.k]);
       });
       input.addEventListener('change', () => set(f.k, input.value, { force: true }));
@@ -947,6 +947,7 @@ window.Settings = (() => {
       const urls = Array.isArray(info.lan_urls) ? info.lan_urls : [];
       const primary = info.lan ? (urls[0] || 'Não detectada') : 'Desligada';
       syncLanSwitch(info);
+      if (creditsVersion) creditsVersion.textContent = info.version ? `Versão ${info.version.replace(/^v/, '')}` : 'Versão do código-fonte';
       if (lan) {
         lan.textContent = primary;
         lan.title = urls.length > 1 ? urls.join('\n') : primary;
@@ -1854,6 +1855,8 @@ window.Settings = (() => {
     return sec;
   }
 
+  let creditsVersion = null;
+
   function buildCredits() {
     const sec = h('section', 'cfg__credits');
     sec.setAttribute('aria-label', 'Sobre o criador');
@@ -1896,6 +1899,8 @@ window.Settings = (() => {
     copy.appendChild(h('span', 'cfg__credits-eyebrow mono', 'Criador do VARISPEED'));
     copy.appendChild(h('strong', 'cfg__credits-title', 'Gaspar'));
     copy.appendChild(h('span', 'cfg__credits-line', 'Design e desenvolvimento'));
+    creditsVersion = h('span', 'cfg__credits-line', '');
+    copy.appendChild(creditsVersion);
 
     const tech = h('div', 'cfg__credits-tech');
     const githubLink = h('a', 'cfg__credits-github mono', '');
@@ -1933,6 +1938,13 @@ window.Settings = (() => {
     return sec;
   }
 
+  // O leitor de tela lê o mesmo texto da tela, com a unidade.
+  function showRange(f, input, out, value) {
+    const shown = f.fmt ? f.fmt(value) : String(value);
+    if (out) out.textContent = shown;
+    input.setAttribute('aria-valuetext', shown);
+  }
+
   function syncControls() {
     const searching = Boolean(query);
     let changed = 0;
@@ -1942,12 +1954,11 @@ window.Settings = (() => {
         sync();
       } else if (f.t === 'bool') {
         input.setAttribute('aria-checked', String(!!v));
-        input.setAttribute('aria-pressed', String(!!v));
       } else if (f.t === 'select') {
         if (input.value !== String(v)) input.value = String(v);
       } else if (f.t === 'range') {
         if (parseFloat(input.value) !== v) input.value = String(v);
-        if (out) out.textContent = f.fmt ? f.fmt(v) : String(v);
+        showRange(f, input, out, v);
       } else if (document.activeElement !== input) {
         input.value = String(v);
       }

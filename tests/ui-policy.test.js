@@ -50,6 +50,26 @@ test('confirmações usam o modal do app, nunca as janelas do navegador', () => 
   assert.match(css, /prefers-reduced-motion: reduce\)\s*\{[^}]*\.modal-layer/);
 });
 
+test('opção escolhida continua legível com foco e passagem do mouse', () => {
+  const css = read('styles.css');
+  const focus = css.match(/\.btn--preset:focus-visible[^{]*\{([^}]*)\}/);
+  assert.ok(focus, 'foco dos presets');
+  assert.match(css, /\.scope-wrap\[data-state='ready'\] \.scope \{ opacity/);
+  assert.doesNotMatch(css, /\.scope-wrap\[data-state='idle'\] \{[^}]*opacity/);
+});
+
+test('falha de rede é explicada do mesmo jeito em toda a interface', () => {
+  const sandbox = { window: {} };
+  require('node:vm').runInNewContext(read('remote-import.js'), sandbox);
+  const { explain } = sandbox.window.RemoteImport;
+  assert.match(explain({ message: 'Failed to fetch' }), /^O servidor do VARISPEED não respondeu/);
+  assert.equal(explain({ name: 'AbortError' }), 'Importação cancelada.');
+  assert.equal(explain(new Error('Sem espaço.')), 'Sem espaço.');
+  for (const name of ['app.js', 'settings.js']) {
+    assert.doesNotMatch(read(name), /(?:status|panelFeedback)\(\s*err(?:or)?\??\.message/, name);
+  }
+});
+
 test('transições cinematográficas usam os mesmos tokens e respeitam reduzir movimento', () => {
   const css = read('styles.css');
   for (const token of ['--ease-cine:', '--dur-cine-fade:', '--dur-cine-move:', '--dur-cine-settle:', '--dur-cine-exit:', '--cine-stagger:']) {
