@@ -48,12 +48,12 @@ NODE_DIST = f"https://nodejs.org/dist/{NODE_VERSION}"
 # O que não vai para o usuário final: testes, documentação interna, CI e
 # scripts de desenvolvimento. O README fica.
 EXCLUDED_PREFIXES = ("tests/", "docs/", ".github/", "tools/")
-EXCLUDED_FILES = {".gitignore", ".gitattributes", "pyproject.toml", "start-tempo.bat", "start-tempo.sh"}
+EXCLUDED_FILES = {".gitignore", ".gitattributes", ".htmlvalidate.json", "pyproject.toml", "start-tempo.bat", "start-tempo.sh"}
 PLATFORM_ONLY = {
     "windows": {"VARISPEED.sh", "criar-atalho.sh", "VARISPEED.desktop"},
     # O .desktop do repositório é um modelo com caminho fixo; no pacote,
     # criar-atalho.sh gera um com o caminho real.
-    "linux": {"VARISPEED.vbs", "VARISPEED.desktop"},
+    "linux": {"VARISPEED.cmd", "VARISPEED.vbs", "VARISPEED.desktop"},
 }
 
 
@@ -173,14 +173,36 @@ def install_node(work: Path, bundle: Path, target: str) -> None:
     log(f"Node {NODE_VERSION} (SHA-256 conferido)")
 
 
+LICENSE_LIST = """
+from importlib import metadata
+rows = set()
+for dist in metadata.distributions():
+    meta = dist.metadata
+    license = meta.get("License-Expression") or "; ".join(
+        line.split(" :: ")[-1] for line in meta.get_all("Classifier") or [] if line.startswith("License ::"))
+    if not license:
+        license = (meta.get("License") or "ver o pacote").strip().splitlines()[0][:80]
+    urls = [line.split(",", 1) for line in meta.get_all("Project-URL") or []]
+    named = {name.strip().lower(): url.strip() for name, url in urls}
+    source = next((named[key] for key in ("source", "source code", "repository", "github", "homepage") if key in named), "")
+    source = source or meta.get("Home-page") or f"https://pypi.org/project/{meta['Name']}/"
+    rows.add(f"{meta['Name']} {dist.version}: {license}. {source}")
+print("\\n".join(sorted(rows, key=str.lower)))
+"""
+
+
+def python_licenses(python: Path) -> str:
+    """Nome, versão, licença e origem de cada pacote que vai no download."""
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONNOUSERSITE": "1"}
+    return run([str(python), "-c", LICENSE_LIST], capture_output=True, encoding="utf-8", env=env).stdout
+
+
 def write_notes(bundle: Path, target: str, version: str, python: Path) -> None:
     python_version = run(
         [str(python), "-c", "import platform; print(platform.python_version())"], capture_output=True
     ).stdout.strip()
-    ytdlp_version = run(
-        [str(python), "-c", "from importlib.metadata import version; print(version('yt-dlp'))"], capture_output=True
-    ).stdout.strip()
-    start = "Dê dois cliques em VARISPEED.vbs." if target == "windows" else "Rode ./VARISPEED.sh."
+    start = "Extraia o ZIP inteiro e dê dois cliques em VARISPEED.cmd." if target == "windows" else "Rode ./VARISPEED.sh."
+    data = "%LOCALAPPDATA%\\VARISPEED" if target == "windows" else "~/.varispeed"
     shortcut = (
         "Para ter um atalho na Área de Trabalho, use Configurações → Sistema → Criar atalho na Área de Trabalho."
         if target == "windows"
@@ -192,17 +214,22 @@ def write_notes(bundle: Path, target: str, version: str, python: Path) -> None:
         f"{shortcut}\n\n"
         "Não precisa instalar Python, Node ou outras dependências: elas vêm na pasta runtime/.\n"
         "Mantenha a pasta inteira junta; o VARISPEED guarda os logs em logs/.\n"
-        "O yt-dlp se atualiza sozinho uma vez por dia e pode ser atualizado em Configurações → Sistema.\n",
+        "O yt-dlp se atualiza sozinho uma vez por dia e pode ser atualizado em Configurações → Sistema.\n\n"
+        "Para trocar de versão, desligue o VARISPEED, extraia a nova numa pasta vazia e apague a antiga.\n"
+        "A Biblioteca fica no navegador e as preferências na sua conta do computador, fora desta pasta.\n"
+        "Para remover, desconecte a conta do YouTube, limpe a Biblioteca, desligue o VARISPEED e apague\n"
+        f"esta pasta e a pasta {data}.\n",
         encoding="utf-8",
     )
     (bundle / "THIRD-PARTY.txt").write_text(
         "Componentes de terceiros incluídos neste download\n\n"
         f"Python {python_version} (python-build-standalone) — PSF License. Ver runtime/python.\n"
         f"Node.js {NODE_VERSION} — MIT. Ver runtime/node/LICENSE.\n"
-        f"yt-dlp {ytdlp_version} — Unlicense. Instalado em runtime/python com as demais dependências\n"
-        "de server/requirements.txt (FastAPI, Uvicorn e outras), cada uma com sua licença.\n"
         "Ícones Lucide — ISC. Ver assets/icons/LICENSE.lucide.txt.\n"
-        "Fontes Space Grotesk e JetBrains Mono — SIL Open Font License 1.1. Ver assets/fonts.\n",
+        "Fontes Space Grotesk e JetBrains Mono — SIL Open Font License 1.1. Ver assets/fonts.\n\n"
+        "Pacotes Python instalados em runtime/python. O texto de cada licença está na pasta\n"
+        "<pacote>.dist-info, e o código-fonte no endereço indicado.\n\n"
+        + python_licenses(python),
         encoding="utf-8",
     )
     (bundle / "VERSION").write_text(json.dumps({"version": version}) + "\n", encoding="utf-8")
@@ -246,6 +273,7 @@ def smoke_test(archive: Path, target: str) -> None:
 
         port = 8799
         env = {**os.environ, "VARISPEED_PORT": str(port), "VARISPEED_NODE_PATH": str(node),
+               "PYTHONNOUSERSITE": "1",
                "LOCALAPPDATA": str(Path(tmp) / "appdata")}
         server = subprocess.Popen(
             [str(python), "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(port)],

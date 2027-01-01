@@ -7,7 +7,7 @@ root = fso.GetParentFolderName(WScript.ScriptFullName)
 launcher = fso.BuildPath(root, "launcher.py")
 
 If Not fso.FileExists(launcher) Then
-  MsgBox "launcher.py nao foi encontrado na pasta do VARISPEED.", vbCritical, "VARISPEED"
+  MsgBox "Extraia o ZIP inteiro para uma pasta antes de abrir o VARISPEED.", vbCritical, "VARISPEED"
   WScript.Quit 1
 End If
 
@@ -42,7 +42,8 @@ If Err.Number <> 0 Or status <> 0 Then
 End If
 If Err.Number <> 0 Or status <> 0 Then
   Err.Clear
-  MsgBox "Python 3.11 ou superior nao foi encontrado." & vbCrLf & vbCrLf & _
+  MsgBox "Python 3.11 ou superior nao foi encontrado." & vbCrLf & _
+         "Esta pasta tem so o codigo, sem o Python." & vbCrLf & vbCrLf & _
          "No Prompt de Comando, use por exemplo:" & vbCrLf & _
          "py install 3.13" & vbCrLf & _
          "py -3.13 --version", vbCritical, "VARISPEED"

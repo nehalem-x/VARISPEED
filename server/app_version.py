@@ -11,10 +11,19 @@ Só biblioteca padrão: o launcher importa este módulo antes da .venv existir.
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 # Tudo que o servidor carrega ou serve e que muda entre versões.
-PATTERNS = ("*.html", "*.js", "*.css", "server/*.py")
+PATTERNS = ("*.html", "*.js", "*.css", "server/*.py", "VERSION")
+
+
+def label(root: Path) -> str:
+    """Nome da versão do download pronto; vazio quando o app roda do código."""
+    try:
+        return str(json.loads((root / "VERSION").read_text(encoding="utf-8"))["version"])[:40]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
 
 
 def fingerprint(root: Path) -> str:

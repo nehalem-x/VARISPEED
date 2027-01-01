@@ -29,7 +29,7 @@ _PERSIST_SAVE = 6
 
 
 class LauncherMissing(Exception):
-    """A pasta do app está sem o VARISPEED.vbs, que o atalho abriria."""
+    """A pasta do app está sem o arquivo que o atalho abriria."""
 
 
 def available() -> bool:
@@ -66,13 +66,21 @@ def desktop_dir() -> Path:
         free(found)
 
 
+def _opener(root: Path) -> tuple[Path, Path]:
+    """O download pronto abre direto com o Python dele; o código usa o VARISPEED.vbs."""
+    bundled = root / "runtime" / "python" / "pythonw.exe"
+    if bundled.is_file():
+        return bundled, root / "launcher.py"
+    windows = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    return windows / "System32" / "wscript.exe", root / "VARISPEED.vbs"
+
+
 def create(root: Path, folder: Path | None = None) -> Path:
     """Cria ou refaz o atalho que abre o VARISPEED desta pasta."""
-    launcher = root / "VARISPEED.vbs"
+    program, launcher = _opener(root)
     if not launcher.is_file():
         raise LauncherMissing(launcher)
     icon = root / "assets" / "varispeed.ico"
-    script_host = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "wscript.exe"
     target = (folder or desktop_dir()) / LINK_NAME
 
     ole32 = ctypes.WinDLL("ole32")
@@ -88,7 +96,7 @@ def create(root: Path, folder: Path | None = None) -> Path:
         ole32.CoCreateInstance(
             _guid(_CLSID_SHELL_LINK), None, _INPROC_SERVER, _guid(_IID_SHELL_LINK_W), ctypes.byref(link)
         )
-        _call(link, _SET_PATH, text, str(script_host))
+        _call(link, _SET_PATH, text, str(program))
         _call(link, _SET_ARGUMENTS, text, f'"{launcher}"')
         _call(link, _SET_WORKING_DIRECTORY, text, str(root))
         _call(link, _SET_DESCRIPTION, text, "Iniciar VARISPEED")

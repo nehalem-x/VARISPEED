@@ -31,6 +31,8 @@ class BundleFilesTests(unittest.TestCase):
         linux = build_bundle.app_files("linux")
         self.assertIn("VARISPEED.vbs", windows)
         self.assertNotIn("VARISPEED.sh", windows)
+        self.assertIn("VARISPEED.cmd", windows)
+        self.assertNotIn("VARISPEED.cmd", linux)
         self.assertIn("VARISPEED.sh", linux)
         self.assertIn("criar-atalho.sh", linux)
         self.assertNotIn("VARISPEED.vbs", linux)
@@ -42,6 +44,15 @@ class BundleFilesTests(unittest.TestCase):
         files = set(build_bundle.app_files("windows"))
         missing = sorted(name for name in PUBLIC_FILES if name not in files and not name.startswith("assets/creator-"))
         self.assertEqual(missing, [])
+
+
+class LicenseListTests(unittest.TestCase):
+    def test_every_installed_package_is_listed_with_license_and_source(self):
+        listed = build_bundle.python_licenses(Path(sys.executable))
+        line = next(row for row in listed.splitlines() if row.startswith("yt-dlp "))
+        self.assertIn("Unlicense", line)
+        self.assertIn("https://", line)
+        self.assertTrue(any(row.startswith("fastapi ") for row in listed.splitlines()))
 
 
 if __name__ == "__main__":

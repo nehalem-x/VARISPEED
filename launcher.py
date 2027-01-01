@@ -53,6 +53,9 @@ RUNTIME_DIR = ROOT / "runtime"
 BUNDLED_PY = RUNTIME_DIR / "python" / ("python.exe" if os.name == "nt" else "bin/python3")
 BUNDLED_NODE = RUNTIME_DIR / "node" / ("node.exe" if os.name == "nt" else "bin/node")
 PORTABLE = BUNDLED_PY.is_file()
+if PORTABLE:
+    # Pacotes de outro Python 3.12 da mesma conta não podem entrar no do pacote.
+    os.environ["PYTHONNOUSERSITE"] = "1"
 VENV_PY = BUNDLED_PY if PORTABLE else VENV_DIR / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 REQ_FILE = ROOT / "server" / "requirements.txt"
 # Outro clique no atalho pode estar abrindo a tela neste instante.
@@ -565,10 +568,15 @@ def _bootstrap(other_port: bool = False) -> None:
             _ensure_pip()
             STATE.set_stage("INSTALANDO DEPENDÊNCIAS", "Preparando componentes necessários...")
             STATE.set_step("dependencies", "active", "pip install -r server/requirements.txt")
-            result = _run([str(VENV_PY), "-m", "pip", "install", "-r", str(REQ_FILE)], stream=True)
+            command = [str(VENV_PY), "-m", "pip", "install", "-r", str(REQ_FILE)]
+            if PORTABLE:
+                # Uma versão nova extraída por cima da antiga mistura os pacotes das duas.
+                command.append("--force-reinstall")
+            result = _run(command, stream=True)
             if result.returncode != 0:
                 STATE.set_step("dependencies", "error", "Falha no pip")
-                raise RuntimeError("Falha ao instalar as dependências do VARISPEED.")
+                raise RuntimeError(
+                    "Não foi possível instalar o que falta. Confira a internet e abra o VARISPEED de novo.")
             deps_ok, ytdlp_version = _deps_ok()
             if not deps_ok:
                 STATE.set_step("dependencies", "error", "Pacotes não validaram")

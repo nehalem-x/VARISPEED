@@ -43,7 +43,7 @@ class DesktopShortcutTests(unittest.TestCase):
 
     def test_missing_desktop_is_not_blamed_on_the_app_folder(self) -> None:
         # O Windows também responde "arquivo não encontrado" quando a Área de Trabalho sumiu.
-        cases = ((FileNotFoundError(2, "sumiu"), "Área de Trabalho"), (desktop_shortcut.LauncherMissing(), "VARISPEED.vbs"))
+        cases = ((FileNotFoundError(2, "sumiu"), "Área de Trabalho"), (desktop_shortcut.LauncherMissing(), "abre o VARISPEED"))
         for error, expected in cases:
             with mock.patch.object(desktop_shortcut, "available", return_value=True), \
                     mock.patch.object(desktop_shortcut, "create", side_effect=error), \
@@ -81,6 +81,14 @@ class DesktopShortcutTests(unittest.TestCase):
         self.assertEqual(lines[1], f'"{root / "VARISPEED.vbs"}"')
         self.assertEqual(lines[2], str(root))
         self.assertEqual(lines[3], f"{root / 'assets' / 'varispeed.ico'},0")
+
+    def test_bundle_opens_with_its_own_python(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "runtime" / "python").mkdir(parents=True)
+            (root / "runtime" / "python" / "pythonw.exe").write_bytes(b"")
+            program, launcher = desktop_shortcut._opener(root)
+        self.assertEqual((program.name, launcher.name), ("pythonw.exe", "launcher.py"))
 
     def test_missing_launcher_does_not_create_a_broken_link(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

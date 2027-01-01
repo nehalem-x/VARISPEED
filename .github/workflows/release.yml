@@ -48,7 +48,7 @@ jobs:
           [[ "$GITHUB_REF_TYPE" == "tag" ]] || extra+=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft "${extra[@]}" \
             --target "$GITHUB_SHA" --title "VARISPEED $TAG" \
-            --notes "Baixe o arquivo do seu sistema, descompacte e abra: VARISPEED.vbs no Windows, VARISPEED.sh no Linux. Não precisa instalar Python nem Node. Veja LEIA-ME.txt dentro da pasta."
+            --notes "Baixe o arquivo do seu sistema, descompacte e abra: VARISPEED.cmd no Windows, VARISPEED.sh no Linux. Não precisa instalar Python nem Node. Veja LEIA-ME.txt dentro da pasta."
 
   bundle:
     name: Bundle (${{ matrix.target }})
