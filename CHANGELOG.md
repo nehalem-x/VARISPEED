@@ -1,5 +1,35 @@
 # Registro de mudanças
 
+## Janeiro de 2027: revisão para o lançamento
+
+Para quem usa:
+
+- A exportação também sai em M4A, com cerca de 8 MB para dez minutos. O formato aparece nos navegadores que codificam AAC; nos outros, a exportação continua em WAV.
+- Um arquivo movido ou apagado durante a música não deixa mais o player parado sem aviso. Se ele está na Biblioteca, o som continua da cópia guardada, no mesmo ponto. Se não está, o app pausa e diz o que houve.
+- O app avisa antes de abrir um áudio com horas de duração, que poderia fechar a página por falta de memória.
+- Fechar a página durante uma exportação, um vídeo ou uma gravação na Biblioteca pede confirmação. A posição da música é guardada também ao trocar de aplicativo no celular.
+- Os erros de importação por link estão em português e dizem o que fazer, inclusive quando o YouTube limita os acessos ou quando o yt-dlp está desatualizado.
+- Em outro aparelho da rede, um link que pede login explica que a conta fica no computador do VARISPEED, sem oferecer um botão que não funciona.
+- No celular, a tela inicial cabe em 360 px, o mapa da Biblioteca mostra todos os nomes inteiros e o controle de velocidade tem área de toque de 44 px.
+- Uma opção escolhida continua legível quando recebe foco ou o ponteiro passa por cima.
+- As fotos do cabeçalho pesam menos, e a página carrega mais rápido.
+- Configurações, Sistema mostra a versão instalada.
+
+No servidor:
+
+- A conta conectada vale mais que o arquivo de `VARISPEED_COOKIES_FILE`, e um arquivo que não existe mais não impede links públicos.
+- A análise de um link tem fila própria, limite de 50 MB e de dois minutos, e para quando a página é fechada.
+- O FFmpeg não baixa mais áudio por conta própria, porque não passava pela trava de rede local. O áudio em partes (HLS) é baixado pelo próprio yt-dlp.
+- Um acesso que chega por proxy ou túnel não conta como este computador.
+- Os perfis temporários do login são apagados mesmo quando o navegador demora a fechar, e também ao desligar o app.
+- O yt-dlp não se atualiza durante um login nem durante um download.
+
+No pacote:
+
+- O Windows ganhou `VARISPEED.cmd`, que não depende do VBScript. O atalho da Área de Trabalho abre direto com o Python do pacote.
+- O Python do pacote ignora bibliotecas instaladas em outro Python da mesma conta.
+- `THIRD-PARTY.txt` lista cada pacote com versão, licença e origem.
+
 ## Dezembro de 2026: variações do desfecho
 
 - Em "Palavras em movimento", o desfecho muda de uma música para outra. São oito jeitos de as letras chegarem, quatro arranjos da frase, oito caminhos da luz e quatro brilhos, sorteados pela letra. A mesma música repete sempre o seu, na tela e no vídeo.

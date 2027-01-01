@@ -32,12 +32,12 @@ O `yt-dlp` só obtém a mídia e não participa da mudança de velocidade.
 - Waveform e timeline em Canvas, com zoom, scrub e playhead alinhado ao pixel físico.
 - Velocidade em porcentagem aplicada por `playbackRate`, com passos, presets e limites configuráveis. No slider, 100% fica no meio.
 - Trecho A-B para repetir e exportar só uma parte da música.
-- Reverb, graves e 8D ajustáveis, ouvidos na hora e incluídos no WAV, com estilos prontos (Slowed, Nightcore e 8D).
+- Reverb, graves e 8D ajustáveis, ouvidos na hora e incluídos na exportação, com estilos prontos (Slowed, Nightcore e 8D).
 - Botão para segurar e ouvir o original, no mesmo ponto da música.
 - Oito visualizações no cabeçalho, no modo foco e numa janela separada: vectorscope de partículas, osciloscópio, areia, disco em relevo, cordilheira, ferrofluido, lago e revoada.
 - Letra em tela cheia que acompanha a música em qualquer velocidade, buscada no LRCLIB ou lida de um arquivo `.lrc`.
 - Vídeo vertical em MP4 de um trecho com a letra, para status e stories, gerado no próprio navegador.
-- Exportação WAV feita offline no navegador, na taxa de amostragem do arquivo.
+- Exportação em WAV ou M4A feita offline no navegador.
 - Biblioteca persistente organizada como grafo de categorias, com reprodução direto da lista.
 - Tema claro/escuro, configurações persistentes e presets em JSON.
 - Layout para desktop, notebook, tablet e celular, inclusive telas baixas, toque, zoom do navegador e DPR fracionário.
@@ -134,6 +134,7 @@ O `yt-dlp` roda no backend porque é uma aplicação Python e precisa lidar com 
 │   ├── favicon.png         # favicon derivado do mascote
 │   ├── varispeed.ico       # ícone multi-resolução do atalho Windows
 │   └── icons/              # licença e manifesto do Lucide
+├── VARISPEED.cmd           # abre no Windows sem depender do VBScript
 ├── VARISPEED.vbs           # launcher normal no Windows, sem terminal visível
 ├── VARISPEED.sh            # launcher gráfico no Linux (usa runtime/ se existir)
 ├── criar-atalho.sh         # cria o atalho no menu de aplicativos do Linux
@@ -168,12 +169,20 @@ O antigo `providers.js`, com adapters CORS, foi substituído pela importação v
 
 ## Download pronto
 
-Para usar, baixe o arquivo do seu sistema na página de [Releases](https://github.com/nehalem-x/VARISPEED/releases), descompacte e abra:
+Para usar, baixe o arquivo do seu sistema na página de [Releases](https://github.com/nehalem-x/VARISPEED/releases), extraia tudo para uma pasta e abra. Enquanto a página estiver sem versões, use o código (ver [Como executar](#como-executar)).
 
-- **Windows:** `VARISPEED-<versão>-windows-x64.zip` → dois cliques em `VARISPEED.vbs`. Para um atalho na Área de Trabalho, Configurações → Sistema → Criar atalho na Área de Trabalho.
+- **Windows:** `VARISPEED-<versão>-windows-x64.zip` → dois cliques em `VARISPEED.cmd`. Para um atalho na Área de Trabalho, Configurações → Sistema → Criar atalho na Área de Trabalho.
 - **Linux:** `VARISPEED-<versão>-linux-x64.tar.gz` → `./VARISPEED.sh`. Para o menu de aplicativos, `./criar-atalho.sh`.
 
 O navegador abre sozinho. Não precisa instalar Python nem Node: a pasta `runtime/` traz um Python portátil (python-build-standalone) com todas as dependências e o Node.js LTS. O yt-dlp se atualiza sozinho (ver [Atualização do yt-dlp](#atualização-do-yt-dlp)). FFmpeg não vem no pacote; se estiver instalado no sistema, é usado.
+
+### Trocar de versão e remover
+
+Para trocar de versão, desligue o VARISPEED em Configurações → Sistema, extraia a nova numa pasta vazia, abra e apague a antiga. Não extraia por cima: os pacotes das duas versões se misturam. No Windows, crie o atalho de novo. A Biblioteca fica guardada no navegador, e as preferências, em `%LOCALAPPDATA%/VARISPEED` (no Linux, `~/.varispeed`), então a versão nova encontra tudo.
+
+Para remover, saia da conta do YouTube, limpe a Biblioteca, desligue o app e apague a pasta dele, o atalho e a pasta de preferências. Os dados do site `127.0.0.1` no navegador guardam o que sobrar da Biblioteca.
+
+### Como o pacote é montado
 
 Os pacotes são montados pelo GitHub Actions (`.github/workflows/release.yml`, que chama `tools/build_bundle.py`). Uma tag `v*` gera um rascunho de release com os dois arquivos e os `.sha256`; rodar o workflow à mão gera um rascunho de teste `build-<número>`. Antes de anexar, o script descompacta o pacote numa pasta nova e sobe o servidor de lá, para provar que ele funciona fora do lugar em que foi montado. Nada é publicado sem revisão.
 
@@ -182,14 +191,14 @@ As seções abaixo são para quem roda a partir do código.
 ## Requisitos
 
 - Python 3.11 ou mais novo e acesso à internet, para a importação por link e para instalar as dependências de `server/requirements.txt` na primeira execução.
-- `ffmpeg` no `PATH` é recomendado. O fluxo prioriza streams M4A/WebM e evita transcodificar, então muitas fontes funcionam sem ele, mas alguns formatos e protocolos do `yt-dlp` dependem dele.
+- `ffmpeg` no `PATH` é recomendado. O fluxo prioriza M4A e WebM, sem transcodificar, e a maioria das fontes funciona sem ele. O `yt-dlp` o usa para ajustar alguns arquivos depois do download; nunca para baixar.
 - Node.js 22 ou mais novo, só para vídeos que exigem PO Token (ver [Conteúdo restrito](#conteúdo-restrito)).
 
 ## Como executar
 
 ### Windows
 
-Use `VARISPEED.vbs` ou o atalho `VARISPEED` da Área de Trabalho. Para criar o atalho, use Configurações → Sistema → Criar atalho na Área de Trabalho, que grava `VARISPEED.lnk` com o ícone `assets/varispeed.ico`. Se a pasta do VARISPEED mudar de lugar, crie o atalho de novo.
+Use `VARISPEED.cmd`, `VARISPEED.vbs` ou o atalho `VARISPEED` da Área de Trabalho. Para criar o atalho, use Configurações → Sistema → Criar atalho na Área de Trabalho, que grava `VARISPEED.lnk` com o ícone `assets/varispeed.ico`. Se a pasta do VARISPEED mudar de lugar, crie o atalho de novo.
 
 ```text
 Atalho VARISPEED
@@ -220,6 +229,8 @@ py -3.13 --version
 `start-tempo.bat` é o modo de diagnóstico: abre o terminal e deixa o console ligado ao Uvicorn. Use-o para depurar instalação, Python, pip ou backend. Ele detecta `py -3`, cria `.venv` com `py -3 -m venv .venv` e recria uma `.venv` incompleta. O fluxo usa rótulos e `goto` em vez de blocos `IF (...)`, porque o `cmd.exe` expande `%PY_CMD%` antes das atribuições dentro do bloco e o comando ficava vazio.
 
 ### Linux e macOS
+
+O macOS usa os mesmos scripts do Linux, mas ainda não foi testado e não tem download pronto.
 
 ```bash
 ./VARISPEED.sh
@@ -355,6 +366,10 @@ Todas as respostas recebem a mesma política HTTP:
 
 O bootstrap de tema fica em `theme-boot.js`, fora do HTML, para manter o tema antes do primeiro paint sem afrouxar a política de scripts.
 
+Não publique o VARISPEED na internet por túnel ou proxy reverso. Ele foi feito para um computador e a rede de casa, sem contas nem senha. Pedidos com `X-Forwarded-For`, `X-Real-IP` ou `Forwarded` perdem o acesso às rotas que só valem neste computador, mas nem todo túnel envia esses cabeçalhos.
+
+A análise de um link tem fila própria de seis vagas e para ao passar de 50 MB ou de dois minutos.
+
 `VARISPEED_MAX_DURATION_SECONDS=7200` limita a duração aceita; `0` ou ausente significa sem limite.
 
 ### Conteúdo restrito
@@ -375,7 +390,7 @@ Funciona com o navegador principal aberto, porque usa uma instância separada. S
 Opções avançadas, para quando o login não funciona:
 
 - **Usar cookies de:** lê os cookies de um navegador instalado (Chrome, Edge, Firefox, Brave, Vivaldi ou detecção automática) via `cookiesfrombrowser`. Chrome, Edge, Brave e Vivaldi travam o banco de cookies enquanto estão abertos, então precisam estar fechados. Quando escolhido, vale no lugar da conta.
-- **Arquivo de cookies:** um `cookies.txt` no formato Netscape, conferido e guardado em `manual.cookies.txt` ao lado da sessão. Vale para todo site. A variável `VARISPEED_COOKIES_FILE=/caminho/para/cookies.txt` tem precedência. Para gerar esse arquivo sem dar acesso a outros domínios, existe a extensão Chromium `tools/youtube-cookie-exporter`, que pede acesso a `youtube.com` só depois de um clique, não usa rede, telemetria nem armazenamento próprio e não é instalada nem executada automaticamente.
+- **Arquivo de cookies:** um `cookies.txt` no formato Netscape, conferido e guardado em `manual.cookies.txt` ao lado da sessão. Vale para todo site. A variável `VARISPEED_COOKIES_FILE=/caminho/para/cookies.txt` vale no lugar dele. A conta conectada vale mais que os dois. Para gerar esse arquivo sem dar acesso a outros domínios, existe a extensão Chromium `tools/youtube-cookie-exporter`, que pede acesso a `youtube.com` só depois de um clique, não usa rede, telemetria nem armazenamento próprio e não é instalada nem executada automaticamente.
 
 Use só contas que você pode usar e prefira uma conta secundária.
 
@@ -437,11 +452,11 @@ Outros jeitos de acertar o corte:
 
 "Gerar vídeo" salva um MP4 em pé (1080 × 1920, 30 quadros por segundo, H.264 e AAC) com o som na velocidade e com os efeitos do momento, a capa e a letra. O navegador faz tudo; nem a música nem o vídeo saem do computador. Funciona no Chrome e no Edge no Windows e no macOS, aberto no computador em que o VARISPEED roda. Pelo endereço da rede (`http://192.168...`) o navegador não libera o codificador. No Linux e no Firefox falta o codificador de AAC. Nesses casos a tela avisa e o botão fica desabilitado.
 
-### Exportação WAV
+### Exportação
 
-A exportação é offline, no navegador, e sai sempre em WAV, mesmo que a entrada seja M4A, WebM ou MP3. Ela não depende do `yt-dlp`. Não fazer o backend converter tudo para WAV, porque isso aumentaria muito o tráfego, o espaço temporário e o tempo de processamento.
+A exportação é offline, no navegador, em WAV ou M4A, qualquer que seja a entrada. O M4A usa AAC em 44,1 ou 48 kHz e dois canais, e só aparece onde o navegador tem esse codificador, como no vídeo da letra. Ela não depende do `yt-dlp`. Não fazer o backend converter tudo para WAV, porque isso aumentaria muito o tráfego, o espaço temporário e o tempo de processamento.
 
-O nome do arquivo é limpo, limitado a 176 caracteres antes de `.wav`, sem ponto ou espaço no final e sem nomes reservados do Windows (`CON`, `NUL`, `COM1` etc.). O nome vindo no `Content-Disposition` do backend também é truncado.
+O nome do arquivo é limpo, limitado a 176 caracteres antes da extensão, sem ponto ou espaço no final e sem nomes reservados do Windows (`CON`, `NUL`, `COM1` etc.). O nome vindo no `Content-Disposition` do backend também é truncado.
 
 ## Biblioteca
 
@@ -468,7 +483,7 @@ Interação:
 - Nenhuma música começa selecionada. Clique, Enter ou Espaço selecionam o nó e abrem o painel lateral. A câmera usa `focusNode()`, aproxima até pelo menos `1.35×` e centraliza no espaço útil, descontando os blocos marcados com `data-graph-viewport-block`. Com o painel aberto, a câmera acompanha a flutuação do nó; clicar de novo no mesmo nó não reconstrói o painel, e fechar o painel volta ao enquadramento geral.
 - O painel de detalhes usa a thumbnail guardada das músicas remotas e mostra o autor/canal como subtítulo, logo abaixo do título. Os dados ficam numa lista única: velocidade salva, duração original, duração na velocidade salva e canais. Favoritar alterna o texto entre "Favoritar" e "Favorita". O painel `Fonte` usa a mesma thumbnail como capa e remove o espaço quando não há imagem ou ela falha.
 - A música que está no editor tem uma barra à esquerda na lista. A capa escurece e mostra barras de equalizador animadas quando ela toca e um ícone de pausa quando está pausada, com a etiqueta `TOCANDO` ou `PAUSADO`; a estrela de favorita continua visível. Com animações reduzidas, as barras ficam paradas. No mapa, a categoria dela tem um anel parado e pulsa só enquanto a música toca.
-- `Abrir no editor`/`Voltar à música` usa o mesmo estado ocupado, pulso e varredura de `Exportar WAV`.
+- `Abrir no editor`/`Voltar à música` usa o mesmo estado ocupado, pulso e varredura do botão de exportar.
 - `Ouvir aqui`, no painel de detalhes, e o clique na capa de uma linha tocam a música sem sair da Biblioteca. Na música que está tocando, os dois pausam.
 - Nomes longos rolam (marquee) só quando passam da largura disponível, no cabeçalho, no detalhe e em `Fonte → Arquivo`. O marquee espera, mostra o final e volta; hover pausa e o movimento reduzido é respeitado.
 - Depois de clicar num botão com mouse ou toque, `Espaço` continua sendo Play/Pause. Controles alcançados por `Tab`, campos, menus e Configurações mantêm o comportamento nativo. Um botão em foco fica com `Espaço` e `Enter`; em campos, menus e Configurações, os atalhos globais não valem. Nos sliders do editor, as setas, `Page Up`, `Page Down`, `Home` e `End` movem o valor, e as outras teclas seguem como atalhos. Com a Biblioteca aberta, `E`, `A`, `B` e `1` a `8` não fazem nada.
@@ -500,7 +515,7 @@ Numa medição sintética, a física por quadro caiu de cerca de `0,61 ms` para 
 
 `settings.js` controla as preferências e guarda tudo localmente quando possível. O painel tem quatro abas:
 
-- Editor: velocidade (unidade, passo, limites, presets e memória da última), timeline (régua, formato, passo de seek e zoom pela roda), o que fazer ao importar e exportação (WAV, normalização, nome e aviso ao sair durante uma exportação).
+- Editor: velocidade (unidade, passo, limites, presets e memória da última), timeline (régua, formato, passo de seek e zoom pela roda), o que fazer ao importar e exportação (formato, normalização, nome e aviso ao sair durante uma exportação).
 - Biblioteca: como as músicas entram, importação por link e a Conta do YouTube.
 - Visual: tema, densidade e dicas de teclado; letra da música; visualização de áudio, com os ajustes do desenho escolhido; animações. A cor da visualização segue o tema.
 - Sistema: servidor, rede local e `yt-dlp`, atalhos, diagnóstico e Sobre o VARISPEED.

@@ -73,7 +73,7 @@ Cada botão cai em um destes quatro tipos. O tipo sai do papel do botão, não d
 
 | Tipo | Classe | Aparência | Quando usar | Exemplos |
 | --- | --- | --- | --- | --- |
-| Principal | `.btn--primary` | Preenchido com a cor de destaque | A conclusão do que está aberto, no máximo um por região | Exportar WAV, Importar áudio do editor vazio, Importar áudio da barra de link, Abrir na Biblioteca, Próximo do guia, Play |
+| Principal | `.btn--primary` | Preenchido com a cor de destaque | A conclusão do que está aberto, no máximo um por região | Exportar, Importar áudio do editor vazio, Importar áudio da barra de link, Abrir na Biblioteca, Próximo do guia, Play |
 | Secundário | `.btn--outline` | Borda, sem fundo | Ação própria que não é a conclusão: abre algo, executa algo ou muda dados. Também toda ação das barras do topo | Biblioteca, Salvar na Biblioteca, Importar e Configurações do cabeçalho; Editor e Nova categoria da Biblioteca; + de categoria no resumo; Analisar, Entrar no YouTube, Copiar endereço, Verificar atualização, Desligar, Medir grafo, Arquivo das Configurações |
 | Discreto | `.btn--ghost` | Sem borda e sem fundo | Fechar, cancelar, desfazer e ajustes de contexto dentro de uma área | fechar (×), zoom, janela separada da visualização, Cancelar, Desfazer, Restaurar tudo, Voltar e Pular do guia, Testar, Favoritar, Remover |
 | Transporte | `.btn` sem variante | Fundo cinza, sem borda | Só os controles de mídia ao lado do Play | Parar, Repetir |

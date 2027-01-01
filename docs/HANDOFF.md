@@ -20,7 +20,7 @@ O `yt-dlp` não entra no motor de áudio, o pitch nunca é preservado e o backen
 Frontend: HTML + CSS + JavaScript puro, sem framework, bundler ou npm
 Backend:  Python + FastAPI + yt-dlp
 Áudio:    Web Audio API / HTMLAudioElement
-Export:   WAV gerado no navegador
+Export:   WAV ou M4A gerado no navegador
 ```
 
 Sem Python e backend, a interface ainda abre, mas a importação por link não funciona. Requisitos: Python 3.11 ou mais novo, internet na primeira execução e para o `yt-dlp`, FFmpeg recomendado no `PATH` e Node.js 22 ou mais novo para vídeos do YouTube que exigem PO Token.
@@ -83,7 +83,7 @@ Lógica pura, sem DOM, sem `window` e sem estado. Reúne o que antes ficava solt
 - trecho e efeitos: `region`, `reverbMix`, `reverbImpulse`, `bassMix`, `spinDepth`, `STYLES`;
 - pausa: `tapeBrake`;
 - onda ampliada: `followView`, `FOLLOW_LAG`, `wheelPixels`, `wheelZoom`;
-- exportação: `fileSampleRate`, `exportPlan`, `resampleGen`.
+- exportação: `fileSampleRate`, `exportPlan`, `resampleGen`, `exportGain` (pico do M4A), `pcmBytes`.
 
 Regras:
 
@@ -97,11 +97,11 @@ Regras:
    - `sanitizeStem` limpa duas vezes, e é a segunda passada que transforma `"..."` em `audio`;
    - `fmtBytes` devolve `—` para tamanho ausente.
 
-A única mudança deliberada em relação ao código antigo: `fmtClock` filtra `Infinity` (antes gerava `"Infinity:NaN:NaN"`). Nenhum valor finito mudou.
+Mudanças deliberadas em relação ao código antigo: `fmtClock` filtra `Infinity` (antes gerava `"Infinity:NaN:NaN"`), e `fmtTime` arredonda antes de separar os minutos (59,996 s vira `1:00.00`; antes saía `0:60.00`).
 
 ### 2.3 `app.js`
 
-Núcleo do frontend: estado de áudio, `load()`, `ingest()`, `decodeAudioData()`, reprodução, velocidade, waveform, zoom, transporte, exportação WAV, estados visuais, modal de importação (`importMenuOpen()`) e a orquestração da importação por link. A parte de link controla só a interface e o fluxo e chama `window.RemoteImport`. É o arquivo de maior risco (seção 17).
+Núcleo do frontend: estado de áudio, `load()`, `ingest()`, `decodeAudioData()`, reprodução, velocidade, waveform, zoom, transporte, exportação, estados visuais, modal de importação (`importMenuOpen()`) e a orquestração da importação por link. A parte de link controla só a interface e o fluxo e chama `window.RemoteImport`. É o arquivo de maior risco (seção 17).
 
 O slider `#rateSlider` guarda uma posição de 0 a 100, e `rateToTrack`/`trackToRate` convertem para velocidade. Os 100% ficam no meio, cada lado é logarítmico e o entorno de 100% ocupa mais espaço. O `aria-valuetext` diz a velocidade.
 
@@ -173,7 +173,7 @@ As actions ficam presas ao SHA completo, o workflow só declara `contents: read`
 
 ### 3.1 Launcher do Windows
 
-O ponto de entrada é `VARISPEED.vbs` ou o atalho criado em Configurações → Sistema (`POST /api/system/shortcut`, só neste computador). `server/desktop_shortcut.py` grava o `.lnk` direto pela interface do Windows, com `ctypes`. Não voltar a usar um script `.vbs` para isso: o antivírus do Windows marcava o arquivo como `Trojan:Script/Wacatac.B!ml` e bloqueava o download do repositório. O atalho chama `wscript.exe` com `VARISPEED.vbs` e usa `assets/varispeed.ico`; `WshShell.Run(..., 0, False)` mantém o console oculto.
+O ponto de entrada é `VARISPEED.cmd`, `VARISPEED.vbs` ou o atalho criado em Configurações → Sistema (`POST /api/system/shortcut`, só neste computador). `server/desktop_shortcut.py` grava o `.lnk` direto pela interface do Windows, com `ctypes`. Não voltar a usar um script `.vbs` para isso: o antivírus do Windows marcava o arquivo como `Trojan:Script/Wacatac.B!ml` e bloqueava o download do repositório. No download pronto, o atalho chama `runtime\python\pythonw.exe launcher.py`; num clone, `wscript.exe` com `VARISPEED.vbs`. Ele usa `assets/varispeed.ico`; `WshShell.Run(..., 0, False)` mantém o console oculto.
 
 ```text
 VARISPEED.lnk
@@ -239,11 +239,11 @@ Num clone, `./VARISPEED.sh` abre o mesmo launcher gráfico do Windows com o `pyt
 
 - `runtime/python/`: Python portátil do python-build-standalone, obtido com `uv python install` (uv e Python fixados no script). O marcador `EXTERNALLY-MANAGED` que o uv cria é removido, porque o pip do pacote instala e atualiza o yt-dlp. As dependências de `server/requirements.txt` já vêm instaladas.
 - `runtime/node/`: só o executável e a licença do Node.js LTS fixado, com o SHA-256 conferido contra o `SHASUMS256.txt` oficial.
-- Os arquivos do app saem de `git ls-files`, sem `tests/`, `docs/`, `.github/`, `tools/`, `pyproject.toml` e `start-tempo.*`, e sem os arquivos do outro sistema. O script escreve `LEIA-ME.txt`, `THIRD-PARTY.txt` e `VERSION`.
+- Os arquivos do app saem de `git ls-files`, sem `tests/`, `docs/`, `.github/`, `tools/`, `pyproject.toml` e `start-tempo.*`, e sem os arquivos do outro sistema. O script escreve `LEIA-ME.txt`, `THIRD-PARTY.txt` e `VERSION`. A lista de licenças sai dos metadados dos pacotes instalados. `app_version.label()` lê `VERSION`, e o nome aparece em `/api/health`, `/api/system/info` e Sobre o VARISPEED.
 - Windows sai em `.zip`; Linux em `.tar.gz`, que guarda permissões de execução e os links simbólicos do Python. Cada um ganha um `.sha256`.
 - Antes de terminar, o script extrai o pacote numa pasta nova e sobe o servidor de lá (`/api/health` e `GET /`).
 
-O launcher detecta o pacote por `runtime/python`: usa esse Python no lugar da `.venv` (`PORTABLE`), não cria ambiente nem roda o pip se as dependências validarem, e passa `runtime/node` ao backend em `VARISPEED_NODE_PATH`. `VARISPEED.vbs` prefere `runtime\python\pythonw.exe` e só cai para `py -3` num clone. `VARISPEED.sh` faz o mesmo com `runtime/python/bin/python3`.
+O launcher detecta o pacote por `runtime/python`: usa esse Python no lugar da `.venv` (`PORTABLE`), não cria ambiente nem roda o pip se as dependências validarem (se não validarem, usa `--force-reinstall`), define `PYTHONNOUSERSITE=1` e passa `runtime/node` ao backend em `VARISPEED_NODE_PATH`. `VARISPEED.vbs` prefere `runtime\python\pythonw.exe` e só cai para `py -3` num clone. `VARISPEED.sh` faz o mesmo com `runtime/python/bin/python3`.
 
 O Node do pacote serve ao mesmo caminho de antes: desafios de JavaScript na verificação de reprodução com login (`youtube_pot.py`). Links públicos continuam sem runtime auxiliar.
 
@@ -409,7 +409,13 @@ Publicar o backend deixa de ser uma mudança simples. Antes, seriam necessários
 
 Em Opções avançadas → Arquivo de cookies, o usuário escolhe um `cookies.txt`. O navegador lê o texto e envia para `POST /api/auth/cookies-file` (loopback + origem local, até 1 MB); `save_manual_cookies()` confere o formato com `YoutubeDLCookieJar` e guarda `manual.cookies.txt` com permissão só do dono, ao lado da sessão dedicada. `POST /api/auth/cookies-file/remove` apaga. O arquivo vale para todo site, como a variável de ambiente, mas só para quem usa o app neste computador, e o `yt-dlp` recebe uma cópia em memória.
 
-O backend também aceita `VARISPEED_COOKIES_FILE` (por exemplo `C:\segredo\cookies.txt`), que tem precedência sobre o arquivo escolhido na interface. A extensão opcional `tools/youtube-cookie-exporter/` gera esse arquivo: é Manifest V3, com `permissions: [cookies]`, acesso opcional só a `https://*.youtube.com/*` e `incognito: split`. Não tem background, content script, rede, telemetria nem storage; o usuário a carrega manualmente e clica para autorizar e exportar. O backend continua recebendo só o caminho da variável.
+O backend também aceita `VARISPEED_COOKIES_FILE` (por exemplo `C:\segredo\cookies.txt`), que vale no lugar do arquivo escolhido na interface. A conta conectada vale mais que os dois, e um caminho que não existe é ignorado. A extensão opcional `tools/youtube-cookie-exporter/` gera esse arquivo: é Manifest V3, com `permissions: [cookies]`, acesso opcional só a `https://*.youtube.com/*` e `incognito: split`. Não tem background, content script, rede, telemetria nem storage; o usuário a carrega manualmente e clica para autorizar e exportar. O backend continua recebendo só o caminho da variável.
+
+### 6.4.1 Limites da importação
+
+- `_watch_analysis()` troca `ydl.urlopen` para contar os bytes lidos na análise (`ANALYSIS_BYTES`, `ANALYSIS_SECONDS`) e parar quando o navegador desiste. O download tem os próprios limites em `_DownloadWatch`.
+- `ExternalFD.real_download` é trocado por uma recusa. O FFmpeg abre endereços fora de `_network_guard`, e o `HlsFD` o chama direto quando não entende o manifesto, por isso a troca é na classe.
+- `_is_loopback_client()` recusa pedidos com cabeçalho de proxy. Toda rota sensível passa por ela.
 
 ### 6.5 PO Token e desafios EJS
 
@@ -438,7 +444,7 @@ O modal abre e fecha por `Modal.show/hide` (com animação), começa com o foco 
 ### 7.2 Mascote
 
 - `assets/cat-brand-light.png`: pelagem preta, olhos amarelos, fundo branco. `assets/cat-brand-dark.png`: pelagem branca, olhos amarelos, fundo preto. Os olhos não são dessaturados; não usar `grayscale()` ou `invert()` para fazer a versão escura.
-- As duas têm o mesmo canvas (`1535 × 955`), ficam montadas, absolutas e sobrepostas no mesmo container, e o tema muda só a `opacity`. Não mudar `object-position`, `object-fit`, tamanho, `transform`, margin ou padding por tema, nem animar a troca.
+- As duas têm o mesmo canvas (`614 × 382`), ficam montadas, absolutas e sobrepostas no mesmo container, e o tema muda só a `opacity`. Não mudar `object-position`, `object-fit`, tamanho, `transform`, margin ou padding por tema, nem animar a troca.
 - As imagens originais tinham uma faixa artificial perto de `y=955`, removida dos arquivos. A linha visual certa é o `border-bottom` do `.hdr`. A versão escura recebeu um pequeno ajuste (cerca de `0.988×` e `-0.22°`) para alinhar os olhos com a clara; não aplicar filtro ou transformação CSS a uma variante só.
 - Container `.hdr__mascot` e camadas `.hdr__cat--light`/`.hdr__cat--dark`. O mascote é estático: `app.js` não o usa para efeitos, e não há bloom, brilho, flicker, escala nem deslocamento.
 - O favicon `assets/favicon.png` é recortado do gato escuro e precisa continuar em `PUBLIC_FILES`.
@@ -689,7 +695,7 @@ Isso evita três problemas antigos: arquivo inválido apagando a tela, duas deco
 - O overlay de arrastar só reage quando `DataTransfer.types` contém `Files`.
 - Escolher ou soltar um arquivo local durante um download cancela o download.
 - A análise automática só dispara no `input` que veio de colar, e qualquer digitação depois cancela o timer de 180 ms. `#url` tem `maxlength=8192`.
-- O nome do WAV é limpo e cortado em 176 caracteres e evita nomes reservados do Windows; `server/main.py` limita o título de `Content-Disposition` a 180 caracteres.
+- O nome do arquivo exportado é limpo e cortado em 176 caracteres e evita nomes reservados do Windows; `server/main.py` limita o título de `Content-Disposition` a 180 caracteres.
 
 ## 13. Visualização de áudio
 
@@ -906,7 +912,7 @@ No Windows, antes de validar o backend, confirme que `py --version` ou `python -
 2. Abrir a interface, colar uma URL válida e ver `Obtendo informações` e a prévia.
 3. Confirmar que o download não começa antes de Importar áudio.
 4. Importar e ver `Baixando áudio`, a porcentagem real quando houver `Content-Length`, `Decodificando` e a waveform.
-5. Tocar, mudar a velocidade (o pitch muda junto) e exportar WAV.
+5. Tocar, mudar a velocidade (o pitch muda junto) e exportar em WAV e M4A.
 6. Cancelar ou fechar sem quebrar a interface.
 7. Ver erro legível para URL inválida, recusa de `http://127.0.0.1/...` e instrução clara com o backend desligado.
 8. Confirmar que o arquivo local ainda funciona sem passar pela API.
@@ -946,7 +952,7 @@ WAV e MP3 locais; arrastar e soltar; play, pause, stop e loop; scrub; zoom; pres
 | codecs e normalização | `server/main.py`, `app.js` | alto |
 | pitch e velocidade | `app.js` | crítico |
 | waveform | `app.js` | alto |
-| exportação WAV | `app.js` | alto |
+| exportação | `app.js`, `lyrics-video.js` (`encodeSound`), `video-model.js` | alto |
 | osciloscópio | `scope-*`, `app.js` | alto |
 | letra | `lyrics.js`, `lyrics-model.js`, `lyrics-mural.js`, `lyrics-orbit.js`, `server/lyrics.py` | médio |
 | vídeo da letra | `lyrics-video.js`, `video-model.js`, `server/cover.py` | médio |
