@@ -109,6 +109,20 @@ test('o MP4 tem o índice na frente e endereços certos', () => {
   assert.deepEqual(words(find(boxes, 'moov/trak/edts/elst')[1].body, 4), [1, 1567, 1024, 0x10000]);
 });
 
+test('sem vídeo, o arquivo vira um M4A só com o som', () => {
+  const samples = Array.from({ length: 60 }, (_, i) => ({ data: new Uint8Array(4 + (i % 3)).fill(i), key: true }));
+  const parts = V.mp4({ audio: { channels: 1, timescale: 44100, step: 1024, skip: 0, bitrate: 192000, config: new Uint8Array([0x12, 0x08]), samples }, seconds: 60 * 1024 / 44100 });
+  const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((at, p) => { bytes.set(p, at); return at + p.length; }, 0);
+  const boxes = read(bytes);
+  assert.deepEqual(boxes.map((b) => b.name), ['ftyp', 'moov', 'mdat']);
+  assert.equal(String.fromCharCode(...boxes[0].body.slice(0, 4)), 'M4A ');
+  const [table, ...others] = find(boxes, 'moov/trak/mdia/minf/stbl');
+  assert.equal(others.length, 0);
+  const offset = words(table.inside.find((b) => b.name === 'stco').body, 8)[0];
+  assert.deepEqual(bytes.slice(offset, offset + 4), samples[0].data);
+});
+
 test('o som vira estéreo sem perder a voz do canal central', () => {
   const one = (value) => new Float32Array([value]);
   const mix = (...values) => V.stereo(values.map(one)).map((data) => Math.round(data[0] * 1000) / 1000);

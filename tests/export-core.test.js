@@ -57,6 +57,7 @@ test('Plano de exportação junta velocidade, taxa, trecho e eco', () => {
 test('{data} usa o dia local', () => {
   const late = new Date(2026, 11, 25, 22, 30);
   assert.equal(Core.outName('{data}', { name: 'a.wav', rate: 100, sampleRate: 48000, date: late }), '2026-12-25.wav');
+  assert.equal(Core.outName('{nome}', { name: 'a.wav', rate: 100, sampleRate: 48000, date: late, format: 'm4a' }), 'a.m4a');
 });
 
 const run = (gen) => { let r = gen.next(); while (!r.done) r = gen.next(); return r.value; };
@@ -89,4 +90,22 @@ test('A troca de taxa começa no ponto pedido e aceita as bordas do áudio', () 
   assert.ok(Math.abs(out[0] - 0.25) < 1e-3);
   assert.ok(Math.abs(out[100] - 1050 / 4000) < 1e-3);
   assert.ok(run(Core.resampleGen(ramp, 3990, 2, 50)).every(Number.isFinite));
+});
+
+test('o M4A só usa as amostragens que o AAC aceita em qualquer navegador', () => {
+  assert.equal(Core.outSampleRate('source', 44100, 'm4a'), 44100);
+  assert.equal(Core.outSampleRate('source', 48000, 'm4a'), 48000);
+  assert.equal(Core.outSampleRate('source', 22050, 'm4a'), 44100);
+  assert.equal(Core.outSampleRate('source', 32000, 'm4a'), 48000);
+  assert.equal(Core.outSampleRate('96000', 44100, 'm4a'), 48000);
+  assert.equal(Core.outSampleRate('96000', 44100, 'wav'), 96000);
+});
+
+test('o ganho do M4A segue a normalização e nunca deixa o pico passar do teto', () => {
+  const loud = [new Float32Array([0.5, -1.6]), new Float32Array([0.2, 0.1])];
+  const quiet = [new Float32Array([0.25, -0.5])];
+  assert.ok(Math.abs(Core.exportGain(loud, {}) * 1.6 - Core.M4A_CEILING) < 1e-6);
+  assert.equal(Core.exportGain(quiet, {}), 1);
+  assert.ok(Math.abs(Core.exportGain(quiet, { normalize: true, ceiling: -6 }) - 10 ** (-6 / 20) / 0.5) < 1e-6);
+  assert.equal(Core.exportGain([new Float32Array(4)], { normalize: true, ceiling: 0 }), 1);
 });

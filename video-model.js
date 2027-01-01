@@ -288,9 +288,10 @@
   }
   /* Devolve pedaços prontos para um Blob, sem copiar o vídeo de novo.
      video: { width, height, timescale, step, config, color, samples }
-     audio: { channels, timescale, step, skip, bitrate, config, samples } */
+     audio: { channels, timescale, step, skip, bitrate, config, samples }
+     Sem video, o arquivo é um M4A. */
   function mp4({ video, audio, seconds }) {
-    const tracks = [video, audio];
+    const tracks = video ? [video, audio] : [audio];
     const plan = tracks.map((track) => {
       const each = Math.max(1, Math.round(track.timescale / track.step / 2)); // meio segundo por bloco
       const chunks = [];
@@ -302,7 +303,7 @@
     });
     const order = [];
     for (let i = 0; i < Math.max(...plan.map((chunks) => chunks.length)); i++) plan.forEach((chunks) => { if (chunks[i]) order.push(chunks[i]); });
-    const head = box('ftyp', text('isom'), u32(512), text('isomiso2avc1mp41'));
+    const head = video ? box('ftyp', text('isom'), u32(512), text('isomiso2avc1mp41')) : box('ftyp', text('M4A '), u32(512), text('M4A isommp42'));
     const index = (base) => {
       let at = base;
       for (const chunk of order) { chunk.at = at; at += chunk.bytes; }

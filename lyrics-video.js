@@ -410,6 +410,37 @@ window.LyricsVideo = (() => {
     };
   }
 
+  const bytes = (description) => (ArrayBuffer.isView(description) ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength) : new Uint8Array(description)).slice();
+
+  /* ── só o som ── A exportação em M4A usa o mesmo codificador e a mesma caixa do vídeo. */
+  const SOUND_BITRATE = 192_000;
+  const soundConfig = (rate, channels) => ({ codec: 'mp4a.40.2', sampleRate: rate, numberOfChannels: channels, bitrate: SOUND_BITRATE });
+  async function canEncodeSound() {
+    if (!window.AudioEncoder) return false;
+    try {
+      const found = await Promise.all([44100, 48000].flatMap((rate) => [1, 2].map((channels) => AudioEncoder.isConfigSupported(soundConfig(rate, channels)))));
+      return found.every((result) => result.supported);
+    } catch (_) { return false; }
+  }
+  async function encodeSound(parts, rate, gain = 1) {
+    const total = parts[0].length;
+    const BLOCK = FRAME * 32;
+    const audio = collect(AudioEncoder, soundConfig(rate, parts.length));
+    try {
+      for (let at = 0; at < total; at += BLOCK) {
+        const n = Math.min(BLOCK, total - at);
+        const data = new Float32Array(n * parts.length);
+        parts.forEach((source, ch) => { for (let i = 0; i < n; i++) data[ch * n + i] = source[at + i] * gain; });
+        await audio.push(new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: n, numberOfChannels: parts.length, timestamp: Math.round(at / rate * 1e6), data }));
+      }
+      await audio.finish();
+      return new Blob(V.mp4({
+        seconds: total / rate,
+        audio: { channels: parts.length, timescale: rate, step: FRAME, skip: 0, bitrate: SOUND_BITRATE, samples: audio.samples, config: bytes(audio.settings.description) },
+      }), { type: 'audio/mp4' });
+    } finally { audio.close(); }
+  }
+
   // Tira o clique das pontas do corte e baixa o que passaria do máximo.
   function polish(chans, frames) {
     const pair = V.stereo(chans).map((data) => {
@@ -452,7 +483,6 @@ window.LyricsVideo = (() => {
       }
       await video.finish();
       signal.throwIfAborted();
-      const bytes = (description) => (ArrayBuffer.isView(description) ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength) : new Uint8Array(description)).slice();
       const color = video.settings.colorSpace || {};
       return new Blob(V.mp4({
         seconds: frames / FPS,
@@ -1163,5 +1193,5 @@ window.LyricsVideo = (() => {
     return { open, close, back, frame, refresh, shifted, refuse, get busy() { return Boolean(working); } };
   }
 
-  return { create };
+  return { create, canEncodeSound, encodeSound };
 })();

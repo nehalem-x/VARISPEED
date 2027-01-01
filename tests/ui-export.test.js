@@ -9,18 +9,18 @@ const Core = require('../core.js');
 // Executa o tratador do app com renderização controlada, sem copiar sua regra.
 const app = readFileSync(join(__dirname, '../app.js'), 'utf8');
 const start = app.indexOf('  const outSampleRate =');
-const end = app.indexOf('  /* aviso ao sair com exportação em curso */', start);
+const end = app.indexOf('  /* aviso ao sair com exportação', start);
 assert.ok(start >= 0 && end > start, 'Seção de exportação ausente');
 function harness() {
-  const values = {'export.bits':'24', 'export.sampleRate':'48000', 'export.normalize':true, 'export.ceiling':-1, 'export.name':'{nome}_{rate}pct'};
+  const values = {'export.bits':'24', 'export.sampleRate':'48000', 'export.normalize':true, 'export.ceiling':-1, 'export.name':'{nome}_{rate}pct','export.format':'wav'};
   const element = () => ({textContent:'', disabled:false, classList:{add(){},remove(){},contains:()=>false}, attributes:new Map(),setAttribute(k,v){this.attributes.set(k,v)},removeAttribute(k){this.attributes.delete(k)}});
   const el = Object.fromEntries(['exportName','exportFormat','exportProcessing','btnExport','exportLabel'].map(k => [k,element()]));
   let click;
   el.btnExport.addEventListener = (_, callback) => { click=callback; };
   let finishRender;
   const calls={encodes:[],downloads:[],plans:[]};
-  const state={loaded:true,exporting:false,rate:125,playing:false,meta:{name:'ensaio.wav',title:'ensaio',sampleRate:44100,channels:1,duration:10},buffer:{duration:10,numberOfChannels:1}};
-  const context={Core,el,state,effectValues:()=>({reverb:state.reverb||0,bass:state.bass||0,spin:state.spin||0}),hasEffects:()=>Core.EFFECTS.some(k=>state[k]>0),renderOutput:(src,plan,sr,values)=>{calls.plans.push({plan,sr,values});return new Promise(resolve=>{finishRender=resolve});},outTimeText:(t)=>Core.fmtTime(t),cfg:k=>values[k],scope:{},performance:{now:()=>0},motionSweep:()=>false,syncStatusPriority(){},status(){},dot(){},repaintScope(){},announceExport(){},celebrateExport(){},setTimeout(){},window:{Motion:{cancel(){}}},URL:{createObjectURL:()=>'blob:fixture',revokeObjectURL(){}},document:{createElement:()=>({click(){calls.downloads.push(this.download)}})},encodeWav:async(chans,sr,depth,opts)=>{calls.encodes.push({depth,opts});return {size:100};}};
+  const state={loaded:true,canM4a:true,exporting:false,rate:125,playing:false,meta:{name:'ensaio.wav',title:'ensaio',sampleRate:44100,channels:1,duration:10},buffer:{duration:10,numberOfChannels:1}};
+  const context={Core,el,state,effectValues:()=>({reverb:state.reverb||0,bass:state.bass||0,spin:state.spin||0}),hasEffects:()=>Core.EFFECTS.some(k=>state[k]>0),renderOutput:(src,plan,sr,values)=>{calls.plans.push({plan,sr,values});return new Promise(resolve=>{finishRender=resolve});},outTimeText:(t)=>Core.fmtTime(t),cfg:k=>values[k],scope:{},performance:{now:()=>0},motionSweep:()=>false,syncStatusPriority(){},status(){},dot(){},repaintScope(){},announceExport(){},celebrateExport(){},setTimeout(){},window:{Motion:{cancel(){}}},URL:{createObjectURL:()=>'blob:fixture',revokeObjectURL(){}},document:{createElement:()=>({click(){calls.downloads.push(this.download)}})},encodeM4a:async(chans,sr,opts)=>{calls.encodes.push({m4a:true,sr,opts});return {size:10};},encodeWav:async(chans,sr,depth,opts)=>{calls.encodes.push({depth,opts});return {size:100};}};
   vm.runInNewContext(app.slice(start,end)+'\nglobalThis.renderSummary=renderExportSummary;', context);
   return {values,el,state,calls,render:context.renderSummary,click:()=>click(),finish:()=>finishRender([])};
 }
@@ -34,6 +34,18 @@ test('Resumo acompanha o nome, amostragem, canais, profundidade e normalização
   assert.equal(h.el.exportFormat.textContent,'WAV, 32 bits float, 48 kHz, 2 canais');
   assert.equal(h.el.exportProcessing.textContent,'');
   assert.equal(h.el.exportProcessing.hidden,true);
+});
+
+test('M4A sai com a própria extensão e volta a WAV no navegador que não codifica', async()=>{
+  const h=harness();h.values['export.format']='m4a';h.values['export.sampleRate']='96000';h.state.meta.channels=6;h.render();
+  assert.equal(h.el.exportName.textContent,'ensaio_125-0pct.m4a');
+  assert.equal(h.el.exportFormat.textContent,'M4A, AAC a 192 kbps, 48 kHz, 2 canais');
+  assert.equal(h.el.exportLabel.textContent,'Exportar M4A');
+  const pending=h.click();h.finish();await pending;
+  assert.deepEqual(h.calls.downloads,['ensaio_125-0pct.m4a']);
+  assert.equal(h.calls.encodes[0].m4a,true);assert.equal(h.calls.encodes[0].sr,48000);
+  h.state.canM4a=false;h.render();
+  assert.equal(h.el.exportName.textContent,'ensaio_125-0pct.wav');
 });
 
 test('Alterações durante renderização não mudam a saída confirmada nem permitem exportação duplicada', async()=>{

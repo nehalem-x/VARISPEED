@@ -646,7 +646,13 @@ SOFTWARE.
 
       <div class="insp__foot">
         <div class="export-summary" id="exportSummary">
-          <span class="export-summary__title">Arquivo de saída</span>
+          <div class="export-summary__head">
+            <span class="export-summary__title">Arquivo de saída</span>
+            <div class="presets export-kind" id="exportKind" role="group" aria-label="Formato do arquivo" hidden>
+              <button class="btn btn--preset mono" data-format="wav" type="button" title="Sem perda de qualidade, arquivo grande">WAV</button>
+              <button class="btn btn--preset mono" data-format="m4a" type="button" title="Arquivo cerca de sete vezes menor, toca no celular">M4A</button>
+            </div>
+          </div>
           <span class="export-summary__name mono" id="exportName">—</span>
           <span class="export-summary__format" id="exportFormat">—</span>
           <span class="export-summary__processing" id="exportProcessing" hidden></span>

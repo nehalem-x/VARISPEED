@@ -79,7 +79,7 @@
     tape: $('tape'), tapeReelL: $('tapeReelL'), tapeReelR: $('tapeReelR'), tapePackL: $('tapePackL'), tapePackR: $('tapePackR'),
     sourceArtworkWashImage: $('sourceArtworkWashImage'), waveWashImage: $('waveWashImage'), sourceArtworkWashBloom: $('sourceArtworkWashBloom'),
     btnExport: $('btnExport'), exportLabel: $('exportLabel'),
-    exportName: $('exportName'), exportFormat: $('exportFormat'), exportProcessing: $('exportProcessing'),
+    exportKind: $('exportKind'), exportName: $('exportName'), exportFormat: $('exportFormat'), exportProcessing: $('exportProcessing'),
     statusMsg: $('statusMsg'), statusDots: $('statusDots'), drop: $('drop'), dropLabel: $('dropLabel'), fTitle: $('fTitle'),
     rateUnit: document.querySelector('.rate__unit'),
     btnRegion: $('btnRegion'), btnMute: $('btnMute'), btnCompare: $('btnCompare'),
@@ -142,6 +142,7 @@
     spin: 0,
     region: null,       // trecho A-B em segundos de fonte: { start, end }
     regionStart: null,  // só o A marcado, esperando o B
+    canM4a: false,      // o navegador codifica AAC
     comparing: false,   // ouvindo o original enquanto o botão está preso
     loop: false,
     zoom: 1,
@@ -2596,6 +2597,12 @@
     return new Blob([wav], { type: 'audio/wav' });
   }
 
+  // Juntar os canais de um 5.1 soma volume, então o ganho é medido depois.
+  function encodeM4a(chans, sampleRate, opts) {
+    const pair = chans.length > 2 ? window.VideoModel.stereo(chans) : chans;
+    return window.LyricsVideo.encodeSound(pair, sampleRate, Core.exportGain(pair, opts));
+  }
+
   /* Áudio de saída, um Float32Array por canal. Duração e tom mudam juntos na
      troca de taxa; os efeitos entram depois, já na velocidade final. */
   async function renderOutput(src, plan, sr, values) {
@@ -2631,7 +2638,9 @@
   }
 
   /* ── nome do arquivo por template ───────────────────── */
-  const outSampleRate = () => Core.outSampleRate(cfg('export.sampleRate'), state.meta.sampleRate);
+  const outSampleRate = () => Core.outSampleRate(cfg('export.sampleRate'), state.meta.sampleRate, outFormat());
+  // O navegador que não codifica AAC (ou o acesso por http na rede) só exporta WAV.
+  const outFormat = () => (state.canM4a && cfg('export.format') === 'm4a' ? 'm4a' : 'wav');
 
   /* Limites de memória do navegador. Um ArrayBuffer passa de ~2 GB com
      dificuldade, e o tamanho no cabeçalho do WAV é de 32 bits. Ficam depois de
@@ -2647,10 +2656,11 @@
      cobertura em tests/core.test.js. */
   const outName = (sr) => Core.outName(cfg('export.name'), {
     name: `${state.meta.title}${state.region ? ' trecho' : ''}.wav`,
+    format: outFormat(),
     rate: state.rate,
     sampleRate: sr,
   });
-  const exportText = () => (state.region ? 'Exportar trecho' : 'Exportar WAV');
+  const exportText = () => (state.region ? 'Exportar trecho' : `Exportar ${outFormat().toUpperCase()}`);
   const exportPlan = (sr) => Core.exportPlan({
     duration: state.meta.duration, sourceRate: state.meta.sampleRate, channels: state.meta.channels,
     rate: state.rate, sampleRate: sr, reverb: state.reverb, bass: state.bass, spin: state.spin, region: state.region,
@@ -2669,11 +2679,13 @@
     const sr = outSampleRate();
     const depth = cfg('export.bits');
     const name = outName(sr);
-    const { channels } = exportPlan(sr);
+    const m4a = outFormat() === 'm4a';
+    const channels = Math.min(exportPlan(sr).channels, m4a ? 2 : Infinity);
     if (!el.btnExport.classList.contains('is-done')) el.exportLabel.textContent = exportText();
     el.exportName.textContent = name;
     el.exportName.title = name;
-    el.exportFormat.textContent = `WAV, ${depth === '32f' ? '32 bits float' : `${depth} bits PCM`}, ${sr / 1000} kHz, ${channels} ${channels === 1 ? 'canal' : 'canais'}`;
+    const quality = m4a ? 'M4A, AAC a 192 kbps' : `WAV, ${depth === '32f' ? '32 bits float' : `${depth} bits PCM`}`;
+    el.exportFormat.textContent = `${quality}, ${sr / 1000} kHz, ${channels} ${channels === 1 ? 'canal' : 'canais'}`;
     el.exportProcessing.textContent = [
       state.region && `Trecho de ${outTimeText(state.region.start)} a ${outTimeText(state.region.end)}, com ${outTimeText(state.region.end - state.region.start)}`,
       state.reverb > 0 && `Reverb a ${state.reverb}%`,
@@ -2706,6 +2718,7 @@
       const sr = outSampleRate();
       // Capturar a saída antes do primeiro await mantém arquivo e resumo coerentes.
       const name = outName(sr);
+      const m4a = outFormat() === 'm4a';
       const depth = cfg('export.bits');
       const values = effectValues();
       const plan = exportPlan(sr);
@@ -2715,14 +2728,14 @@
          tamanho em 32 bits. Acima do limite, avisar antes de renderizar em vez
          de travar a aba e falhar com uma mensagem genérica. */
       const wavBytes = 44 + plan.frames * plan.channels * (depth === '32f' ? 4 : depth === '24' ? 3 : 2);
-      if (wavBytes > MAX_WAV_BYTES) {
-        status(`A saída teria ${fmtBytes(wavBytes)}, acima do limite de ${fmtBytes(MAX_WAV_BYTES)} do navegador. Use 16 bits ou uma taxa de amostragem menor`);
+      if (!m4a && wavBytes > MAX_WAV_BYTES) {
+        status(`A saída teria ${fmtBytes(wavBytes)}, acima do limite de ${fmtBytes(MAX_WAV_BYTES)} do navegador. Exporte em M4A, use 16 bits ou marque um trecho`);
         return;
       }
       const out = await renderOutput(src, plan, sr, values);
       el.exportLabel.textContent = 'Codificando…';
-      status('Codificando WAV');
-      const blob = await encodeWav(out, sr, depth, opts);
+      status(m4a ? 'Codificando M4A' : 'Codificando WAV');
+      const blob = m4a ? await encodeM4a(out, sr, opts) : await encodeWav(out, sr, depth, opts);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = name;
@@ -2730,7 +2743,7 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       done = { name: a.download, size: blob.size };
     } catch (err) {
-      status(isMemoryError(err) ? 'Memória insuficiente para exportar. Use 16 bits ou uma taxa de amostragem menor' : 'Falha ao renderizar a saída');
+      status(isMemoryError(err) ? 'Memória insuficiente para exportar. Marque um trecho menor e tente de novo' : 'Falha ao renderizar a saída');
     } finally {
       state.exporting = false;
       syncStatusPriority();
@@ -2753,6 +2766,21 @@
   window.addEventListener('beforeunload', (e) => {
     if (state.exporting && cfg('load.confirmExit')) { e.preventDefault(); e.returnValue = ''; }
   });
+
+  // Formato do arquivo, ao lado do título. Só aparece se o navegador sabe codificar M4A.
+  const syncExportKind = () => {
+    el.exportKind.hidden = !state.canM4a;
+    for (const button of el.exportKind.children) {
+      const on = button.dataset.format === outFormat();
+      button.classList.toggle('is-on', on);
+      button.setAttribute('aria-pressed', String(on));
+    }
+  };
+  el.exportKind.addEventListener('click', (e) => {
+    const format = e.target.closest('button')?.dataset.format;
+    if (format && !state.exporting) window.Settings.set('export.format', format);
+  });
+  window.LyricsVideo.canEncodeSound().then((can) => { state.canM4a = can; syncExportKind(); renderExportSummary(); });
 
   /* Confirmação no próprio botão: check e "Exportado" por alguns segundos, e o
      gato espia mais alto. */
@@ -4160,6 +4188,7 @@
     }
     if (keys.includes('remote.authBrowser')) syncRemoteAuth({ notify: true });
     applyAll();
+    if (keys.includes('export.format')) { syncExportKind(); renderExportSummary(); }
     syncLibraryAdd();
   });
   status('Pronto para importar um áudio');

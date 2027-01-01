@@ -263,13 +263,25 @@
   function outName(template, ctx) {
     const tokens = outNameTokens(ctx);
     const raw = String(template).replace(/\{(\w+)\}/g, (m, k) => (k in tokens ? tokens[k] : m));
-    return `${sanitizeStem(raw, tokens.nome)}.wav`;
+    return `${sanitizeStem(raw, tokens.nome)}.${(ctx && ctx.format) || 'wav'}`;
   }
 
   /* Sample rate efetivo da exportação: 'source' herda da
-     mídia; qualquer outro valor é a taxa explícita. */
-  function outSampleRate(setting, sourceRate) {
-    return setting === 'source' ? (sourceRate || 44100) : parseInt(setting, 10);
+     mídia; qualquer outro valor é a taxa explícita. O AAC do M4A
+     só é garantido nos navegadores em 44,1 e 48 kHz. */
+  function outSampleRate(setting, sourceRate, format) {
+    const rate = setting === 'source' ? (sourceRate || 44100) : parseInt(setting, 10);
+    return format === 'm4a' ? (rate % 11025 === 0 && rate <= 44100 ? 44100 : 48000) : rate;
+  }
+
+  /* Volume do M4A. O AAC reconstrói picos um pouco acima do original, então o
+     teto fica abaixo de 1 mesmo sem normalizar. */
+  const M4A_CEILING = 0.98;
+  function exportGain(chans, { normalize = false, ceiling = 0 }) {
+    let peak = 0;
+    for (const data of chans) for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; }
+    if (normalize && peak > 1e-6) return Math.min(M4A_CEILING, 10 ** (ceiling / 20)) / peak;
+    return peak > M4A_CEILING ? M4A_CEILING / peak : 1;
   }
 
   /* ── canvas / DPR ───────────────────────────────────────
@@ -753,7 +765,7 @@
     sourceTitle, sourceFormat, fmtSampleRate, channelLabel,
     rateText, rateSuffix, rateUnitLabel, parseRate, presetLabel,
     parsePresets, rateMarks, rateToTrack, trackToRate,
-    stripExt, scrub, sanitizeStem, outNameTokens, outName, outSampleRate,
+    stripExt, scrub, sanitizeStem, outNameTokens, outName, outSampleRate, M4A_CEILING, exportGain,
     RESERVED_WIN, STEM_MAX,
     DPR_MIN, DPR_MAX, CSS_TOLERANCE, DPR_TOLERANCE,
     dprClamp, sizeChanged, dprChanged, backingSize, canvasScale, snapToDevice,
