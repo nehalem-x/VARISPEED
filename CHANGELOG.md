@@ -6,6 +6,7 @@
 - Como o sorteio tem mais opções, uma música pode sair com movimentos diferentes dos que tinha antes.
 - No bloco, a palavra cantada não sai mais cortada na borda da tela. Na torre e no voo, isso ficou raro.
 - No carrossel e no tambor, a palavra que vira de lado some antes de virar um risco fino.
+- No canto rápido, o dominó, a sanfona, a órbita, a esquina e o carrossel se mexem com mais calma. No dominó, a palavra desce sem parar no meio do caminho.
 
 ## Janeiro de 2027: revisão para o lançamento
 

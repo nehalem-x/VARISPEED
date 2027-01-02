@@ -444,8 +444,8 @@
       },
       // Um anel de palavras em volta de um eixo; a da vez fica de frente e a anterior vira de costas.
       carrossel([words], random) {
-        const way = wayOf(words), tilt = random() < 0.5 ? 1 : -1, step = 64 + 12 * random();
-        const placed = words.map((word, i) => make(word, Math.min(0.44 * least, 0.54 * W / shape(word.text).width), { radius: 0.5 * W, y: (i % 2 ? 1 : -1) * 0.07 * low, roll: (i % 2 ? 1 : -1) * 3, angle: way * i * step }));
+        const way = wayOf(words), tilt = random() < 0.5 ? 1 : -1, step = 58 + 10 * random();
+        const placed = words.map((word, i) => make(word, Math.min(0.44 * least, 0.54 * W / shape(word.text).width), { radius: 0.48 * W, y: (i % 2 ? 1 : -1) * 0.07 * low, roll: (i % 2 ? 1 : -1) * 3, angle: way * i * step }));
         return { words: placed, keys: placed.map((word) => ({ s: word.s, x: 0, y: word.y * 0.6, zoom: 0, roll: word.roll * 0.4, yaw: 0, pitch: 4 * tilt, orbit: word.angle })) };
       },
       // O mesmo anel deitado: as palavras rolam de baixo para cima, ou de cima para baixo.
@@ -521,8 +521,8 @@
       // Cada palavra começa onde a outra acaba, virada para outro lado; a câmera vira junto.
       esquina([words], random) {
         const placed = [], way = wayOf(words);
-        // Na voz rápida, a curva é menor, para a câmera não rodar demais.
-        const times = waits(words), bend = (times[times.length >> 1] ?? 1) > 0.65 ? 56 + 12 * random() : 32 + 12 * random();
+        // Quanto mais rápida a voz, menor a curva, para a câmera não rodar demais.
+        const times = waits(words), bend = 24 + 10 * random() + 24 * clamp(((times[times.length >> 1] ?? 1) - 0.6) / 0.8, 0, 1);
         let [x, y, angle, turn] = [0, 0, 0, random() < 0.5 ? 1 : -1];
         words.forEach((word, i) => {
           const box = make(word, Math.min(0.42 * least, 0.5 * W / shape(word.text).width), { yaw: some(random, 8), pitch: some(random, 6) });
@@ -590,11 +590,11 @@
         const side = random() < 0.5 ? 1 : -1, high = 0.44 * low, deep = 0.5 * Math.max(W, low);
         const placed = words.map((word, n) => make(word, Math.min(0.44 * least, 0.56 * W / shape(word.text).width), { n, yaw: some(random, 10), roll: some(random, 3) }));
         return { words: placed, calm: true, keys: placed.map((word) => ({ s: word.s, x: 0, y: 0, zoom: 0, roll: 0, yaw: some(random, 5), pitch: 0, orbit: word.n })), place(word, at) {
-          const off = word.n - at, go = eased(off), lane = side * (word.n % 2 ? 1 : -1) * 0.05 * W * go;
-          if (off >= 0) return { x: lane, y: -0.5 * high * go, z: -deep * go, yaw: 0, pitch: 0, near: 1 };
-          // Tomba em volta do pé, e a fila anda para a frente.
-          const angle = 90 * go, [s, c] = [Math.sin(angle * RAD), Math.cos(angle * RAD)], foot = 0.45 * word.size;
-          return { x: lane, y: high * go + foot * (1 - c), z: foot * s, yaw: 0, pitch: -SPIN * angle, near: 1 - smooth((go - 0.12) / 0.86) };
+          const off = word.n - at, lane = side * (word.n % 2 ? 1 : -1) * 0.05 * W * eased(off);
+          if (off >= 0) { const far = Math.min(off, 1); return { x: lane, y: -0.5 * high * far, z: -deep * far * far, yaw: 0, pitch: 0, near: 1 }; }
+          // Tomba em volta do pé, começando devagar: desce no mesmo passo em que chegou, sem parar no meio.
+          const go = Math.min(-off, 1), angle = 90 * go * go, [s, c] = [Math.sin(angle * RAD), Math.cos(angle * RAD)], foot = 0.45 * word.size;
+          return { x: lane, y: high * (0.5 * go + 0.3 * go * go) + foot * (1 - c), z: foot * s, yaw: 0, pitch: -SPIN * angle, near: 1 - smooth((go - 0.12) / 0.86) };
         } };
       },
       // Um ponteiro: as palavras saem de um centro só, como raios, e a câmera gira em volta dele.
@@ -735,7 +735,7 @@
        arredondadas. glide é a rampa de um trecho com as pontas redondas. */
     const ROUND = 0.42;
     const LAG = { ponteiro: 0.24, orbita: 0.14, mergulho: 0.3, corredor: 0.2, roda: 0.32, espiral: 0.26, esquina: 0.24, onda: 0.24 };
-    const RAMP = { cubo: 0.9, domino: 0.68, esquina: 0.8, espiral: 0.72, roda: 0.72, fita: 0.7 };   // segundos que a câmera leva de uma palavra à outra
+    const RAMP = { cubo: 0.9, domino: 0.9, esquina: 1.1, sanfona: 1.1, orbita: 1.05, espiral: 0.72, roda: 0.72, fita: 0.7 };   // segundos que a câmera leva de uma palavra à outra
     const glide = (x) => (x <= -ROUND ? 0 : x >= ROUND ? x : (x + ROUND) ** 2 / (4 * ROUND) - ROUND / (2 * Math.PI ** 2) * (Math.cos(Math.PI * x / ROUND) + 1));
     const PARTS = ['x', 'y', 'zoom', 'roll', 'yaw', 'pitch', 'orbit'];
     const FACE = Math.sign(Model.rotate({ x: 1, y: 0 }, { yaw: 30, pitch: 0, roll: 0 }).z) || 1;

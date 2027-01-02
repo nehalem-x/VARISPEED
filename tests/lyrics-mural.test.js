@@ -194,6 +194,34 @@ test('nenhuma letra salta de um quadro para o outro', () => {
   }
 });
 
+test('no canto rápido, nenhum movimento arranca de uma vez', () => {
+  const quick = (step) => song([['tarde vem, tarde vem, leva meu som daqui bem', step, 0.3], ['rua sem fim, rua sem fim, diz pra onde vai sol', step, 0.3], ['canta pra mim, canta pra mim outra vez agora', step, 0.3]]);
+  for (const path of Mural.OTHERS) for (const step of [0.16, 0.24, 0.35]) {
+    const made = film(quick(step), { only: [path] }), pulls = [];
+    let before = new Map();
+    for (let t = 0; t < 12; t += 1 / 60) {
+      const now = new Map();
+      for (const l of made.quads(t)) {
+        const key = `${l.id} ${l.w}`, word = now.get(key) || { x: 0, y: 0, alpha: 0, n: 0 };
+        now.set(key, { x: word.x + l.x, y: word.y + l.y, alpha: word.alpha + l.alpha, n: word.n + 1 });
+      }
+      let most = 0;
+      for (const [key, word] of now) {
+        for (const part of ['x', 'y', 'alpha']) word[part] /= word.n;
+        const was = before.get(key);
+        if (!was || was.n !== word.n) continue;
+        word.v = [word.x - was.x, word.y - was.y];
+        if (was.v && word.x > 0 && word.x < 1920 && word.y > 0 && word.y < 1080) most = Math.max(most, Math.hypot(word.v[0] - was.v[0], word.v[1] - was.v[1]) * Math.min(1, word.alpha * 2));
+      }
+      pulls.push(most);
+      before = now;
+    }
+    // Em alturas da tela por segundo ao quadrado, sem contar os 5% de quadros mais bruscos.
+    const pull = pulls.sort((a, b) => a - b)[Math.floor(pulls.length * 0.95)] * 3600 / 1080;
+    assert.ok(pull < 7.4, `${path} a ${step} s por palavra: ${pull.toFixed(1)}`);
+  }
+});
+
 test('ponteiro, órbita e sanfona: o que já foi cantado fica mais fraco que a palavra da vez', () => {
   for (const path of ['ponteiro', 'orbita', 'sanfona']) for (const size of [{}, { width: 1080, height: 1920 }]) {
     const made = film(song([['hoje a rua é nossa', 0.6, 0.5]]), { only: [path], ...size }), [scene] = made.film;
