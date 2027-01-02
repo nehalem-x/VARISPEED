@@ -100,7 +100,7 @@ test('os movimentos não se repetem perto um do outro, e todos aparecem', () => 
       if (i && last >= 0) assert.ok(i - last > (path === Mural.BLOCK ? 2 : 10), `${path} em ${last} e ${i}`);
     });
   }
-  assert.equal(all.size, 16);
+  assert.equal(all.size, 22);
   // Músicas diferentes não abrem todas do mesmo jeito.
   assert.ok(first.size > 6, [...first].join());
 });
@@ -161,8 +161,8 @@ test('toda palavra cantada aparece inteira no quadro em algum instante, em qualq
   }
 });
 
-test('no carrossel e no tambor, a palavra que virou de lado some antes de virar um risco', () => {
-  for (const path of ['carrossel', 'tambor']) for (const [line] of LINES) {
+test('no carrossel, no tambor e no cubo, a palavra que virou de lado some antes de virar um risco', () => {
+  for (const path of ['carrossel', 'tambor', 'cubo']) for (const [line] of LINES) {
     const made = film(song([[line, 0.5, 0.5]]), { only: [path] }), [scene] = made.film;
     made.lay(scene);
     for (let t = scene.flat[0].s; t < scene.flat.at(-1).e; t += 0.05) for (const l of made.letters(t)) {
@@ -190,6 +190,19 @@ test('nenhuma letra salta de um quadro para o outro', () => {
         now.set(key, l);
       }
       before = now;
+    }
+  }
+});
+
+test('ponteiro, órbita e sanfona: o que já foi cantado fica mais fraco que a palavra da vez', () => {
+  for (const path of ['ponteiro', 'orbita', 'sanfona']) for (const size of [{}, { width: 1080, height: 1920 }]) {
+    const made = film(song([['hoje a rua é nossa', 0.6, 0.5]]), { only: [path], ...size }), [scene] = made.film;
+    made.lay(scene);
+    const last = scene.words.at(-1), all = made.letters(last.s + 0.55), of = (w) => all.filter((l) => l.w === w).map((l) => l.alpha);
+    assert.ok(Math.min(...of(scene.words.length - 1)) > 0.95, path);
+    for (const key of scene.keys.slice(0, -1)) {
+      const w = scene.words.findIndex((word) => word.s === key.s), old = of(w);
+      if (old.length) assert.ok(Math.max(...old) < 0.72, `${path}: ${scene.words[w].text} com ${Math.max(...old)}`);
     }
   }
 });

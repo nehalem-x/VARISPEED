@@ -2,6 +2,8 @@
 
 ## Janeiro de 2027: movimentos de "Palavras em movimento"
 
+- "Palavras em movimento" ganhou seis movimentos de câmera e agora tem vinte e dois. No cubo, cada palavra fica numa face. Na hélice, as palavras descem em caracol. Na órbita, as que já foram cantadas passam por trás. No dominó, a palavra cantada tomba e mostra a próxima. No ponteiro, elas saem de um centro como raios. Na sanfona, a dobra da vez se abre e as outras se fecham.
+- Como o sorteio tem mais opções, uma música pode sair com movimentos diferentes dos que tinha antes.
 - No bloco, a palavra cantada não sai mais cortada na borda da tela. Na torre e no voo, isso ficou raro.
 - No carrossel e no tambor, a palavra que vira de lado some antes de virar um risco fino.
 

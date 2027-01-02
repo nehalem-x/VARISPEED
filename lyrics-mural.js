@@ -111,7 +111,7 @@
      música sai sempre igual, e músicas diferentes saem diferentes. Um movimento só volta
      depois de vários outros, e dois parecidos não ficam lado a lado. */
   const BLOCK = 'bloco';
-  const ALIKE = [['mergulho', 'corredor', 'afastar'], ['carrossel', 'tambor'], ['roda', 'espiral', 'pendulo'], ['torre', 'ladeira'], ['fita', 'onda', 'degraus'], ['voo', 'esquina']];
+  const ALIKE = [['mergulho', 'corredor', 'afastar'], ['carrossel', 'tambor', 'cubo'], ['helice', 'orbita'], ['roda', 'espiral', 'pendulo', 'ponteiro'], ['torre', 'ladeira', 'sanfona', 'domino'], ['fita', 'onda', 'degraus'], ['voo', 'esquina']];
   const OTHERS = ALIKE.flat();
   const kin = (path) => ALIKE.findIndex((group) => group.includes(path));
   /* Sorteia sem repetir cedo: sai um dos que estão há mais tempo parados. rest é quantos
@@ -337,12 +337,15 @@
       shapes.set(text, made);
       return made;
     }
+    const eased = (off) => { const x = clamp(Math.abs(off), 0, 1); return x * x * (3 - 2 * x); };
     const some = (random, most) => most * (random() * 2 - 1);
     const make = (word, size, more) => { const form = shape(word.text); return { ...word, form, size, width: form.width * size, hw: form.width * size / 2, hh: size * 0.39, x: 0, y: 0, yaw: 0, pitch: 0, roll: 0, lean: 0, ...more }; };
     const wayOf = (words) => (RTL.test(words[0].text) ? -1 : 1);
 
     // No bloco: em que lado cada linha encosta. 0 esquerda, 1 direita, 2 meio.
     const LAYOUTS = [[0, 1, 2], [2, 2, 2], [0, 0, 0], [1, 2, 0], [0, 2, 1], [2, 0, 1], [1, 1, 1], [0, 1, 0]];
+    // Quanto demora de um grupo de palavras ao próximo, do menor para o maior.
+    const waits = (words) => words.slice(1).map((word, i) => (word.s - words[i].s) / rate).sort((a, b) => a - b);
     /* ── os movimentos ── cada um devolve as palavras no plano e um ponto da câmera por palavra */
     const PATHS = {
       voo([words], random) {
@@ -517,9 +520,9 @@
       },
       // Cada palavra começa onde a outra acaba, virada para outro lado; a câmera vira junto.
       esquina([words], random) {
-        const placed = [], way = wayOf(words), waits = words.slice(1).map((word, i) => (word.s - words[i].s) / rate).sort((a, b) => a - b);
+        const placed = [], way = wayOf(words);
         // Na voz rápida, a curva é menor, para a câmera não rodar demais.
-        const bend = (waits[waits.length >> 1] ?? 1) > 0.65 ? 56 + 12 * random() : 32 + 12 * random();
+        const times = waits(words), bend = (times[times.length >> 1] ?? 1) > 0.65 ? 56 + 12 * random() : 32 + 12 * random();
         let [x, y, angle, turn] = [0, 0, 0, random() < 0.5 ? 1 : -1];
         words.forEach((word, i) => {
           const box = make(word, Math.min(0.42 * least, 0.5 * W / shape(word.text).width), { yaw: some(random, 8), pitch: some(random, 6) });
@@ -547,6 +550,76 @@
         });
         return { words: placed, wave: (at, sway) => { const a = at * pull - sway * 1.5 + phase; return { y: high * Math.sin(a), deg: Math.atan(high * pull * Math.cos(a)) / RAD }; },
           keys: placed.map((word, i) => ({ s: word.s, x: word.x - (i ? way * Math.min(0.14 * W, 0.5 * (0.86 * W - word.width)) : 0), y: 0, zoom: 0, roll: 0, yaw: some(random, 6), pitch: some(random, 3) })) };
+      },
+      /* Os movimentos daqui até o bloco dizem, em place(), onde a palavra está conforme a volta
+         da câmera: at é o número da palavra da vez, e vai de uma para a outra sem parar. Quando
+         a saída é diferente da chegada, eased() faz a palavra da vez passar parada pelo meio. */
+      // Uma caixa com uma palavra em cada face. Ela vira de lado, depois de cima para baixo.
+      cubo([words], random) {
+        const first = random() < 0.5, ways = words.map(() => (random() < 0.5 ? -1 : 1));
+        // Com duas palavras perto uma da outra, ela gira sempre para o mesmo lado, sem parar em cada face.
+        const quick = waits(words)[0] < 0.75, turns = words.map((word, i) => ({ side: !quick && (i % 2 === 0) === first, way: ways[quick ? 0 : i] }));
+        const wide = 0.34 * W, tall = 0.3 * low + 0.05 * W, tilt = random() < 0.5 ? 1 : -1;
+        const placed = words.map((word, n) => make(word, Math.min(0.42 * least, 0.54 * W / shape(word.text).width), { n, roll: some(random, 3) }));
+        return { words: placed, calm: true, keys: placed.map((word) => ({ s: word.s, x: 0, y: 0, zoom: 0, roll: 0, yaw: some(random, 7), pitch: 4 * tilt, orbit: word.n })), place(word, at) {
+          const off = clamp(word.n - at, -1, 1), { side, way } = turns[off > 0 ? word.n : Math.min(word.n + 1, turns.length - 1)];
+          const go = quick ? off : Math.sign(off) * eased(off), angle = 90 * go * way, [s, c] = [Math.sin(angle * RAD), Math.cos(angle * RAD)], near = 1 - smooth((Math.abs(go) - 0.24) / 0.68);
+          return side ? { x: wide * s, y: 0, z: wide * (c - 1), yaw: -FACE * angle, pitch: 0, near } : { x: 0, y: tall * s, z: tall * (c - 1), yaw: 0, pitch: -SPIN * angle, near };
+        } };
+      },
+      // Uma escada em caracol: as palavras dão a volta num eixo em pé e descem, ou sobem.
+      helice([words], random) {
+        const way = wayOf(words), down = random() < 0.65 ? 1 : -1, step = 50 + 8 * random(), R = 0.46 * W, high = 0.3 * low;
+        const placed = words.map((word, n) => make(word, Math.min(0.4 * least, 0.5 * W / shape(word.text).width), { n, roll: way * down * (3 + 2 * random()), pitch: some(random, 4) }));
+        return { words: placed, calm: true, keys: placed.map((word) => ({ s: word.s, x: 0, y: 0, zoom: 0, roll: 0, yaw: some(random, 4), pitch: -3 * down, orbit: word.n })), place(word, at) {
+          const off = word.n - at, angle = way * step * off, [s, c] = [Math.sin(angle * RAD), Math.cos(angle * RAD)];
+          return { x: R * s, y: down * high * off, z: R * (c - 1), yaw: -FACE * angle, pitch: 0, face: Math.abs(off * step) > 150 ? -1 : c };
+        } };
+      },
+      // Uma órbita vista de cima, ou de baixo: o que já foi cantado passa por trás, sempre de frente para quem lê.
+      orbita([words], random) {
+        const way = wayOf(words), up = random() < 0.7 ? 1 : -1, step = 64 + 6 * random(), R = 0.52 * W, tilt = 0.5 + 0.06 * random();
+        const placed = words.map((word, n) => make(word, Math.min(0.4 * least, 0.44 * W / shape(word.text).width), { n, yaw: some(random, 8), pitch: some(random, 5), roll: some(random, 3) }));
+        return { words: placed, calm: true, keys: placed.map((word) => ({ s: word.s, x: 0, y: 0, zoom: 0, roll: some(random, 2), yaw: some(random, 4), pitch: 0, orbit: word.n })), place(word, at) {
+          const angle = way * step * (word.n - at), [s, c] = [Math.sin(angle * RAD), Math.cos(angle * RAD)];
+          return { x: R * s, y: -up * tilt * R * (1 - c), z: R * (c - 1), yaw: -FACE * 16 * s, pitch: 0, near: 0.22 + 0.78 * smooth((c + 0.2) / 1.1) };
+        } };
+      },
+      // Uma fila de dominós: a palavra cantada tomba para a frente e mostra a de trás.
+      domino([words], random) {
+        const side = random() < 0.5 ? 1 : -1, high = 0.44 * low, deep = 0.5 * Math.max(W, low);
+        const placed = words.map((word, n) => make(word, Math.min(0.44 * least, 0.56 * W / shape(word.text).width), { n, yaw: some(random, 10), roll: some(random, 3) }));
+        return { words: placed, calm: true, keys: placed.map((word) => ({ s: word.s, x: 0, y: 0, zoom: 0, roll: 0, yaw: some(random, 5), pitch: 0, orbit: word.n })), place(word, at) {
+          const off = word.n - at, go = eased(off), lane = side * (word.n % 2 ? 1 : -1) * 0.05 * W * go;
+          if (off >= 0) return { x: lane, y: -0.5 * high * go, z: -deep * go, yaw: 0, pitch: 0, near: 1 };
+          // Tomba em volta do pé, e a fila anda para a frente.
+          const angle = 90 * go, [s, c] = [Math.sin(angle * RAD), Math.cos(angle * RAD)], foot = 0.45 * word.size;
+          return { x: lane, y: high * go + foot * (1 - c), z: foot * s, yaw: 0, pitch: -SPIN * angle, near: 1 - smooth((go - 0.12) / 0.86) };
+        } };
+      },
+      // Um ponteiro: as palavras saem de um centro só, como raios, e a câmera gira em volta dele.
+      ponteiro([words], random) {
+        const way = wayOf(words), down = random() < 0.65 ? 1 : -1, step = 40 + 8 * random();
+        const sizes = words.map((word) => Math.min(0.37 * least, 0.48 * W / shape(word.text).width)), hub = 0.52 * Math.max(...sizes) / Math.sin(step / 2 * RAD), R = hub + 0.25 * W;
+        const placed = words.map((word, i) => {
+          const box = make(word, sizes[i], { yaw: some(random, 7), pitch: some(random, 5) }), angle = way * down * step * i;
+          const [x, y] = spin(way * (hub + 0.5 * box.hw + 0.125 * W), 0, angle);
+          return Object.assign(box, { x, y, roll: angle });
+        });
+        return { words: placed, turns: true, calm: true, hand: way * R, keys: placed.map((word) => ({ s: word.s, x: word.x, y: word.y, zoom: 0, roll: word.roll, yaw: some(random, 4), pitch: some(random, 3) })) };
+      },
+      // Uma folha dobrada em sanfona: a dobra da vez se abre, e as outras se fecham.
+      sanfona([words], random) {
+        const first = random() < 0.5 ? 1 : -1, down = random() < 0.65 ? 1 : -1, FOLD = 58;
+        const placed = words.map((word, n) => make(word, Math.min(0.46 * least, 0.62 * W / shape(word.text).width), { n, yaw: some(random, 9), roll: some(random, 2.5) }));
+        const fold = (n, at) => FOLD * smooth(Math.abs(n - at)), tall = (n, at) => 1.14 * placed[n].size * Math.cos(fold(n, at) * RAD);
+        // Os meios das dobras, somados a partir da primeira.
+        const middles = (at) => { let y = 0; return placed.map((word, n) => { const own = tall(n, at); y += own; return y - own / 2; }); };
+        return { words: placed, calm: true, keys: placed.map((word) => ({ s: word.s, x: 0, y: -down * 0.05 * low, zoom: 0, roll: 0, yaw: some(random, 5), pitch: 0, orbit: word.n })), place(word, at) {
+          const all = middles(at), from = clamp(Math.floor(at), 0, all.length - 1), to = Math.min(from + 1, all.length - 1), open = fold(word.n, at);
+          const eye = all[from] + (all[to] - all[from]) * smooth(at - from), off = Math.abs(word.n - at);
+          return { x: 0, y: down * (all[word.n] - eye), z: -0.5 * word.size * Math.sin(open * RAD), yaw: 0, pitch: SPIN * open * first * (word.n % 2 ? 1 : -1), near: 1 - 0.8 * smooth((off - 0.3) / 1.5) };
+        } };
       },
       // Algumas linhas. Cada uma vira para um lado, com o movimento dela, e as palavras balançam dentro.
       bloco(lines, random, seed) {
@@ -661,8 +734,8 @@
        Anda sem frear de uma palavra à outra: os trechos se emendam, e as emendas são
        arredondadas. glide é a rampa de um trecho com as pontas redondas. */
     const ROUND = 0.42;
-    const LAG = { mergulho: 0.3, corredor: 0.2, roda: 0.32, espiral: 0.26, esquina: 0.24, onda: 0.24 };
-    const RAMP = { esquina: 0.8, espiral: 0.72, roda: 0.72, fita: 0.7 };   // segundos que a câmera leva de uma palavra à outra
+    const LAG = { ponteiro: 0.24, orbita: 0.14, mergulho: 0.3, corredor: 0.2, roda: 0.32, espiral: 0.26, esquina: 0.24, onda: 0.24 };
+    const RAMP = { cubo: 0.9, domino: 0.68, esquina: 0.8, espiral: 0.72, roda: 0.72, fita: 0.7 };   // segundos que a câmera leva de uma palavra à outra
     const glide = (x) => (x <= -ROUND ? 0 : x >= ROUND ? x : (x + ROUND) ** 2 / (4 * ROUND) - ROUND / (2 * Math.PI ** 2) * (Math.cos(Math.PI * x / ROUND) + 1));
     const PARTS = ['x', 'y', 'zoom', 'roll', 'yaw', 'pitch', 'orbit'];
     const FACE = Math.sign(Model.rotate({ x: 1, y: 0 }, { yaw: 30, pitch: 0, roll: 0 }).z) || 1;
@@ -680,6 +753,7 @@
         if (p > 0) for (const part of PARTS) at[part] += ((b[part] || 0) - (a[part] || 0)) * p;
       }
       if (scene.wheel) { at.x = scene.wheel * Math.sin(at.roll * RAD); at.y = -scene.wheel * Math.cos(at.roll * RAD); }
+      if (scene.hand) [at.x, at.y] = spin(scene.hand, 0, at.roll);
       if (scene.wave) at.y += scene.wave(at.x, sway).y * 0.6;
       const t = sway + scene.phase, live = scene.path === BLOCK ? 0.3 : 1;
       at.roll += 1.5 * Math.sin(t * 0.9) * live;
@@ -691,6 +765,12 @@
     // Onde a palavra está parada neste instante: o lugar dela mais o balanço, maior enquanto é cantada.
     function stand(scene, word, time, sway, cam) {
       const loud = Model.voicing(word, time), live = 0.45 + 0.55 * loud, t = sway * word.tempo * 1.5 + word.from;
+      if (scene.place) {
+        const at = scene.place(word, cam.orbit);
+        const turn = { yaw: word.yaw + at.yaw + 5 * Math.sin(t) * live, pitch: word.pitch + at.pitch + 4 * Math.sin(t * 0.83 + 1) * live, roll: word.roll + 1.5 * Math.sin(t * 0.71) * live };
+        const spot = Model.rotate({ x: word.ox, y: 0 }, turn);
+        return { ...at, ...turn, x: at.x + spot.x, y: at.y + spot.y, z: at.z + spot.z };
+      }
       if (word.drum) {
         const angle = word.angle - cam.orbit, a = angle * RAD;
         const turn = { yaw: word.yaw + 5 * Math.sin(t) * live, pitch: -SPIN * angle + 4 * Math.sin(t * 0.83 + 1) * live, roll: word.roll + 1.5 * Math.sin(t * 0.71) * live };
@@ -711,7 +791,9 @@
       }
       const wave = (speed, from) => Math.sin(t * speed + from) * live;
       const spot = Model.rotate({ x: word.ox, y: 0 }, word);
-      return { x: word.x + spot.x, y: word.y + spot.y + 0.022 * word.size * wave(1.13, 1.3), z: spot.z, yaw: word.yaw + 7 * wave(1, 0), pitch: word.pitch + 5 * wave(0.83, 1.7), roll: word.roll + 1.8 * wave(0.71, 0.6) };
+      // No ponteiro, o que já passou se apaga conforme se afasta da palavra da vez.
+      const near = scene.hand ? 1 - 0.72 * smooth((Math.abs(word.roll - cam.roll) - 14) / 40) : undefined;
+      return { near, x: word.x + spot.x, y: word.y + spot.y + 0.022 * word.size * wave(1.13, 1.3), z: spot.z, yaw: word.yaw + 7 * wave(1, 0), pitch: word.pitch + 5 * wave(0.83, 1.7), roll: word.roll + 1.8 * wave(0.71, 0.6) };
     }
     // Quanto da palavra se vê, de 1, de frente, a 0, de perfil. No canto da tela, ela vira de perfil antes.
     function facing(x, y, pose, cam, zoom) {
@@ -735,7 +817,7 @@
         const [mx, my] = spin((pose.x - cam.x) * zoom + scene.drift[0] * left * left, (pose.y - cam.y) * zoom + scene.drift[1] * left * left, -cam.roll);
         const lift = Model.lift(word, time);
         // O que passou da câmera, ou virou de costas, some aos poucos.
-        const near = scene.dive ? 1 - smooth((word.size * zoom / (word.seen * shrink) - 1.25) / 1.1) : pose.face === undefined ? 1 : pose.face <= 0 ? 0 : smooth((facing(mx, my, pose, cam, zoom) - 0.02) / 0.96);
+        const near = pose.near !== undefined ? pose.near : scene.dive ? 1 - smooth((word.size * zoom / (word.seen * shrink) - 1.25) / 1.1) : pose.face === undefined ? 1 : pose.face <= 0 ? 0 : smooth((facing(mx, my, pose, cam, zoom) - 0.02) / 0.96);
         word.form.letters.forEach((letter, i) => {
           const own = age - step * rank(word.name, i, n), show = smooth(own / SHOW);
           if (letter.char === ' ' || show * stay * near < 0.004) return;
