@@ -134,14 +134,49 @@ for (const [frame, size] of Object.entries(FRAMES)) test(`quadro ${frame}: cada 
   const [width, height] = size, songs = [['comum', song(COMMON), 1], ['sem marcas', song(COMMON, { words: false }), 1], ['rápida', song(FAST), 1], ['lenta', song(SLOW), 1], ['acelerada', song(COMMON), 1.35], ['desacelerada', song(COMMON), 0.7]];
   // Cada movimento passa sozinho pelas mesmas músicas.
   for (const path of [null, ...Mural.OTHERS]) for (const [name, list, rate] of songs) {
-    const { all, bad } = hidden(film(list, { width, height, rate, only: path && [path] }), rate, size);
-    assert.ok(bad.length <= all.length * (path ? 0.08 : 0.03), `${path} ${name}: ${bad.map(({ word }) => word.text).join(', ')}`);
+    const made = film(list, { width, height, rate, only: path && [path] }), { all, bad } = hidden(made, rate, size);
+    assert.ok(bad.length <= all.length * (path ? 0.08 : 0.03), `${path} ${name}: ${bad.map(({ word, id }) => `${word.text} (${made.film[id].path})`).join(', ')}`);
+  }
+});
+
+test('toda palavra cantada aparece inteira no quadro em algum instante, em qualquer movimento', () => {
+  const [width, height] = FRAMES.deitado;
+  for (const path of [...Mural.OTHERS, Mural.BLOCK]) {
+    const cut = [];
+    let count = 0;
+    for (const step of [0.6, 0.45, 0.3]) for (const first of ['um verso', 'outra rua', 'ela vem só']) {
+      const made = film(song([[first, step, 0.5], ...LINES.map(([line, , rest]) => [line, step, rest])]), { only: [path] });
+      made.film.forEach((scene, id) => made.lay(scene).words.forEach((word, i) => {
+        const until = Math.max(word.t + 0.15, Math.min((scene.words[i + 1]?.t ?? word.end + 0.3) + 0.1, word.t + 0.6));
+        let out = Infinity;
+        for (let t = word.t + 0.05; t <= until && out > 5; t += 0.05) {
+          const own = made.quads(t).filter((l) => l.id === id && l.w === i);
+          if (own.length) out = Math.min(out, Math.max(...own.flatMap((l) => l.q.map(([x, y]) => Math.max(-x, x - width, -y, y - height)))));
+        }
+        count++;
+        if (out > 30) cut.push(`${word.text} ${Math.round(out)}`);
+      }));
+    }
+    assert.ok(cut.length <= count * 0.002, `${path}: ${cut.join(', ')}`);
+  }
+});
+
+test('no carrossel e no tambor, a palavra que virou de lado some antes de virar um risco', () => {
+  for (const path of ['carrossel', 'tambor']) for (const [line] of LINES) {
+    const made = film(song([[line, 0.5, 0.5]]), { only: [path] }), [scene] = made.film;
+    made.lay(scene);
+    for (let t = scene.flat[0].s; t < scene.flat.at(-1).e; t += 0.05) for (const l of made.letters(t)) {
+      if (!scene.words[l.w] || t < scene.words[l.w].s + 0.6) continue;
+      const flat = Math.abs(l.p.a * l.p.d - l.p.b * l.p.c) / (l.p.scale * l.p.scale);
+      if (flat < 0.25) assert.ok(l.alpha < 0.25, `${path} em ${t.toFixed(2)}: ${l.char} com ${l.alpha.toFixed(2)}, achatada a ${flat.toFixed(2)}`);
+    }
   }
 });
 
 test('nenhuma letra salta de um quadro para o outro', () => {
-  for (const [rate, list, path] of [[1, song(COMMON)], [1, song(FAST)], [0.8, song(SLOW)], ...Mural.OTHERS.flatMap((one) => [[1, song(LINES), one], [1, song(FAST), one]])]) {
-    const made = film(list, { rate, only: path && [path] });
+  const tall = { width: 1080, height: 1920 };
+  for (const [rate, list, path, size] of [[1, song(COMMON)], [1, song(FAST)], [0.8, song(SLOW)], ...Mural.OTHERS.flatMap((one) => [[1, song(LINES), one], [1, song(FAST), one], [1, song(FAST), one, tall]])]) {
+    const made = film(list, { rate, only: path && [path], ...size });
     let before = new Map();
     for (let t = 0; t < (path ? 20 : 45); t += 1 / 60) {
       const now = new Map();
@@ -149,7 +184,7 @@ test('nenhuma letra salta de um quadro para o outro', () => {
         const key = `${l.id} ${l.w} ${l.i}`, was = before.get(key);
         if (was) {
           l.v = [l.x - was.x, l.y - was.y];
-          assert.ok(Math.abs(l.alpha - was.alpha) < 0.16, `luz em ${t}`);
+          assert.ok(Math.abs(l.alpha - was.alpha) < 0.16, `${made.film[l.id].path}: luz em ${t}`);
           if (was.v && l.alpha > 0.15) assert.ok(Math.hypot(l.v[0] - was.v[0], l.v[1] - was.v[1]) < 10, `${made.film[l.id].path} em ${t}`);
         } else assert.ok(l.alpha < 0.12, `nasceu de uma vez em ${t}`);
         now.set(key, l);

@@ -373,7 +373,7 @@
           }
           placed.push(box);
         });
-        return { words: placed, keys: placed.map((word, i) => {
+        return { words: placed, calm: true, keys: placed.map((word, i) => {
           const before = placed[i - 1], pull = before ? 0.24 * clamp(1 - word.width / (0.7 * W), 0, 1) : 0;
           return { s: word.s, x: word.x + (before ? (before.x - word.x) * pull : 0), y: word.y + (before ? (before.y - word.y) * pull : 0), zoom: Math.log(0.95 + 0.1 * random()), ...word.eye };
         }) };
@@ -401,7 +401,7 @@
         });
         return { words: placed, keys: placed.map((word, i) => {
           const top = placed[Math.max(0, i - 1)], tall = Math.abs(word.y - top.y) + (word.size + top.size) * 0.45;
-          return { s: word.s, x: 0, y: (top.y - down * top.size * 0.45 + word.y + down * word.size * 0.45) / 2 + 0.03 * low, zoom: Math.log(Math.min(1.1, 0.88 * H / tall)), roll: (i % 2 ? -1 : 1) * 3, yaw: some(random, 5), pitch: 2 };
+          return { s: word.s, x: 0, y: (top.y - down * top.size * 0.45 + word.y + down * word.size * 0.45) / 2 + down * 0.03 * low, zoom: Math.log(Math.min(1.1, 0.88 * H / tall)), roll: (i % 2 ? -1 : 1) * 3, yaw: some(random, 5), pitch: 2 };
         }) };
       },
       // Uma roda: cada palavra fica na beirada, por fora ou por dentro, e a câmera gira com ela.
@@ -568,7 +568,7 @@
             if (!quick || !i) {
               const from = quick ? start : box.x - box.hw, to = quick ? start + wide[n] * size : box.x + box.hw;
               [left, right] = [Math.min(left, from), Math.max(right, to)];
-              keys.push({ s: word.s, early: quick ? 0.12 : 0, x: (left + right) / 2, y: (n / 2 - mid) * step * size, zoom: Math.log(Math.min(1.32, 0.86 * W / (right - left), 0.92 * H / ((n + 1) * step * size))), roll: 0, yaw: 0, pitch: 0 });
+              keys.push({ s: word.s, early: 0.12, x: (left + right) / 2, y: (n / 2 - mid) * step * size, zoom: Math.log(Math.min(1.24, 0.78 * W / (right - left), 0.92 * H / ((n + 1) * step * size))), roll: 0, yaw: 0, pitch: 0 });
             }
             x += way * (box.width + gapAfter(word, i, line) * size);
           });
@@ -621,7 +621,8 @@
     let part = [-Infinity, Infinity];
     function retime(scene) {
       for (const word of scene.words) { word.t = word.s / pace; word.end = word.e / pace; }
-      for (const key of scene.keys) key.t = key.s / pace - (key.early || 0);
+      scene.keys.forEach((key, n) => { key.until = scene.keys[n + 1]?.s ?? Infinity; });
+      for (const key of scene.keys) { key.t = key.s / pace - (key.early || 0); key.rest = scene.calm ? scene.words.findLast((word) => word.s < key.until).t : key.t; }
     }
     function tune(next, force = false) {
       if (next === pace && !force) return;
@@ -672,7 +673,9 @@
       for (let i = 1; i < scene.keys.length; i++) {
         const [a, b] = [scene.keys[i - 1], scene.keys[i]];
         if (b.s > part[1]) break; // no vídeo, a palavra depois do corte não aparece: a câmera fica
-        const to = b.t, from = Math.min(to - 0.05, Math.max(a.t, to - (RAMP[scene.path] ?? 0.62)));
+        const ramp = RAMP[scene.path] ?? 0.62;
+        // Com calm, a câmera espera a última palavra do grupo antes de partir.
+        const to = b.t, from = Math.min(to - 0.05, Math.max(a.t, to - ramp, Math.min(a.rest, to - 0.58 * ramp)));
         const p = (glide(time - lag - from) - glide(time - lag - to)) / (to - from);
         if (p > 0) for (const part of PARTS) at[part] += ((b[part] || 0) - (a[part] || 0)) * p;
       }
@@ -710,6 +713,11 @@
       const spot = Model.rotate({ x: word.ox, y: 0 }, word);
       return { x: word.x + spot.x, y: word.y + spot.y + 0.022 * word.size * wave(1.13, 1.3), z: spot.z, yaw: word.yaw + 7 * wave(1, 0), pitch: word.pitch + 5 * wave(0.83, 1.7), roll: word.roll + 1.8 * wave(0.71, 0.6) };
     }
+    // Quanto da palavra se vê, de 1, de frente, a 0, de perfil. No canto da tela, ela vira de perfil antes.
+    function facing(x, y, pose, cam, zoom) {
+      const { a, b, c, d, scale } = Model.project({ x, y, z: pose.z * zoom }, cam, VIEW, { yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll - cam.roll });
+      return (a * d - b * c) / (scale * scale);
+    }
     /* Todas as letras de uma cena, já projetadas. ready é um instante da música: as palavras
        de antes dele aparecem prontas, como no primeiro quadro do vídeo. finale acende a última
        cena: age é o tempo desde que a voz acabou, e force vai de 0 a 1. */
@@ -727,7 +735,7 @@
         const [mx, my] = spin((pose.x - cam.x) * zoom + scene.drift[0] * left * left, (pose.y - cam.y) * zoom + scene.drift[1] * left * left, -cam.roll);
         const lift = Model.lift(word, time);
         // O que passou da câmera, ou virou de costas, some aos poucos.
-        const near = scene.dive ? 1 - smooth((word.size * zoom / (word.seen * shrink) - 1.25) / 1.1) : pose.face === undefined ? 1 : smooth((pose.face - 0.02) / 0.8);
+        const near = scene.dive ? 1 - smooth((word.size * zoom / (word.seen * shrink) - 1.25) / 1.1) : pose.face === undefined ? 1 : pose.face <= 0 ? 0 : smooth((facing(mx, my, pose, cam, zoom) - 0.02) / 0.96);
         word.form.letters.forEach((letter, i) => {
           const own = age - step * rank(word.name, i, n), show = smooth(own / SHOW);
           if (letter.char === ' ' || show * stay * near < 0.004) return;

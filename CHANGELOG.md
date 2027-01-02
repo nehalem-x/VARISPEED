@@ -1,5 +1,10 @@
 # Registro de mudanças
 
+## Janeiro de 2027: movimentos de "Palavras em movimento"
+
+- No bloco, a palavra cantada não sai mais cortada na borda da tela. Na torre e no voo, isso ficou raro.
+- No carrossel e no tambor, a palavra que vira de lado some antes de virar um risco fino.
+
 ## Janeiro de 2027: revisão para o lançamento
 
 Para quem usa:
