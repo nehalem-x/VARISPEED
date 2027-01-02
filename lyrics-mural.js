@@ -18,6 +18,7 @@
   const COME = 1.05;
   const SHOW = 0.36;            // aparece aos poucos, letra por letra, saindo do borrão
   const EXIT = 0.85, OVERLAP = 0.26;
+  const SWAP = 0.7;             // quando uma cena entra com a outra ainda na tela, as duas andam juntas
   const PAUSE = 1.5;            // um silêncio maior que este separa duas cenas
   const RAD = Math.PI / 180;
   const RTL = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u;
@@ -692,6 +693,7 @@
        mudar a velocidade só refaz estas contas, e nada sai do lugar. */
     let pace = rate;
     let part = [-Infinity, Infinity];
+    const inPart = (scene) => scene.flat.at(-1).s >= part[0] && scene.flat[0].s <= part[1];
     function retime(scene) {
       for (const word of scene.words) { word.t = word.s / pace; word.end = word.e / pace; }
       scene.keys.forEach((key, n) => { key.until = scene.keys[n + 1]?.s ?? Infinity; });
@@ -707,16 +709,19 @@
         scene.from = flat[0].s / pace - EARLY * scene.pace;
         if (scene.words) retime(scene);
       }
+      for (const scene of film) { scene.leave = null; scene.enter = 0; }
       film.forEach((scene, n) => {
         const last = scene.flat.at(-1), t = last.s / pace;
         const after = film[n + 1];
         const next = Math.min(after && after.flat[0].s <= part[1] ? after.from : Infinity, last.stop === undefined ? Infinity : last.stop / pace - 0.15);
-        if (next === Infinity) { Object.assign(scene, { exit: EXIT, gone: Infinity, climb: 0 }); return; }
+        if (next === Infinity) { Object.assign(scene, { exit: EXIT, gone: Infinity }); return; }
         // A última palavra fica um instante inteira na tela, mesmo que a próxima cena já venha chegando.
         scene.exit = clamp((next - t) * 0.75, 0.42, EXIT);
         scene.gone = Math.max(next + OVERLAP, t + clamp((next - t) * 0.6, 0.12, 0.2) + scene.exit);
-        // Sem pausa entre as duas, a que sai sobe e deixa o meio da tela livre.
-        scene.climb = 0.36 * low * clamp((scene.gone - next - 0.2) / 0.2, 0, 1);
+        // Sem pausa entre as duas, a que sai anda e a outra vem atrás, sem nascer em cima dela.
+        if (!after || next !== after.from) return;
+        scene.leave = { at: after.from, force: clamp((scene.gone - after.from - 0.12) / 0.2, 0, 1) };
+        if (inPart(scene)) after.enter = scene.leave.force;
       });
     }
     tune(rate, true);
@@ -728,7 +733,6 @@
       for (const scene of film) scene.closing = null; // as escolhas do desfecho dependem do que aparece
       tune(pace, true);
     }
-    const inPart = (scene) => scene.flat.at(-1).s >= part[0] && scene.flat[0].s <= part[1];
 
     /* ── a câmera ──
        Anda sem frear de uma palavra à outra: os trechos se emendam, e as emendas são
@@ -795,6 +799,25 @@
       const near = scene.hand ? 1 - 0.72 * smooth((Math.abs(word.roll - cam.roll) - 14) / 40) : undefined;
       return { near, x: word.x + spot.x, y: word.y + spot.y + 0.022 * word.size * wave(1.13, 1.3), z: spot.z, yaw: word.yaw + 7 * wave(1, 0), pitch: word.pitch + 5 * wave(0.83, 1.7), roll: word.roll + 1.8 * wave(0.71, 0.6) };
     }
+    /* A troca de cena. flow é o lado para onde a cena cresce: 1, para baixo, e a seguinte entra
+       por baixo; -1, o contrário. O espaço entre as duas é o que falta para uma não cobrir a outra. */
+    const flow = (scene) => scene.flow ?? (scene.path !== BLOCK && scene.keys.length > 1 && scene.keys.at(-1).y < scene.keys.at(-2).y - 1 ? -1 : 1);
+    const half = (word) => 0.39 * word.sharp / shrink;
+    // Quanto a palavra passa do meio da tela para o lado way, com a câmera parada em key.
+    const reach = (scene, word, key, way) => half(word) + (scene.place || scene.wheel || scene.hand || scene.wave ? 0 : way * (word.y - key.y) * Math.exp(key.zoom));
+    function space(from, to) {
+      const way = flow(from), key = from.keys.at(-1), next = half(to.words[0]);
+      const old = from.path === BLOCK ? Math.max(...from.words.map((word) => word.y + word.hh - key.y)) * Math.exp(key.zoom) : reach(from, from.words.at(-1), key, way);
+      const need = Math.max(0.24 * low, old + reach(to, to.words[0], to.keys[0], -way) + 0.06 * low);
+      return { leave: Math.min(need, 0.6 * low), enter: Math.min(need, H / 2 - next - 0.03 * low) };
+    }
+    function swap(scene, time) {
+      const n = film.indexOf(scene), before = film[n - 1], after = film[n + 1];
+      let y = 0;
+      if (scene.enter && time < scene.from + SWAP) { lay(before); y += flow(before) * scene.enter * space(before, scene).enter * (1 - smooth((time - scene.from) / SWAP)); }
+      if (scene.leave?.force && time > scene.leave.at) { lay(after); y -= flow(scene) * scene.leave.force * space(scene, after).leave * smooth((time - scene.leave.at) / SWAP); }
+      return y;
+    }
     // Quanto da palavra se vê, de 1, de frente, a 0, de perfil. No canto da tela, ela vira de perfil antes.
     function facing(x, y, pose, cam, zoom) {
       const { a, b, c, d, scale } = Model.project({ x, y, z: pose.z * zoom }, cam, VIEW, { yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll - cam.roll });
@@ -807,7 +830,7 @@
       const cam = eye(lay(scene), time, sway), out = [];
       const left = scene.gone === Infinity ? 0 : clamp((time - scene.gone + scene.exit) / scene.exit, 0, 1);
       const zoom = Math.exp(cam.zoom + scene.away * 0.45 * left * left), stay = 1 - smooth(left * 1.08);
-      const climb = scene.climb * left * left * (3 - 2 * left);
+      const slide = swap(scene, time);
       if (stay <= 0.003) return out;
       scene.words.forEach((word, w) => {
         const age = word.s <= ready ? 9 : (time - word.t) / scene.pace + EARLY;
@@ -827,7 +850,7 @@
           const off = Model.rotate({ x: letter.x * size * (add.wide || 1) + (add.x || 0) * word.size * zoom, y: ((add.y || 0) * (scene.rows ? 0.3 : 1) - 0.1 * up) * word.size * zoom }, turn);
           const wave = scene.wave ? scene.wave(pose.x + letter.x * word.size, sway) : null;
           turn.roll += (wave?.deg || 0) + (add.turn || 0);
-          const at = { x: mx + off.x, y: my + off.y - climb + (wave ? wave.y * zoom : 0), z: pose.z * zoom + off.z };
+          const at = { x: mx + off.x, y: my + off.y + slide + (wave ? wave.y * zoom : 0), z: pose.z * zoom + off.z };
           const p = Model.project(at, scene.turns ? { ...cam, roll: 0 } : cam, VIEW, turn);
           if (!(p.scale > 0.05 && p.scale < 3.2)) return;
           out.push({ w, i, sharp: word.sharp, char: letter.char, box: letter.box, p, grown: size / 100 * (1 + 0.08 * up), lean: word.lean, up,

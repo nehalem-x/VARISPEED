@@ -222,6 +222,35 @@ test('no canto rápido, nenhum movimento arranca de uma vez', () => {
   }
 });
 
+test('na voz rápida, a cena que entra não nasce em cima da que sai', () => {
+  const lines = ['corre que a rua vai fechar agora', 'pega o casaco e vem dançar comigo', 'tem uma luz no fim do mar', 'ninguém aqui quer descansar hoje', 'abre a janela bem devagar', 'que o sol já vem de lá'];
+  for (const size of [FRAMES.deitado, FRAMES['em pé']]) {
+    let swaps = 0;
+    const covered = [];
+    for (const [step, rest] of [[0.18, 0.02], [0.24, 0.1], [0.32, 0.25]]) for (let first = 0; first < 6; first++) {
+      const turned = [...lines.slice(first), ...lines.slice(0, first)];
+      const made = film(song([...turned, ...turned].map((line) => [line, step, rest])), { width: size[0], height: size[1] }), long = new Map();
+      for (let t = 0.8; t < made.film.at(-1).flat.at(-1).e; t += 1 / 30) {
+        const words = new Map();
+        for (const l of made.quads(t)) {
+          const key = `${l.id} ${l.w}`, box = words.get(key) || { id: l.id, alpha: 0, n: 0, xs: [], ys: [] };
+          box.alpha += l.alpha;
+          box.n++;
+          for (const [x, y] of l.q) { box.xs.push(x); box.ys.push(y); }
+          words.set(key, box);
+        }
+        const lit = [...words.values()].filter((box) => box.alpha / box.n > 0.3).map((box) => ({ id: box.id, left: Math.min(...box.xs), right: Math.max(...box.xs), top: Math.min(...box.ys), low: Math.max(...box.ys) }));
+        const over = lit.find((a) => lit.some((b) => b.id < a.id && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 8
+          && Math.min(a.low, b.low) - Math.max(a.top, b.top) > 0.25 * Math.min(a.low - a.top, b.low - b.top)));
+        if (over) long.set(over.id, (long.get(over.id) || 0) + 1);
+      }
+      swaps += made.film.length - 1;
+      for (const [id, frames] of long) if (frames > 2) covered.push(`${made.film[id - 1].path} > ${made.film[id].path}`);
+    }
+    assert.ok(covered.length < swaps * 0.1, `${size.join('x')}: ${covered.length} de ${swaps}: ${covered.join(', ')}`);
+  }
+});
+
 test('ponteiro, órbita e sanfona: o que já foi cantado fica mais fraco que a palavra da vez', () => {
   for (const path of ['ponteiro', 'orbita', 'sanfona']) for (const size of [{}, { width: 1080, height: 1920 }]) {
     const made = film(song([['hoje a rua é nossa', 0.6, 0.5]]), { only: [path], ...size }), [scene] = made.film;
